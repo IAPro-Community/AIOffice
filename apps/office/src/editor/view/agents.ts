@@ -16,8 +16,6 @@ const PAUSE: Partial<Record<Room['role'], number>> = { cafe: 0.8, lounge: 0.8, r
 const PASS = 0.35, CALL = 1.4;
 const STATUS: Record<EditorAgent['status'], string> = { working: 'trabalhando', waiting_user: 'precisa de você', idle: 'livre', shell: 'rodando um comando', done: 'terminou', offline: 'desligado' };
 
-/** Qual folha de quadros o agente usa. Sem ela, ou se ela não servir, o gerador herdado desenha pela semente. */
-const characterOf = (info: EditorAgent): string | undefined => (info as EditorAgent & { character?: string }).character;
 /** Chegando ou saindo por uma entrada. `gone`: já entrou, falta a porta fechar. */
 interface Gate { entry: Entry; out: boolean; gone: boolean; t: number }
 interface Actor {
@@ -270,7 +268,7 @@ export class Agents {
   }
   /** Pede a folha já; enquanto ela não chega, o boneco aparece pelo gerador. */
   private sheetFor(info: EditorAgent): string | undefined {
-    const id = characterOf(info);
+    const id = info.character;
     if (id) sheetOf(id, () => this.stage.invalidate());
     return id;
   }
