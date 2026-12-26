@@ -11,6 +11,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { COMMAND_MAX_BYTES, TIMELINE_DEFAULT_LIMIT, type Command } from '@aioffice3/protocol';
 import type { Commands } from './commands.ts';
 import type { Registry } from './registry.ts';
+import { mobilePage, mobileRoot } from './mobile.ts';
+import { quickTunnel, type TunnelOptions } from './tunnel.ts';
 import { HttpError, isObject, parseJson, readBody, sendError, sendJson } from './http.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -23,10 +25,11 @@ interface Challenge {
 }
 
 export function remotePort(value?: string) {
+  if (value === 'auto') return 0;
   return value && /^[1-9]\d{0,4}$/.test(value) && Number(value) <= 65535 ? Number(value) : undefined;
 }
 
-export function createRemote(dir: string, registry: Registry, commands: Commands, clock = Date.now) {
+export function createRemote(dir: string, registry: Registry, commands: Commands, clock = Date.now, options: TunnelOptions = {}) {
   const db = new DatabaseSync(join(dir, 'devices.sqlite'), { allowExtension: false });
   db.exec(`PRAGMA trusted_schema=OFF;
     CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,
@@ -34,6 +37,12 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
   const actors = new WeakMap<IncomingMessage, string>();
   const challenges = new Map<string, Challenge>();
   let invite: { code: string; level: Level; expiresAt: number; tries: number } | undefined;
+  const mobileDir = mobileRoot(options.mobileDir);
+  const tunnel = quickTunnel({ ...options, mobileDir }, () => {
+    invite = undefined;
+    challenges.clear();
+    server.closeAllConnections();
+  });
   const audit = (actor: string, action: string, detail?: Record<string, unknown>) => {
     appendFileSync(join(dir, 'remote.jsonl'), JSON.stringify({ at: clock(), actor, action, ...detail }) + '\n',
       { flag: 'a', mode: 0o600, flush: true });
@@ -54,6 +63,7 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
   // Exclusivo da porta local da central. A porta do aparelho nunca chama este método.
   function local(action: string, body: unknown) {
     prune();
+    if (action === 'status') return tunnel.status();
     if (action === 'devices') {
       registry.refresh(clock());
       return { devices: devices(), pending: [...challenges].map(([id, c]) => ({
@@ -61,6 +71,15 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
       })) };
     }
     if (!isObject(body)) throw denied();
+    if (action === 'stop') {
+      const status = tunnel.stop();
+      audit('local', 'tunnel-stop');
+      return status;
+    }
+    if (action === 'start') {
+      audit('local', 'tunnel-start');
+      return tunnel.start((server.address() as AddressInfo).port);
+    }
     if (action === 'invite') {
       const { level } = body;
       if (level !== 'view' && level !== 'chat' && level !== 'command') throw denied();
@@ -104,14 +123,25 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const port = (server.address() as AddressInfo).port;
-    if (req.headersDistinct.host?.length !== 1 || req.headers.host !== '127.0.0.1:' + port ||
-        req.headers['sec-fetch-site'] === 'cross-site') throw denied();
+    const host = req.headers.host;
+    const localHost = '127.0.0.1:' + port;
+    const publicUrl = tunnel.status().url;
+    if (req.headersDistinct.host?.length !== 1 || !host ||
+        (host !== localHost && 'https://' + host !== publicUrl)) throw denied();
+    const origin = req.headers.origin;
+    if (origin && origin !== (host === localHost ? 'http://' + host : publicUrl)) throw denied();
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (mobileDir && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+      return mobilePage(mobileDir, url.pathname, res);
+    }
+    if (req.headers['sec-fetch-site'] === 'cross-site') throw denied();
     const post = req.method === 'POST';
     if (post && (req.headersDistinct['content-type']?.length !== 1 ||
         req.headers['content-type']?.split(';')[0] !== 'application/json')) throw denied();
     if (!post && req.method !== 'GET') throw denied();
     const body = post ? parseJson(await readBody(req, res, COMMAND_MAX_BYTES)) : undefined;
+    if (req.destroyed && res.destroyed) throw denied();
+    if (host !== localHost && publicUrl !== tunnel.status().url) throw denied();
     if (post && url.pathname === '/api/pair') return sendJson(res, 201, pair(body));
     // Autenticar após a leitura: o aparelho pode ter sido revogado durante o envio.
     const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
@@ -183,6 +213,6 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
       sendError(res, 503, 'A entrada de aparelhos não está disponível.');
     });
   });
-  server.on('close', () => db.close());
-  return { server, local };
+  server.on('close', () => { tunnel.shutdown(); db.close(); });
+  return { server, local, shutdown: tunnel.shutdown };
 }

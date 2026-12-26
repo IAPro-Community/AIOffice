@@ -17,6 +17,7 @@ import type { Registry } from './registry.ts';
 import type { Store } from './store.ts';
 
 export interface HubConfig {
+  terminals?: import('./pty/manager.ts').Terminals;
   live?: import('./live.ts').Live;
   remote?: ReturnType<typeof import('./remote.ts').createRemote>;
   openbot?: ReturnType<typeof import('./agents/openbot.ts').openBotAdapter>;
@@ -131,9 +132,40 @@ export function createHub(config: HubConfig): Server {
     const [head, a, b] = parts;
     const now = clock();
 
+    const agentAction = head === 'agents' && parts.length === 3 && a && (b === 'takeover' || b === 'stop');
+    if (head === 'pty' || agentAction) {
+      const site = req.headers['sec-fetch-site'];
+      const origin = req.headers.origin;
+      if (extension || req.socket.remoteAddress !== '127.0.0.1' ||
+          (site && site !== 'same-origin') || (origin && origin !== 'http://' + req.headers.host) ||
+          (req.method === 'POST' && !origin)) throw new HttpError(403, 'Abra a tela local da central para usar o terminal.');
+      const terminals = config.terminals;
+      if (parts.length === 1 && req.method === 'GET') {
+        return sendJson(res, 200, { status: terminals?.status ?? { enabled: false, reason: 'Terminal desligado.' }, ptys: terminals?.list() ?? [] });
+      }
+      if (!terminals?.status.enabled) throw new HttpError(503, terminals?.status.reason ?? 'Terminal desligado.');
+      if (head === 'pty' && parts.length === 3 && a && b === 'stream') {
+        allow(req, res, 'GET');
+        return terminals.attach(a, res);
+      }
+      allow(req, res, 'POST');
+      const body = await jsonBody(req, res, 400 * 1024);
+      if (!isObject(body)) throw new HttpError(400, 'Pedido inválido.');
+      if (agentAction && a && (b === 'takeover' || b === 'stop')) {
+        registry.refresh(clock());
+        const info = await terminals.control(a, b, body);
+        if (info) return sendJson(res, 201, info);
+      } else if (parts.length === 1) return sendJson(res, 201, terminals.create(body));
+      else if (parts.length === 3 && a && b) terminals.edit(a, b, body);
+      else throw new HttpError(404, 'Rota de terminal desconhecida.');
+      res.writeHead(204, BASE_HEADERS);
+      res.end();
+      return;
+    }
+
     if (head === 'health' && parts.length === 1) {
       allow(req, res, 'GET');
-      const body: HealthResponse = { ok: true, name: 'aioffice-hub', version: config.version, adapters: registry.adapters(), features: ['building', ...(config.quotas ? ['quotas'] : []), ...(config.talk?.() ? ['talk'] : [])] };
+      const body: HealthResponse = { ok: true, name: 'aioffice-hub', version: config.version, adapters: registry.adapters(), features: ['building', ...(config.terminals?.status.enabled ? ['pty'] : []), ...(config.quotas ? ['quotas'] : []), ...(config.talk?.() ? ['talk'] : [])] };
       return sendJson(res, 200, body);
     }
 
@@ -207,9 +239,19 @@ export function createHub(config: HubConfig): Server {
       return sendJson(res, 200, page);
     }
 
+    // O serviço da extensão pode enviar GET sem Origin e com Sec-Fetch-Site: none.
+    if (head === 'remote' && req.headers['sec-fetch-site'] === 'none') {
+      throw new HttpError(403, 'Use a tela local da central.');
+    }
+    if (head === 'remote' && a === 'status' && parts.length === 2 && !config.remote?.server.listening) {
+      allow(req, res, 'GET');
+      return sendJson(res, 200, { available: false, state: 'off', reason: 'Entrada de aparelhos desligada.' });
+    }
     if (head === 'remote' && config.remote?.server.listening && parts.length === 2 && a) {
-      allow(req, res, a === 'devices' ? 'GET' : 'POST');
-      const body = a === 'devices' ? undefined : await jsonBody(req, res, ENVELOPE_SLACK);
+      const method = allow(req, res, a === 'devices' || a === 'status' ? 'GET' : 'POST');
+      if ((a === 'start' || a === 'stop') && (req.socket.remoteAddress !== '127.0.0.1' ||
+          req.headers.origin !== 'http://' + req.headers.host)) throw new HttpError(403, 'Use a tela local da central.');
+      const body = method === 'GET' ? undefined : await jsonBody(req, res, ENVELOPE_SLACK);
       return sendJson(res, 200, config.remote.local(a, body));
     }
 
