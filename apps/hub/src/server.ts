@@ -2,6 +2,9 @@
  * Liga a central neste computador. Ela só escuta em 127.0.0.1: nada de fora da máquina chega nela.
  *
  * Ajustes (todos opcionais):
+ *   AIOFFICE_V3_EXTENSION_ORIGINS  origens de extensões separadas por vírgula (padrão: oficial, off desliga)
+ *   AIOFFICE_V3_REMOTE_PORT  porta opcional e distinta para aparelhos, só em 127.0.0.1
+ *   AIOFFICE_V3_OPENBOT_CLI  caminho absoluto da CLI do OpenBot (desligada por padrão)
  *   AIOFFICE_V3_PORT          porta (padrão 4850)
  *   AIOFFICE_V3_DATA          pasta dos escritórios e do prédio (padrão .data na raiz do projeto)
  *   AIOFFICE_V3_DEMO          auto (padrão: elenco de demonstração só quando não há agente real), 1 (sempre), 0 (nunca)
@@ -10,9 +13,10 @@
  *   AIOFFICE_V3_CLAUDE_DIR    pasta de sessões do Claude Code (padrão ~/.claude/projects; "off" desliga)
  *   AIOFFICE_V3_CODEX_DIR     pasta de sessões do Codex (padrão ~/.codex/sessions; "off" desliga)
  *   AIOFFICE_V3_CLAUDE_JSON   arquivo do Claude Code com o uso do plano (padrão ~/.claude.json; "off" desliga)
- *   AIOFFICE_V3_QUOTA_LIVE    pasta com os números ao vivo do AIOffice instalado (padrão ~/.habblaud/usage; "off" desliga)
+ *   AIOFFICE_V3_QUOTA_LIVE    pasta de coleta do plugin ou statusline do Claude Code (padrão ~/.habblaud/usage; "off" desliga)
  *   AIOFFICE_V3_STATIC        0 para não servir a tela montada (apps/office/dist) na mesma porta
  *   AIOFFICE_V3_TALK          "off" desliga a entrega de instruções a agentes reais (padrão: ligada quando o Claude Code ou o Codex existe)
+ *   AIOFFICE_V3_TOOL_DIRS   pastas absolutas de binários da 2.x separadas como PATH, após as opções de costume
  *   AIOFFICE_V3_CLAUDE_BIN    caminho do programa claude (padrão: procura no PATH; "off" desliga só o Claude Code)
  *   AIOFFICE_V3_TALK_MODEL    modelo dos turnos do Claude Code abertos pela central, ex.: sonnet (padrão: o da conta)
  *   AIOFFICE_V3_CODEX_BIN     caminho do programa codex (padrão: procura no PATH; "off" desliga só o Codex)
@@ -25,15 +29,18 @@ import { fileURLToPath } from 'node:url';
 import { HUB_DEFAULT_PORT, OFFICE_DEV_PORT } from '@aioffice3/protocol';
 import { claudeAgentId, claudeCodeAdapter } from './agents/claude-code.ts';
 import { codexAdapter, codexAgentId } from './agents/codex.ts';
+import { openBotAdapter, openBotCli } from './agents/openbot.ts';
 import { demoAdapter } from './agents/demo.ts';
 import type { Adapter } from './agents/types.ts';
-import { createHub } from './app.ts';
+import { createLive } from './live.ts';
+import { createHub, extensionOrigins } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDelivery } from './deliver.ts';
 import { goSource } from './quota-go.ts';
 import { antigravitySource, usageCommand } from './quota-antigravity.ts';
 import { createQuotas } from './quotas.ts';
 import { createRegistry, type DemoMode } from './registry.ts';
+import { createRemote, remotePort } from './remote.ts';
 import { openStore } from './store.ts';
 import { claudeTalker, codexTalker, findClaude, findCodex } from './talk.ts';
 
@@ -59,7 +66,9 @@ const talkOn = env.AIOFFICE_V3_TALK !== 'off';
 const binOf = (set: string | undefined, find: () => string | undefined): string | undefined => (!talkOn || set === 'off' ? undefined : set || find());
 const claudeBin = binOf(env.AIOFFICE_V3_CLAUDE_BIN, () => findClaude(env, homedir()));
 const codexBin = binOf(env.AIOFFICE_V3_CODEX_BIN, () => findCodex(env, homedir()));
+const live = createLive();
 const delivery = createDelivery({
+  live,
   talkers: [
     claudeTalker({ ...(claudeBin ? { bin: claudeBin } : {}), ...(env.AIOFFICE_V3_TALK_MODEL ? { model: env.AIOFFICE_V3_TALK_MODEL } : {}) }),
     codexTalker({ ...(codexBin ? { bin: codexBin } : {}), ...(env.AIOFFICE_V3_CODEX_MODEL ? { model: env.AIOFFICE_V3_CODEX_MODEL } : {}) }),
@@ -115,14 +124,31 @@ try {
 
 const registry = createRegistry({ adapters, demo: demoAdapter(), demoMode, maxAgents });
 const commands = createCommands(registry, delivery, join(dataDir, 'receipts.sqlite'));
+const cli = env.AIOFFICE_V3_OPENBOT_CLI;
+let native: ReturnType<typeof openBotAdapter> | undefined;
+if (talkOn && cli && cli !== 'off') {
+  try { native = openBotAdapter(openBotCli(cli), join(dataDir, 'openbot.sqlite')); }
+  catch { console.error('[hub] Caminho da CLI do OpenBot inválido. Entrega direta desligada.'); }
+}
+const store = openStore(dataDir);
+const devicePort = remotePort(env.AIOFFICE_V3_REMOTE_PORT);
+let remote: ReturnType<typeof createRemote> | undefined;
+if (devicePort && devicePort !== port) {
+  try { remote = createRemote(dataDir, registry, commands); }
+  catch { console.error('[hub] Não consegui abrir o cadastro de aparelhos. Acesso remoto desligado.'); }
+}
 const hub = createHub({
-  store: openStore(dataDir),
+  live,
+  remote,
+  openbot: native,
+  store,
   registry,
   commands,
   quotas,
   talk: () => delivery.ready('claude-code') || delivery.ready('codex'),
   version,
   trustedPorts: [OFFICE_DEV_PORT],
+  trustedOrigins: extensionOrigins(env.AIOFFICE_V3_EXTENSION_ORIGINS),
   ...(env.AIOFFICE_V3_STATIC === '0' ? {} : { staticDir: join(v3Root, 'apps', 'office', 'dist') }),
 });
 
@@ -133,7 +159,13 @@ hub.on('error', (err: NodeJS.ErrnoException) => {
 });
 
 hub.listen(port, HOST, () => {
-  registry.refresh(Date.now());
+  const now = Date.now();
+  registry.refresh(now);
+  commands.advance(now);
+  if (remote && devicePort) {
+    remote.server.on('error', () => console.error('[hub] Entrada de aparelhos indisponível.'));
+    remote.server.listen(devicePort, HOST);
+  }
   const found = Object.entries(registry.counts()).map(([name, n]) => `${name}: ${n}`).join(', ') || 'nenhum';
   console.log(`[hub] central ligada em http://${HOST}:${port} (só neste computador)`);
   console.log(`[hub] dados em ${dataDir}`);
@@ -157,6 +189,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     clearInterval(queueTimer);
     commands.close();
+    native?.close();
+    remote?.server.close();
+    remote?.server.closeAllConnections();
     hub.close(() => process.exit(0));
     hub.closeAllConnections();
   });

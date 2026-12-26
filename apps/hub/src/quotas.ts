@@ -4,7 +4,7 @@
  * Usa registros locais e a consulta /usage do Antigravity. A CLI gerencia sua própria conexão. OpenCode Go usa uma chave opcional.
  * Fontes locais principais:
  * - Claude Code, cache: `cachedUsageUtilization` do `~/.claude.json` (renova quando o Claude Code consulta o uso);
- * - Claude Code, ao vivo: arquivos pequenos de `~/.habblaud/usage`, gravados pelo AIOffice instalado, quando existem;
+ * - Claude Code, ao vivo: arquivos pequenos de `~/.habblaud/usage`, gravados pelo plugin do Claude Code ou pelo script de statusline;
  * - Codex: `rate_limits` dos arquivos de sessão (só renova enquanto alguma sessão do Codex roda).
  *
  * Da conta só saem os números, o nome do plano e um identificador embaralhado. E-mail e
@@ -296,7 +296,7 @@ export function createQuotas(sources: QuotaSources): Quotas {
       try {
         names = readdirSync(sources.liveDir).filter((n) => n.endsWith('.json')).sort();
       } catch {
-        // Pasta ausente: o AIOffice instalado não gravou números ao vivo.
+        // Sem pasta de coleta do Claude Code. O cache ainda pode fornecer uma leitura.
       }
       for (const name of names.slice(0, 16)) {
         const reading = cached(join(sources.liveDir, name), LIVE_FILE_MAX, (file, _size, mtime) => readingFromLiveFile(JSON.parse(readFileSync(file, 'utf8')), now, mtime));

@@ -15,7 +15,8 @@
  *   processo, e a resposta é a decisão do usuário na tela. Sem resposta, é negado.
  * `talk` só lê. `edit` também cria e edita arquivos dentro da pasta. `run` também usa o terminal:
  * comandos que só leem dentro da pasta passam direto, como a leitura de arquivos; todo o resto
- * (comando que altera, edição de arquivo, qualquer coisa fora da pasta) espera a aprovação.
+ * (comando que altera, edição de arquivo) espera a aprovação. A central recusa pedidos
+ * de arquivo fora do projeto. Um comando de terminal tem alcance próprio e precisa ser revisado.
  *
  * Codex: no beta só conversa, com comandos de leitura na área isolada, sem edição.
  * As configurações do usuário e os conectores que elas ligam são ignorados.
@@ -25,9 +26,11 @@
  * sem o lembrete o agente se guia pelo que foi negado ou permitido antes. O lembrete vai num bloco
  * que a linha do tempo já oculta.
  */
+import { StringDecoder } from 'node:string_decoder';
+import type { Output } from './live.ts';
 import { spawn as nodeSpawn } from 'node:child_process';
-import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { accessSync, constants, lstatSync, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { InstructionAccess } from '@aioffice3/protocol';
 import { shortPath } from './agents/project.ts';
 import { clip, oneLine, redact } from './redact.ts';
@@ -68,11 +71,14 @@ export interface TalkAsk {
   preview?: string;
   /** A ação exata, para prender a decisão a ela. Não vai para a tela. */
   raw: string;
+  /** Refaz a conferência da pasta se a tela demorar para aprovar. */
+  checkPath?(): boolean;
   /** Responde ao provedor. Só a primeira chamada vale. */
   answer(allow: boolean, why?: string): void;
 }
 
 export interface TalkEvents {
+  output?: Output;
   /** O provedor abriu a conversa. `sessionId` é o da conversa que responde (o da cópia, quando há). */
   started(sessionId: string): void;
   /** Chamado uma única vez. */
@@ -140,7 +146,7 @@ const NOTES: Record<InstructionAccess, string> = {
 const TURN_NOTES: Record<InstructionAccess, string> = {
   talk: 'Nota do AiOffice para este envio: só conversa e leitura de arquivos da pasta do projeto. Não tente criar nem editar arquivos, mesmo que envios anteriores desta conversa tenham permitido. Se o pedido exigir isso, explique o que faria e diga que o usuário pode reenviar com permissão de editar arquivos.',
   edit: 'Nota do AiOffice para este envio: agora você pode criar e editar arquivos dentro da pasta do projeto. Negativas de permissão de envios anteriores desta conversa não valem para este. Se o pedido exigir criar ou editar arquivos na pasta do projeto, faça. Fora da pasta, terminal e conectores continuam indisponíveis.',
-  run: 'Nota do AiOffice para este envio: agora você pode ler, criar e editar arquivos e rodar comandos no terminal. Negativas de permissão de envios anteriores desta conversa não valem para este. Toda ação que muda algo (comando que altera, cria ou apaga, edição de arquivo, qualquer coisa fora da pasta do projeto) aparece na tela do usuário e só acontece se ele aprovar. Peça uma ação por vez, com uma descrição curta e fiel do que ela faz. Se o usuário recusar, não insista nem tente outro caminho para o mesmo efeito: explique e pare. Não deixe processos rodando em segundo plano. Conectores e páginas da web continuam indisponíveis.',
+  run: 'Nota do AiOffice para este envio: agora você pode ler, criar e editar arquivos e rodar comandos no terminal. Negativas de permissão de envios anteriores desta conversa não valem para este. Não acesse arquivos fora do projeto. Toda ação que muda algo (comando que altera, cria ou apaga, edição de arquivo) aparece na tela do usuário e só acontece se ele aprovar. Peça uma ação por vez, com uma descrição curta e fiel do que ela faz. Se o usuário recusar, não insista nem tente outro caminho para o mesmo efeito: explique e pare. Não deixe processos rodando em segundo plano. Conectores e páginas da web continuam indisponíveis.',
 };
 
 /** O mesmo, para o Codex, que não recebe a nota de abertura. */
@@ -153,15 +159,21 @@ export const codexInput = (request: TalkRequest): string => `${request.text}\n\n
 
 /** Procura um programa no PATH e nos lugares em que ele costuma ser instalado. */
 function findProgram(name: string, env: NodeJS.ProcessEnv, extra: string[]): string | undefined {
-  for (const dir of [...(env.PATH ?? '').split(delimiter).filter(Boolean), ...extra]) {
-    const file = join(dir, name);
-    try {
-      if (statSync(file).isFile()) {
-        accessSync(file, constants.X_OK);
-        return file;
+  // O desktop valida o manifesto da 2.x e passa a pasta de cada binário nativo.
+  // Nunca acrescentar as pastas ao PATH dos processos filhos.
+  const migrated = (env.AIOFFICE_V3_TOOL_DIRS ?? '').split(delimiter).filter(isAbsolute);
+  const names = process.platform === 'win32' ? [name + '.exe', name] : [name];
+  for (const dir of [...(env.PATH ?? '').split(delimiter).filter(Boolean), ...extra, ...migrated]) {
+    for (const binary of names) {
+      const file = join(dir, binary);
+      try {
+        if (statSync(file).isFile()) {
+          accessSync(file, constants.X_OK);
+          return file;
+        }
+      } catch {
+        // Ausente ou sem permissão. Tentar o próximo candidato.
       }
-    } catch {
-      // Não está nesta pasta.
     }
   }
   return undefined;
@@ -178,7 +190,7 @@ export function talkArgs(request: TalkRequest, model?: string): string[] {
     '--permission-mode', request.access === 'edit' ? 'acceptEdits' : 'manual',
     // Em `run`, quem responde aos pedidos de aprovação é a central (com a decisão do usuário), por esta mesma ligação.
     ...(run ? ['--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--input-format', 'stream-json'] : ['--permission-prompts', 'none']),
-    '--output-format', 'stream-json', '--verbose',
+    '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--append-system-prompt', NOTES[request.access],
     ...(model ? ['--model', model] : []),
   ];
@@ -208,6 +220,27 @@ const isDir = (path: string): boolean => {
 };
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/** Só os campos de arquivo entregues à central. O terminal continua sob a política do provedor. */
+function inProject(cwd: string, path: string): boolean {
+  if (!isAbsolute(cwd) || !path || path.includes('\0') || path.startsWith('~') || path.split(/[\\/]/).includes('..')) return false;
+  const local = relative(cwd, resolve(cwd, path));
+  if (isAbsolute(local) || local === '..' || local.startsWith('..' + sep)) return false;
+  // Não seguir links, nem mesmo um link quebrado para um arquivo ainda inexistente.
+  let dir = cwd;
+  try {
+    if (!lstatSync(cwd).isDirectory()) return false;
+    for (const part of local.split(sep)) {
+      dir = join(dir, part);
+      const stat = lstatSync(dir, { throwIfNoEntry: false });
+      if (!stat) break;
+      if (stat.isSymbolicLink()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Como um pedido de aprovação do Claude Code aparece para o usuário. */
 export function askView(tool: string, input: Record<string, unknown>, cwd: string): Pick<TalkAsk, 'kind' | 'text' | 'note' | 'preview' | 'raw'> {
@@ -292,6 +325,7 @@ function launch(options: TalkerOptions, env: NodeJS.ProcessEnv, request: TalkReq
   }
   const proc = child;
 
+  const decoder = new StringDecoder('utf8');
   let buffer = '';
   let errors = '';
   const line = (raw: string): void => {
@@ -305,7 +339,7 @@ function launch(options: TalkerOptions, env: NodeJS.ProcessEnv, request: TalkReq
     if (rec) run.line(rec, io);
   };
   proc.stdout?.on('data', (chunk) => {
-    buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
     let cut: number;
     while ((cut = buffer.indexOf('\n')) >= 0) {
       line(buffer.slice(0, cut));
@@ -322,6 +356,7 @@ function launch(options: TalkerOptions, env: NodeJS.ProcessEnv, request: TalkReq
   });
   proc.on('error', () => finish({ ok: false, denied: 0, reason: `Não consegui abrir o ${label}.` }));
   proc.on('close', (code) => {
+    buffer += decoder.end();
     if (buffer) line(buffer);
     if (stopped) return finish({ ok: false, denied: run.denied(), stopped: true, reason: stopped });
     finish(run.closed(code, errors));
@@ -344,6 +379,49 @@ function launch(options: TalkerOptions, env: NodeJS.ProcessEnv, request: TalkReq
   return { stop: () => stop('Você interrompeu.') };
 }
 
+/** Nunca exibe JSON bruto, pensamento, entrada parcial de ferramenta ou stderr.
+ * A prévia refaz a filtragem desde o começo do bloco e segura a palavra incompleta. */
+function claudeOutput(output: Output) {
+  let draft = '';
+  let shown = 0;
+  return (rec: Record<string, unknown>) => {
+    if (rec.type === 'stream_event') {
+      const event = obj(rec.event);
+      if (event?.type === 'content_block_start' || event?.type === 'content_block_stop') {
+        draft = '';
+        shown = 0;
+      }
+      const delta = obj(event?.delta);
+      if (event?.type !== 'content_block_delta' || delta?.type !== 'text_delta' || draft.length >= 8192) return;
+      draft += str(delta.text).slice(0, 8192 - draft.length);
+      if (shown && draft.length - shown < 32) return;
+      const complete = draft.replace(/\S+$/, '');
+      if (complete.length > shown) {
+        shown = complete.length;
+        output('draft', redact(complete).text);
+      }
+      return;
+    }
+    if (rec.type !== 'assistant' && rec.type !== 'user') return;
+    const blocks = obj(rec.message)?.content;
+    if (!Array.isArray(blocks)) return;
+    for (const item of blocks) {
+      const block = obj(item);
+      if (rec.type === 'assistant' && block?.type === 'text') output('message.agent', str(block.text));
+      if (rec.type === 'assistant' && block?.type === 'tool_use') {
+        const name = str(block.name);
+        if (name === 'Bash') output('terminal', '$ ' + str(obj(block.input)?.command));
+        else output('tool.call', name);
+      }
+      if (rec.type === 'user' && block?.type === 'tool_result') {
+        const content = block.content;
+        const text = Array.isArray(content) ? content.map(c => str(obj(c)?.text)).join('\n') : str(content);
+        output('tool.result', text || (block.is_error ? 'Falhou' : 'Concluído'));
+      }
+    }
+  };
+}
+
 export function claudeTalker(options: TalkerOptions): Talker {
   const model = options.model && MODEL_PATTERN.test(options.model) ? options.model : undefined;
   const env = talkEnv(options.env ?? process.env);
@@ -357,6 +435,8 @@ export function claudeTalker(options: TalkerOptions): Talker {
       const run = request.access === 'run';
       return launch(options, env, request, events, (io) => {
         let result: TalkOutcome | undefined;
+        const emit = events.output;
+        const stream = emit && claudeOutput((kind, text) => emit(kind, clip(redact(text).text, 8000)));
 
         /** Pedido do programa à central. Só a aprovação de uma ação é atendida. */
         const control = (rec: Record<string, unknown>): void => {
@@ -374,7 +454,18 @@ export function claudeTalker(options: TalkerOptions): Talker {
           const answer = (allow: boolean, why?: string): void =>
             reply({ subtype: 'success', request_id: id, response: allow ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: why ?? REFUSED } });
           if (!events.asked) return answer(false, NOT_ASKABLE);
-          events.asked({ id, ...askView(str(ask.tool_name) || 'Ferramenta', input, request.cwd), answer });
+          const tool = str(ask.tool_name);
+          if (!RUN_TOOLS.split(',').includes(tool)) return answer(false, NOT_ASKABLE);
+          if (tool === 'Bash' && !str(input.command).trim()) return answer(false, NOT_ASKABLE);
+          if (tool === 'Write' && typeof input.content !== 'string') return answer(false, NOT_ASKABLE);
+          if (tool === 'Edit' && (typeof input.old_string !== 'string' || typeof input.new_string !== 'string')) return answer(false, NOT_ASKABLE);
+          const search = tool === 'Glob' || tool === 'Grep';
+          const path = search ? str(input.path ?? '.') : str(input.file_path);
+          const checkPath = () => inProject(request.cwd, path) &&
+            (tool !== 'Glob' || inProject(request.cwd, str(input.pattern))) &&
+            (tool !== 'Grep' || input.glob === undefined || inProject(request.cwd, str(input.glob)));
+          if (tool !== 'Bash' && !checkPath()) return answer(false, 'Use um caminho dentro da pasta do projeto, sem links.');
+          events.asked({ id, ...askView(tool, input, request.cwd), ...(tool !== 'Bash' ? { checkPath } : {}), answer });
         };
 
         return {
@@ -386,6 +477,7 @@ export function claudeTalker(options: TalkerOptions): Talker {
             else io.end(talkInput(request));
           },
           line(rec) {
+            if (!io.over()) stream?.(rec);
             if (rec.type === 'system' && rec.subtype === 'init' && typeof rec.session_id === 'string') io.started(rec.session_id);
             // Fora de `run` a entrada já foi fechada, e o programa nega sozinho o que pediria aprovação.
             else if (rec.type === 'control_request' && run) control(rec);
@@ -440,6 +532,15 @@ export function codexTalker(options: TalkerOptions): Talker {
           args: codexArgs(request, model),
           open: () => io.end(codexInput(request)),
           line(rec) {
+            if (!io.over() && events.output && (rec.type === 'item.started' || rec.type === 'item.completed')) {
+              const item = obj(rec.item);
+              const completed = rec.type === 'item.completed';
+              if (item?.type === 'agent_message' && completed) events.output('message.agent', clip(redact(str(item.text)).text, 8000));
+              if (item?.type === 'command_execution') {
+                const text = completed ? str(item.aggregated_output) || str(item.status) : '$ ' + str(item.command);
+                events.output(completed ? 'tool.result' : 'terminal', clip(redact(text).text, 8000));
+              }
+            }
             if (rec.type === 'thread.started' && typeof rec.thread_id === 'string') io.started(rec.thread_id);
             else if (rec.type === 'turn.completed') done = true;
             else if (rec.type === 'turn.failed') fail(str(obj(rec.error)?.message));

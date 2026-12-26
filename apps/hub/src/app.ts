@@ -1,6 +1,6 @@
 /**
  * A central (hub): servidor HTTP local, sem dependências.
- * Só atende pedidos feitos a 127.0.0.1/localhost e vindos da própria tela do AiOffice.
+ * Só atende pedidos feitos a 127.0.0.1/localhost com acesso limitado para a extensão autorizada.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -17,6 +17,9 @@ import type { Registry } from './registry.ts';
 import type { Store } from './store.ts';
 
 export interface HubConfig {
+  live?: import('./live.ts').Live;
+  remote?: ReturnType<typeof import('./remote.ts').createRemote>;
+  openbot?: ReturnType<typeof import('./agents/openbot.ts').openBotAdapter>;
   store: Store;
   registry: Registry;
   commands: Commands;
@@ -27,10 +30,22 @@ export interface HubConfig {
   version: string;
   /** Outras portas locais de onde a tela pode chamar (o servidor de desenvolvimento). */
   trustedPorts?: number[];
+  /** Origens exatas de extensões, com leitura limitada e instruções só de conversa. */
+  trustedOrigins?: string[];
   /** Pasta com a tela já montada, para servir tudo numa porta só. */
   staticDir?: string;
   now?: () => number;
 }
+
+const OFFICIAL_EXTENSION = 'chrome-extension://kcapmchomgbpjgdfdijhlnnjehmhdfdc';
+
+export function extensionOrigins(value = OFFICIAL_EXTENSION): string[] {
+  if (value.trim() === 'off') return [];
+  return value.split(',').map(s => s.trim()).filter(s => /^chrome-extension:\/\/[a-p]{32}$/.test(s));
+}
+
+const extensionRead = /^\/api\/(?:health|agents|agents\/[^/]+\/(?:timeline|live)|quotas|commands\/[^/]+|queue)$/;
+const extensionDenied = () => new HttpError(403, 'A extensão só pode consultar a sessão e enviar instruções de conversa.');
 
 /** Folga para o envelope JSON em volta do documento. */
 const ENVELOPE_SLACK = 4096;
@@ -79,14 +94,17 @@ export function createHub(config: HubConfig): Server {
   const localHosts = (port: number): string[] => [`127.0.0.1:${port}`, `localhost:${port}`];
   const screenHosts = (config.trustedPorts ?? []).flatMap(localHosts);
 
-  /** Só atende quem chamou este computador pelo nome local e veio da própria tela. */
-  const guard = (req: IncomingMessage): void => {
+  const origins = new Set(config.trustedOrigins);
+  const guard = (req: IncomingMessage): boolean => {
     const allowed = localHosts((server.address() as AddressInfo).port);
     const host = (req.headers.host ?? '').toLowerCase();
     if (req.headersDistinct.host?.length !== 1 || !allowed.includes(host)) throw new HttpError(403, 'A central só atende pedidos feitos a este computador.');
     const origin = req.headers.origin;
+    if (origin !== undefined && req.headersDistinct.origin?.length !== 1) throw extensionDenied();
+    if (origin !== undefined && origins.has(origin)) return true;
     if (origin !== undefined && ![...allowed, ...screenHosts].some((h) => origin === `http://${h}`)) throw new HttpError(403, 'A central só atende a tela do AiOffice deste computador.');
     if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'A central só atende a tela do AiOffice deste computador.');
+    return false;
   };
 
   const jsonBody = async (req: IncomingMessage, res: ServerResponse, limit: number): Promise<unknown> => {
@@ -108,7 +126,7 @@ export function createHub(config: HubConfig): Server {
     return method;
   };
 
-  async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL, extension: boolean): Promise<void> {
     const parts = url.pathname.split('/').slice(2).map(segment);
     const [head, a, b] = parts;
     const now = clock();
@@ -170,6 +188,14 @@ export function createHub(config: HubConfig): Server {
       return sendJson(res, 200, registry.list());
     }
 
+    if (head === 'agents' && parts.length === 3 && a && b === 'live' && config.live) {
+      allow(req, res, 'GET');
+      const after = wholeNumber(req.headers['last-event-id'] as string | undefined ?? url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER, 'after');
+      registry.refresh(now);
+      if (!registry.get(a)) throw new HttpError(404, 'A central não conhece este agente.');
+      return config.live.read(a, after, req, res);
+    }
+
     if (head === 'agents' && parts.length === 3 && a !== undefined && b === 'timeline') {
       allow(req, res, 'GET');
       const after = wholeNumber(url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER, 'after');
@@ -181,9 +207,45 @@ export function createHub(config: HubConfig): Server {
       return sendJson(res, 200, page);
     }
 
+    if (head === 'remote' && config.remote?.server.listening && parts.length === 2 && a) {
+      allow(req, res, a === 'devices' ? 'GET' : 'POST');
+      const body = a === 'devices' ? undefined : await jsonBody(req, res, ENVELOPE_SLACK);
+      return sendJson(res, 200, config.remote.local(a, body));
+    }
+
+    if (head === 'openbot' && config.openbot) {
+      if (a === 'agents' && parts.length === 2) {
+        allow(req, res, 'GET');
+        return sendJson(res, 200, { agents: await config.openbot.list() });
+      }
+      if (a === 'commands' && parts.length === 2) {
+        allow(req, res, 'POST');
+        return sendJson(res, 200, await config.openbot.send(await jsonBody(req, res, COMMAND_MAX_BYTES)));
+      }
+      if (a === 'commands' && parts.length === 3 && b) {
+        allow(req, res, 'GET');
+        return sendJson(res, 200, await config.openbot.status(b));
+      }
+    }
+
+    if (head === 'queue' && parts.length === 1) {
+      allow(req, res, 'GET');
+      registry.refresh(now);
+      return sendJson(res, 200, { queue: commands.queue(now) });
+    }
+
+    if (head === 'queue' && parts.length === 3 && a && b) {
+      allow(req, res, 'POST');
+      await jsonBody(req, res, ENVELOPE_SLACK);
+      registry.refresh(clock());
+      return sendJson(res, 200, commands.recover(a, b, clock()));
+    }
+
     if (head === 'commands' && parts.length === 1) {
       allow(req, res, 'POST');
       const body = await jsonBody(req, res, COMMAND_MAX_BYTES);
+      if (extension && (!isObject(body) || body.type !== 'instruction.send' ||
+          (body.access !== undefined && body.access !== 'talk'))) throw extensionDenied();
       registry.refresh(now);
       return sendJson(res, 200, commands.submit(body, now));
     }
@@ -235,14 +297,16 @@ export function createHub(config: HubConfig): Server {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    guard(req);
+    const extension = guard(req);
     let url: URL;
     try {
       url = new URL(req.url ?? '/', 'http://127.0.0.1');
     } catch {
       throw new HttpError(400, 'O endereço pedido não é válido.');
     }
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return api(req, res, url);
+    if (extension && !(req.method === 'GET' && extensionRead.test(url.pathname)) &&
+        !(req.method === 'POST' && url.pathname === '/api/commands')) throw extensionDenied();
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return api(req, res, url, extension);
     page(req, res, url);
   }
 
