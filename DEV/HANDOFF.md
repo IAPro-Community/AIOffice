@@ -1,5 +1,11 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Release v3.0.0 publicada (Arquiteto, canal AiOffice)
+- A `v3.0.0` já existe e está publicada. Não criar outra etiqueta nem mover esta. O próximo lançamento é `v3.0.1` ou acima, com seção própria no `CHANGELOG.md`.
+- Esta pasta foi atualizada às 18:06 para `8a8adb8`, igual à `main` remota (PR 7: terminal, celular e linha de comando, em "Não lançado" no `CHANGELOG.md`).
+- A pipeline de release verifica em Windows e a CI não. Antes de uma etiqueta, rodar "AIOffice Desktop Release" por disparo manual no ramo: faz tudo menos publicar.
+- A 4850 segue no `fda7e7a` (cópia `aceite-main`). A release é esse código mais os dois commits acima.
+
 ## 2026-12-26 | AiOffice 3.0 | Tela do terminal, tela do celular, linha de comando (Arquiteto)
 - A 3.0 agora tem terminal, acesso pelo celular e linha de comando. Terminal e celular vêm desligados (menu Recursos ou `AIOFFICE_V3_PTY=1` e `AIOFFICE_V3_REMOTE_PORT=auto`). Como usar: `README.md`. Como o aplicativo liga e empacota: `DEV/DESKTOP.md`.
 - A etiqueta `v3.0.0` saiu em 26/12 às 17:58 do commit `659b4d7`, pela conversa do canal, sem estas três partes. Elas entram na versão seguinte (sugestão: `3.1.0`): subir a versão nos pacotes, na extensão (`manifest.json`, `package.json`, `BUILD`) e no `CHANGELOG.md` (hoje em "Não lançado"), e etiquetar só com o OK do Fernando.

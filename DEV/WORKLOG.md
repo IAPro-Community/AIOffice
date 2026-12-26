@@ -1,5 +1,12 @@
 # WORKLOG — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Release v3.0.0 publicada (Arquiteto, canal AiOffice)
+- Fernando autorizou no canal: "Ok pode criar a etiqueta". A `v3.0.0` está publicada como a mais recente, em cima do commit `659b4d7`.
+- O ensaio da pipeline de release na `main` (`fda7e7a`, disparo manual, sem publicar nada) falhou na verificação em Windows: dez testes da central nunca tinham rodado lá, porque a CI só roda em Linux.
+- `7682896` fix(hub), PR 5: `shortPath` em `apps/hub/src/agents/project.ts` aceita `/` em qualquer sistema e `\` só no Windows; `readBody` em `apps/hub/src/http.ts` lê e descarta o corpo grande demais (até 32 MiB) antes do 413, em vez de fechar a conexão com corpo por ler; os testes só conferem permissão de arquivo e marca de executável fora do Windows.
+- `659b4d7` docs, PR 6: data no título da seção `v3.0.0` do `CHANGELOG.md`.
+- Etiqueta criada com `npm run release -- --publish` numa cópia limpa (`lancamento`, na pasta do Arquiteto). Nada desta pasta de trabalho entrou: terminal, celular e linha de comando seguem fora da release.
+
 ## 2026-12-26 | AiOffice 3.0 | Tela do terminal, tela do celular, linha de comando e recursos do aplicativo (Arquiteto)
 - Mesmo pedido do Fernando da entrada da extensão: fechar o que a 3.0 perdia em relação à 2.x antes da etiqueta.
 - Terminal: `apps/office/src/terminal` (`model.ts`, `client.ts`, `screen.ts`, `dock.ts`, `dock.css`). Faixa com abas na parte de baixo, xterm.js, pastas recentes, reconexão, aba encerrada com código de saída. "Abrir no terminal" no painel do agente (`agents/panel.ts`) pede confirmação e mostra a recusa da central quando ela não confirma o processo.
