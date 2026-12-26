@@ -18,8 +18,9 @@ import { NAME_MAX, readOffice, uid, type OfficeScene, type TimeOfDay } from './m
 import { App } from './ui/app.ts';
 import { h, icon } from './ui/dom.ts';
 import { Panels, TABS, TIME_NAMES } from './ui/panels.ts';
-import { portrait } from './view/agents.ts';
+import { portrait } from './view/figure.ts';
 import { passFloor } from './view/passage.ts';
+import { loadTiles } from './view/tiles.ts';
 import { drawPlan } from './view/plan2d.ts';
 import type { CutMode } from './view/stage.ts';
 
@@ -32,7 +33,7 @@ const asDoc = (s: OfficeScene): OfficeDoc => s as unknown as OfficeDoc;
 
 export const mountEditor: MountEditor = async (root: HTMLElement, options: EditorOptions): Promise<EditorHandle> => {
   // A placa do logo é desenhada com estas letras: espera carregar antes do primeiro quadro.
-  await Promise.all(FONTS.map((f) => document.fonts.load(f).catch(() => null)));
+  await Promise.all([loadTiles(), ...FONTS.map((f) => document.fonts.load(f).catch(() => null))]);
 
   const saved = readOffice(options.initialDoc, uid('escritorio'));
   const first: OfficeScene = saved ?? { ...(STARTERS.find((s) => s.id === 'salas') ?? STARTERS[0]).build(STYLES[0]), id: uid('escritorio') };
@@ -63,8 +64,10 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
   app.stage.mats.setArt((n) => ART[n] ?? '');
   app.stage.setDefaultBrand({ name: 'AIOffice', dataUrl: brandBig, w: 256, h: 256 });
   const small = matchMedia('(max-width: 760px)');
-  let sheet = !small.matches, cut: CutMode = 'auto', high = !(matchMedia('(pointer: coarse)').matches || small.matches);
-  if (!high) app.stage.setQuality(false);
+  let sheet = !small.matches, cut: CutMode = 'auto';
+  const weak = matchMedia('(pointer: coarse)').matches || small.matches;
+  if (weak) app.stage.setQuality('light');
+  app.stage.onSlow = (q) => { if (q === 'light') app.toast('Visual leve ligado para o escritório não travar. Dá para voltar em Mais opções.'); };
 
   let toastTimer = 0;
   app.toast = (msg, kind = 'ok') => {
@@ -110,7 +113,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
       row('download', 'Exportar escritório', () => download(new Blob([JSON.stringify(app.doc)], { type: 'application/json' }), `${slug()}.json`)),
       row('upload', 'Importar escritório', () => importer.click()),
       row('camera', 'Baixar foto', () => { void app.stage.photo().then((b) => { if (b) download(b, `${slug()}.png`); else app.toast('Não consegui tirar a foto agora. Tente de novo.', 'erro'); }); }),
-      row('gauge', high ? 'Usar visual leve' : 'Usar visual completo', () => { high = !high; app.stage.setQuality(high); app.toast(high ? 'Visual completo ligado.' : 'Visual leve ligado.'); }),
+      row('gauge', app.stage.quality === 'full' ? 'Usar visual leve' : 'Usar visual completo', () => { const up = app.stage.quality !== 'full'; app.stage.adapt = !up; app.stage.setQuality(up ? 'full' : 'light'); app.toast(up ? 'Visual completo ligado.' : 'Visual leve ligado.'); }),
     );
   };
 

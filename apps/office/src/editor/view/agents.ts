@@ -1,26 +1,27 @@
 // Os agentes reais dentro da cena 3D: bonecos em pixel art, sempre virados para a câmera.
 // A lista chega inteira a cada 2 s; aqui só muda o que mudou. Texto de agente entra como texto puro.
 import * as THREE from 'three';
-import { appearanceFromSeed, avatarCanvas, characterSprite, poseFrameCount, poseFrameDuration, type Appearance, type Dir, type HeldItem, type Pose } from '@aioffice/client/src/art/index.ts';
+import type { HeldItem, Pose } from '@aioffice/client/src/art/index.ts';
 import type { AgentTalk, EditorAgent } from '../../app/contracts.ts';
 import { assignSeats, breakSpots, dutyOf, entriesOf, leisureSpots, seatsOf, standingCells, talkSpots, WalkMap, type Duty, type Entry, type Leisure, type Seat } from '../model/crew.ts';
 import { HALF, roomAt, type OfficeScene, type Room } from '../model/scene.ts';
+import { Figure, lookOf, Wardrobe } from './figure.ts';
+import { freeSheets, sheetOf } from './sheets.ts';
 import type { Stage } from './stage.ts';
-import { pixelTexture } from './textures.ts';
 
-const SCALE = 0.86 / 16, SPEED = 1.15, RUSH = 2.2, GAP = 0.95;
+const SPEED = 1.15, RUSH = 2.2, GAP = 0.95;
 /** Chance de quem está livre ir para um sofá, café ou jogo, pelo uso da sala. */
 const PAUSE: Partial<Record<Room['role'], number>> = { cafe: 0.8, lounge: 0.8, reception: 0.55, meeting: 0.95 };
 /** Segundos para passar pela porta, e distância em que o elevador já abre para quem vai embora. */
 const PASS = 0.35, CALL = 1.4;
 const STATUS: Record<EditorAgent['status'], string> = { working: 'trabalhando', waiting_user: 'precisa de você', idle: 'livre', shell: 'rodando um comando', done: 'terminou', offline: 'desligado' };
 
-interface Frame { map: THREE.Texture; w: number; h: number; ax: number; ay: number; top: number }
+/** Qual folha de quadros o agente usa. Sem ela, ou se ela não servir, o gerador herdado desenha pela semente. */
+const characterOf = (info: EditorAgent): string | undefined => (info as EditorAgent & { character?: string }).character;
 /** Chegando ou saindo por uma entrada. `gone`: já entrou, falta a porta fechar. */
 interface Gate { entry: Entry; out: boolean; gone: boolean; t: number }
 interface Actor {
-  id: string; info: EditorAgent; duty: Duty; look: Appearance;
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; blob: THREE.Mesh; label: HTMLButtonElement; nameEl: HTMLElement;
+  id: string; info: EditorAgent; duty: Duty; fig: Figure; label: HTMLButtonElement; nameEl: HTMLElement;
   x: number; z: number; face: [number, number]; pose: Pose; held: HeldItem;
   /** Assento reservado; `sitting` só depois de chegar nele. */
   seat: Seat | null; sitting: boolean; spot: Leisure | null;
@@ -31,25 +32,11 @@ interface Actor {
   /** Segundos antes de aparecer na entrada: quem chega junto não sai um em cima do outro. */
   delay: number; speed: number;
   gate: Gate | null;
-  /** Quanto do corpo já passou pela porta, de 0 a 1; `mask` é o que está desenhado. */
-  show: number; mask: number;
+  /** Quanto do corpo já passou pela porta, de 0 a 1. */
+  show: number;
   /** Você clicou nele no meio do caminho: para onde está até perder o destaque. */
   stopped: boolean;
-  path: [number, number][]; wait: number; t: number; key: string; frame: Frame | null;
-}
-
-/** Primeira linha com desenho: a etiqueta encosta na cabeça, não na borda vazia do quadro. */
-function topRow(c: HTMLCanvasElement): number {
-  const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-  for (let i = 3; i < d.length; i += 4) if (d[i] > 40) return Math.floor(i / 4 / c.width);
-  return 0;
-}
-
-/** Rosto para o painel. Sempre uma cópia: quem recebe pode pôr na página e estilizar. */
-export function portrait(seed: number): HTMLCanvasElement {
-  const src = avatarCanvas(seed, { scale: 3 }), c = document.createElement('canvas');
-  c.width = src.width; c.height = src.height; c.getContext('2d')!.drawImage(src, 0, 0);
-  return c;
+  path: [number, number][]; wait: number; t: number;
 }
 
 export class Agents {
@@ -64,11 +51,10 @@ export class Agents {
 
   private readonly actors = new Map<string, Actor>();
   private readonly group = new THREE.Group();
-  private readonly tex = new Map<string, Frame>();
+  private readonly wardrobe = new Wardrobe();
   private readonly labels = document.createElement('div');
   private readonly ring: THREE.Mesh;
-  private readonly blobGeo = new THREE.CircleGeometry(0.3, 18).rotateX(-Math.PI / 2);
-  private readonly blobMat = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false });
+  private readonly shadow = { geo: new THREE.CircleGeometry(0.3, 18).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }) };
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private doc: OfficeScene;
   private map: WalkMap;
@@ -150,7 +136,8 @@ export class Agents {
       seen.add(info.id);
       const a = this.actors.get(info.id);
       if (!a) { fresh.push(this.create(info, duty)); continue; }
-      if (a.info.seed !== info.seed) { const old = a.info.seed; a.look = appearanceFromSeed(info.seed); a.key = ''; a.info = info; this.dropTextures(old); }
+      if (a.info.seed !== info.seed) { const old = a.info.seed; a.fig.reseed(info.seed); a.info = info; this.dropTextures(old); }
+      a.fig.character = this.sheetFor(info);
       const room = this.roomFor(info);
       if (a.duty !== duty || a.room?.id !== room?.id || a.leaving) { a.duty = duty; if (a.leaving) { a.leaving = false; this.through(a); a.label.classList.remove('bye'); } changed.push(a); }
       a.room = room;
@@ -200,29 +187,29 @@ export class Agents {
   /** Boneco sob o ponteiro, ignorando a parte vazia do desenho. */
   pick(cx: number, cy: number): string | null {
     if (!this.visible) return null;
-    for (const h of this.stage.hits(cx, cy, [...this.actors.values()].filter((a) => a.mesh.visible && !a.leaving).map((a) => a.mesh))) if (h.uv && Math.abs(h.uv.x - 0.5) < 0.4) return h.object.userData.agent as string;
+    for (const h of this.stage.hits(cx, cy, [...this.actors.values()].filter((a) => a.fig.mesh.visible && !a.leaving).map((a) => a.fig.mesh))) if (h.uv && Math.abs(h.uv.x - 0.5) < 0.4) return h.object.userData.agent as string;
     return null;
   }
 
   dispose(): void {
     for (const a of [...this.actors.values()]) this.removeActor(a);
     this.stage.scene.remove(this.group); this.labels.remove();
-    this.blobGeo.dispose(); this.blobMat.dispose(); this.ring.geometry.dispose(); (this.ring.material as THREE.Material).dispose();
+    this.shadow.geo.dispose(); this.shadow.mat.dispose(); freeSheets(); this.ring.geometry.dispose(); (this.ring.material as THREE.Material).dispose();
   }
 
   // ------------------------------------------------------------ entra e sai
 
   private create(info: EditorAgent, duty: Duty): Actor {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5 }));
-    mesh.userData.agent = info.id;
-    const blob = new THREE.Mesh(this.blobGeo, this.blobMat), label = document.createElement('button'), nameEl = document.createElement('span');
+    const fig = new Figure(this.group, this.wardrobe, this.shadow, info.seed, this.sheetFor(info));
+    fig.mesh.userData.agent = info.id;
+    const label = document.createElement('button'), nameEl = document.createElement('span');
     label.type = 'button'; nameEl.className = 'who'; label.append(nameEl);
     label.addEventListener('click', () => this.onPick(info.id));
     // A roda do mouse em cima do nome continua aproximando a câmera.
     label.addEventListener('wheel', (e) => { e.preventDefault(); this.stage.renderer.domElement.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
-    this.labels.append(label); this.group.add(mesh, blob);
+    this.labels.append(label);
     const mid = { x: (this.doc.size.w * HALF) / 2, z: (this.doc.size.d * HALF) / 2 };
-    const a: Actor = { id: info.id, info, duty, look: appearanceFromSeed(info.seed), mesh, blob, label, nameEl, ...mid, face: [0, 1], pose: 'stand', held: 'none', seat: null, sitting: false, spot: null, room: this.roomFor(info), leaving: false, gate: null, show: 1, mask: 1, delay: 0, speed: SPEED, stopped: false, path: [], wait: 1 + Math.random() * 3, t: Math.random() * 2, key: '', frame: null };
+    const a: Actor = { id: info.id, info, duty, fig, label, nameEl, ...mid, face: [0, 1], pose: 'stand', held: 'none', seat: null, sitting: false, spot: null, room: this.roomFor(info), leaving: false, gate: null, show: 1, delay: 0, speed: SPEED, stopped: false, path: [], wait: 1 + Math.random() * 3, t: Math.random() * 2 };
     label.classList.toggle('on', this.focused === info.id);
     this.actors.set(info.id, a); this.write(a); this.say(a);
     return a;
@@ -240,15 +227,7 @@ export class Agents {
   private through(a: Actor): void {
     // Largado no meio da escada: volta para o pé dela.
     if (a.gate?.entry.top && this.rise(a) > 0) { a.x = a.gate.entry.x; a.z = a.gate.entry.z; }
-    a.gate = null; a.show = 1; this.clip(a, 1);
-  }
-  /** Mostra só a faixa do meio do boneco: é o vão da porta que abre ou fecha. */
-  private clip(a: Actor, m: number): void {
-    if (a.mask === m) return;
-    a.mask = m;
-    const pos = a.mesh.geometry.attributes.position as THREE.BufferAttribute, uv = a.mesh.geometry.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < 4; i++) { const k = i % 2 ? 0.5 : -0.5; pos.setX(i, k * m); uv.setX(i, 0.5 + k * m); }
-    pos.needsUpdate = uv.needsUpdate = true;
+    a.gate = null; a.show = 1; a.fig.clip(1);
   }
   /** Altura na escada, pelo tanto já subido. */
   private rise(a: Actor): number {
@@ -266,10 +245,10 @@ export class Agents {
       if (lift) hold.add(e.id);
       if (a.show < 1) {
         if (open > 0.15) a.show = Math.min(1, a.show + dt / PASS);
-        this.clip(a, Math.min(a.show, open));
+        a.fig.clip(Math.min(a.show, open));
         if (a.show < 1 || open < 0.98) { a.show = Math.min(a.show, 0.999); return true; }
       }
-      this.clip(a, 1);
+      a.fig.clip(1);
       if (Math.hypot(a.x - e.x, a.z - e.z) > 0.8 && this.rise(a) === 0 || !a.path.length) a.gate = null;
       return false;
     }
@@ -278,18 +257,22 @@ export class Agents {
     if (!g.gone) { if (lift) hold.add(e.id); if (open < 0.98) return true; g.gone = true; g.t = 0; }
     // Quem segura a porta para outro faz a cabine levar este antes de ela fechar.
     if (!lift || g.t > 0.7) a.show = Math.max(0, a.show - dt / PASS);
-    this.clip(a, Math.min(a.show, open));
+    a.fig.clip(Math.min(a.show, open));
     if (lift ? open < 0.02 || g.t > 6 : a.show <= 0) this.removeActor(a);
     return true;
   }
   private removeActor(a: Actor): void {
-    this.actors.delete(a.id); this.group.remove(a.mesh, a.blob);
-    a.mesh.geometry.dispose(); a.mesh.material.dispose(); a.label.remove();
+    this.actors.delete(a.id); a.fig.dispose(); a.label.remove();
     this.dropTextures(a.info.seed);
   }
   private dropTextures(seed: number): void {
-    if ([...this.actors.values()].some((a) => a.info.seed === seed)) return;
-    for (const [k, f] of this.tex) if (k.startsWith(`${seed}|`)) { f.map.dispose(); this.tex.delete(k); }
+    if (![...this.actors.values()].some((a) => a.info.seed === seed)) this.wardrobe.drop(seed);
+  }
+  /** Pede a folha já; enquanto ela não chega, o boneco aparece pelo gerador. */
+  private sheetFor(info: EditorAgent): string | undefined {
+    const id = characterOf(info);
+    if (id) sheetOf(id, () => this.stage.invalidate());
+    return id;
   }
   private write(a: Actor): void {
     const { name, status, activity } = a.info, word = STATUS[status];
@@ -444,15 +427,6 @@ export class Agents {
     if (on) this.step(0);
     this.stage.invalidate();
   }
-  private frameOf(a: Actor, dir: Dir, { pose, held }: { pose: Pose; held: HeldItem }): Frame {
-    const f = Math.floor((a.t * 1000) / poseFrameDuration(pose)) % poseFrameCount(pose), key = `${a.info.seed}|${dir}${pose}${f}${held}${a.sitting}`;
-    if (key === a.key && a.frame) return a.frame;
-    let e = this.tex.get(key);
-    if (!e) { const sp = characterSprite({ appearance: a.look, dir, pose, frame: f, held, seated: a.sitting }); e = { map: pixelTexture(sp.canvas), w: sp.canvas.width, h: sp.canvas.height, ax: sp.ax, ay: sp.ay, top: topRow(sp.canvas) }; this.tex.set(key, e); }
-    if (!a.mesh.material.map) a.mesh.material.needsUpdate = true;
-    a.mesh.material.map = e.map; a.key = key; a.frame = e;
-    return e;
-  }
   private follow(a: Actor): void {
     const was = this.seen; this.seen = { id: a.id, x: a.x, z: a.z };
     if (was?.id !== a.id || (was.x === a.x && was.z === a.z)) return;
@@ -460,16 +434,14 @@ export class Agents {
     if (Math.hypot(a.x - was.x, a.z - was.z) > 1) this.fly(); else this.stage.carry(was.x, was.z, a.x, a.z);
   }
   private step(dt: number): void {
-    const cam = this.stage.camera, target = this.stage.controls.target, { time } = this.doc, calm = this.calm.matches;
-    const yaw = Math.atan2(cam.position.x - target.x, cam.position.z - target.z);
-    const pitch = Math.asin(THREE.MathUtils.clamp(cam.getWorldDirection(new THREE.Vector3()).y, -1, 1)), stretch = Math.min(1.5, 1 / Math.max(0.5, Math.cos(pitch)));
-    const tint = time === 'day' ? '#ffffff' : time === 'dusk' ? '#f0cdb8' : '#aab0dc';
+    const cam = this.stage.camera, view = lookOf(this.stage, this.doc.time), calm = this.calm.matches;
     const hold = new Set<string>();
     this.ring.visible = false; this.clock += dt;
     for (const a of [...this.actors.values()]) {
-      if (!calm) a.t += dt;
+      // Trajeto longo é mais rápido: as pernas acompanham.
+      if (!calm) a.t += dt * (a.pose === 'walk' ? a.speed / SPEED : 1);
       const waiting = a.delay > 0;
-      a.delay = Math.max(0, a.delay - dt); a.mesh.visible = a.blob.visible = !waiting;
+      a.delay = Math.max(0, a.delay - dt); a.fig.mesh.visible = a.fig.blob.visible = !waiting;
       if (waiting) { a.label.style.visibility = 'hidden'; continue; }
       const still = this.atGate(a, dt, hold);
       if (!this.actors.has(a.id)) continue;
@@ -488,18 +460,12 @@ export class Agents {
       // A câmera acompanha o destacado: ele nunca sai da vista no meio da conversa.
       if (a.id === this.focused) this.follow(a);
 
-      const rel = Math.atan2(a.face[0], a.face[1]) - yaw, c = Math.cos(rel), s = Math.sin(rel);
       // Quem pede ajuda, ou está falando com você, olha para você, de qualquer lado que a câmera esteja.
-      const talk = this.attend(a), dir: Dir = talk || (a.duty === 'help' && !a.path.length) ? 'down' : Math.abs(c) >= Math.abs(s) * 0.9 ? (c > 0 ? 'down' : 'up') : s > 0 ? 'right' : 'left';
-      const e = this.frameOf(a, dir, talk ?? a), h = e.h * SCALE * stretch;
-      a.mesh.scale.set(e.w * SCALE, h, 1); a.mesh.rotation.y = yaw;
-      const ox = (e.w / 2 - e.ax) * SCALE, up = (e.ay - e.h / 2) * SCALE * stretch, lift = (a.sitting ? 0.12 : 0.02) + this.rise(a);
-      a.mesh.position.set(a.x + Math.cos(yaw) * ox, up + lift, a.z - Math.sin(yaw) * ox);
-      a.mesh.material.color.set(tint);
-      a.mesh.visible = a.mask > 0.02; a.blob.visible = a.mask > 0.5; a.blob.position.set(a.x, 0.045 + (lift > 0.13 ? lift : 0), a.z);
+      const talk = this.attend(a), { pose, held } = talk ?? a;
+      a.fig.show({ x: a.x, z: a.z, rise: this.rise(a), face: a.face, pose, held, seated: a.sitting, toYou: !!talk || (a.duty === 'help' && !a.path.length), t: a.t }, view);
       if (a.id === this.focused) { this.ring.visible = true; this.ring.position.set(a.x, 0.05, a.z); }
-      const p = this.stage.project(a.x, up + lift + h / 2 - e.top * SCALE * stretch + 0.1, a.z);
-      a.label.style.visibility = p.front && a.mask > 0.5 ? '' : 'hidden';
+      const p = this.stage.project(a.x, a.fig.top + 0.1, a.z);
+      a.label.style.visibility = p.front && a.fig.mask > 0.5 ? '' : 'hidden';
       // Quem está mais perto da câmera fica por cima; destaque e pedido de ajuda ganham de todos.
       a.label.style.zIndex = String(Math.round(1000 - Math.hypot(cam.position.x - a.x, cam.position.z - a.z) * 5) + (this.talks.has(a.id) ? 3000 : a.id === this.focused ? 2000 : a.duty === 'help' ? 1000 : 0));
       a.label.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;

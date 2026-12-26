@@ -10,6 +10,7 @@ import type { DirectoryLine, RoomTag } from '../../app/contracts.ts';
 import type { QuotaAccount } from '@aioffice3/protocol';
 import { CATALOG } from '../model/catalog.ts';
 import { wallBehind } from '../model/ink.ts';
+import { lighter, Pulse, type Quality } from '../model/pulse.ts';
 import { quotaMood, quotaViews, STATE_COLOR, type QuotaView } from '../model/quota.ts';
 import { roomColor } from '../model/rooms.ts';
 import {
@@ -48,6 +49,12 @@ const LOOK: Record<TimeOfDay, { sun: string; sunI: number; dir: [number, number,
   night: { sun: '#8ea2ff', sunI: 0.75, dir: [-0.5, 1.2, 0.6], sky: '#6472c4', ground: '#2f2a50', hemi: 1.2, env: 0.14, lamps: 1.15, view: 0.95, bloom: 0.42, back: 1 },
 };
 const POOL = 8;
+/** O que cada visual gasta: pontos por pixel da tela, luzes acesas ao mesmo tempo, lado do mapa de sombra (0 = sem) e quadros por segundo quando só os bonecos andam. */
+const SPEND: Record<Quality, { dpr: number; lamps: number; shadow: number; fps: number }> = {
+  full: { dpr: 2, lamps: POOL, shadow: 2048, fps: Infinity },
+  light: { dpr: 1.25, lamps: 3, shadow: 1024, fps: 30 },
+  min: { dpr: 1, lamps: 0, shadow: 0, fps: 30 },
+};
 const LOW = 0.1;
 
 function softBox(): THREE.Texture {
@@ -78,7 +85,14 @@ export class Stage {
   onFrame: ((dt: number, t: number) => void) | null = null;
   onView: (() => void) | null = null;
   live = false;
-  high = true;
+  quality: Quality = 'full';
+  /** O aparelho não acompanhou e o visual baixou sozinho. */
+  onSlow: ((now: Quality) => void) | null = null;
+  /** Desce sozinho até onde precisar. Quem escolheu o visual na mão manda: aí fica desligado. */
+  adapt = true;
+  private readonly pulse = new Pulse();
+  /** Tempo que os bonecos ainda não andaram, no visual que desenha menos quadros. */
+  private owed = 0;
 
   private doc!: OfficeScene;
   private dirty = true;
@@ -105,6 +119,8 @@ export class Stage {
   private readonly itemViews = new Map<string, { key: string; group: THREE.Group }>();
   private readonly wallViews = new Map<string, WallView>();
   private readonly hangViews = new Map<string, { key: string; group: THREE.Group; wallId: string; side: number; sign: boolean; y: number; stay: boolean; drop: number }>();
+  /** Sombra de contato de todos os móveis de chão, num desenho só. */
+  private contact: THREE.InstancedMesh | null = null;
   private floorKey = '';
   private skyKey = '';
   private brandKey = '';
@@ -185,7 +201,7 @@ export class Stage {
 
   private resize(): void {
     const w = Math.max(2, this.host.clientWidth), h = Math.max(2, this.host.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, this.high ? 2 : 1.25);
+    const dpr = Math.min(window.devicePixelRatio || 1, SPEND[this.quality].dpr);
     this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, true);
     this.composer.setPixelRatio(dpr); this.composer.setSize(w, h);
     this.size.set(w, h);
@@ -195,10 +211,13 @@ export class Stage {
     this.draw();
     this.onView?.();
   }
-  setQuality(high: boolean): void {
-    this.high = high;
-    this.sun.shadow.mapSize.setScalar(high ? 2048 : 1024);
+  setQuality(q: Quality): void {
+    const { shadow } = SPEND[q];
+    this.quality = q; this.pulse.reset();
+    this.sun.castShadow = shadow > 0;
+    if (shadow) this.sun.shadow.mapSize.setScalar(shadow);
     this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    if (this.doc) this.syncLights();
     this.resize(); this.invalidate(true);
   }
 
@@ -275,7 +294,7 @@ export class Stage {
   // -------------------------------------------------------------- quadro
 
   private tick(ms: number): void {
-    const t = ms / 1000, dt = Math.min(0.1, t - this.last || 0.016);
+    const t = ms / 1000, gap = t - this.last, dt = Math.min(0.1, gap || 0.016);
     this.last = t;
     // Sem placa de vídeo, o escritório para onde está e continua daí quando ela voltar.
     if (this.lost) return;
@@ -293,13 +312,19 @@ export class Stage {
     }
     this.controls.update();
     this.animateWalls(dt); this.animateLifts(dt); this.animateQuotas(dt, t);
-    if (this.live && this.onFrame) { this.onFrame(dt, t); this.dirty = true; }
+    if (this.live && this.onFrame) {
+      this.owed = Math.min(0.1, this.owed + dt);
+      // Com a câmera mexendo o ritmo é o do monitor; a folga de 10% não deixa perder a vez por um triz.
+      if (this.dirty || this.owed >= 0.9 / SPEND[this.quality].fps) { this.onFrame(this.owed, t); this.owed = 0; this.dirty = true; }
+      const next = this.adapt && this.pulse.beat(gap) ? lighter(this.quality) : null;
+      if (next) { this.setQuality(next); this.onSlow?.(next); }
+    } else this.pulse.reset();
     if (this.dirty) this.draw();
   }
   draw(): void {
     if (!this.doc || this.lost) return;
     this.dirty = false;
-    if (this.high && LOOK[this.doc.time].bloom > 0) this.composer.render();
+    if (this.quality === 'full' && LOOK[this.doc.time].bloom > 0) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.onDraw?.();
   }
@@ -326,7 +351,8 @@ export class Stage {
     let moving = false;
     const step = this.calm.matches ? 1 : Math.min(1, dt * 11);
     for (const v of this.wallViews.values()) if (Math.abs(v.f - v.target) > 0.002) { v.f += (v.target - v.f) * step; if (Math.abs(v.f - v.target) <= 0.002) v.f = v.target; moving = true; }
-    if (moving) { this.applyWalls(); this.invalidate(true); }
+    // Refazer a sombra a cada quadro custa a cena inteira de novo: no visual leve ela espera a parede parar.
+    if (moving) { this.applyWalls(); this.invalidate(this.quality === 'full' || ![...this.wallViews.values()].some((v) => v.f !== v.target)); }
   }
   /** Elevadores que precisam ficar abertos agora; os outros fecham sozinhos. */
   holdLifts(ids: Set<string>): void { this.held = ids; }
@@ -428,7 +454,8 @@ export class Stage {
     clear(this.floorG);
     const w = size.w * HALF, d = size.d * HALF;
     this.floorG.add(this.slab(0, 0, w, d, 0, this.floorMaterial(floor)));
-    patches.forEach((p, i) => { const m = this.slab(p.x * HALF, p.z * HALF, p.w * HALF, p.d * HALF, 0.002 + i * 0.0006, this.floorMaterial(p.floor)); (m.material as THREE.Material).polygonOffset = true; (m.material as THREE.MeshStandardMaterial).polygonOffsetFactor = -1 - i; this.floorG.add(m); });
+    // Só `units`: o `factor` cresce com o tamanho do pixel e, de longe em tela simples, punha o piso por cima do tapete.
+    patches.forEach((p, i) => { const m = this.slab(p.x * HALF, p.z * HALF, p.w * HALF, p.d * HALF, 0.002 + i * 0.0006, this.floorMaterial(p.floor)); Object.assign(m.material, { polygonOffset: true, polygonOffsetUnits: -2 - i }); this.floorG.add(m); });
     const T = WALL_T, base = new THREE.Mesh(new THREE.BoxGeometry(w + T * 2, 0.3, d + T * 2), new THREE.MeshStandardMaterial({ color: '#2a2c35', roughness: 0.9 }));
     base.position.set(w / 2, -0.155, d / 2);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w + 3.4, d + 3.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.aoMat.map, color: '#000', transparent: true, opacity: 0.32, depthWrite: false }));
@@ -498,7 +525,7 @@ export class Stage {
         const g = new THREE.BoxGeometry(x1 - x0, h - y0, T).translate((x0 + x1) / 2, (h + y0) / 2, wall.shell ? -T / 2 : 0);
         const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
         for (let i = 0; i < p.count; i++) uv.setXY(i, Math.abs(n.getX(i)) > 0.5 ? p.getZ(i) : p.getX(i), p.getY(i));
-        const mesh = new THREE.Mesh(g, [wall.shell ? back : paint, wall.shell ? back : paint, cap, cap, paint, back]);
+        const mesh = new THREE.Mesh(byMaterial(g, wall.shell ? [2, 2, 1, -1, 0, 2] : [0, 0, 1, -1, 0, 0]), [paint, cap, back]);
         mesh.receiveShadow = true; mesh.castShadow = !wall.shell; mesh.userData.wall = wall.id;
         group.add(mesh);
         return mesh;
@@ -590,11 +617,6 @@ export class Stage {
         if (v) { this.itemsG.remove(v.group); clear(v.group, true); }
         const group = this.model(it.catalogId, it.variant, pal);
         group.userData.item = it.id;
-        if (CATALOG[it.catalogId].mount === 'floor') {
-          const [w, d] = CATALOG[it.catalogId].size;
-          const ao = new THREE.Mesh(new THREE.PlaneGeometry(w * HALF * 1.32, d * HALF * 1.32).rotateX(-Math.PI / 2), this.aoMat);
-          ao.position.y = 0.034; ao.renderOrder = 2; ao.raycast = () => {}; group.add(ao);
-        }
         v = { key, group };
         this.itemViews.set(it.id, v); this.itemsG.add(group);
       }
@@ -602,6 +624,19 @@ export class Stage {
       v.group.visible = !this.hidden.has(it.id);
     }
     for (const [id, v] of this.itemViews) if (!seen.has(id)) { this.itemsG.remove(v.group); clear(v.group, true); this.itemViews.delete(id); }
+    this.syncContact();
+  }
+  private syncContact(): void {
+    const on = this.doc.items.filter((it) => CATALOG[it.catalogId].mount === 'floor' && !this.hidden.has(it.id));
+    if (!this.contact || this.contact.instanceMatrix.count < on.length) {
+      this.contact?.removeFromParent(); this.contact?.geometry.dispose(); this.contact?.dispose();
+      this.contact = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.aoMat, on.length + 32);
+      this.contact.renderOrder = 2; this.contact.frustumCulled = false; this.contact.raycast = () => {};
+      this.scene.add(this.contact);
+    }
+    const o = new THREE.Object3D();
+    on.forEach((it, i) => { const [w, d] = CATALOG[it.catalogId].size, g = this.itemViews.get(it.id)!.group; o.position.copy(g.position).setY(0.034); o.rotation.y = g.rotation.y; o.scale.set(w * HALF * 1.32, 1, d * HALF * 1.32); o.updateMatrix(); this.contact!.setMatrixAt(i, o.matrix); });
+    this.contact.count = on.length; this.contact.instanceMatrix.needsUpdate = true;
   }
 
   private hang(g: THREE.Object3D, it: WallItem): void {
@@ -675,11 +710,13 @@ export class Stage {
     }
     for (const w of doc.walls) if (w.paint.led && w.kind === 'solid') { const f = wallFrame(w); out.push({ x: f.ox + f.ux * f.length / 2 + f.nx * 0.7, y: doc.wallHeight - 0.5, z: f.oz + f.uz * f.length / 2 + f.nz * 0.7, color: w.paint.led, power: 1.1, rank: 3 }); }
     out.sort((a, b) => a.rank - b.rank || b.power - a.power);
-    this.lights = out.slice(0, POOL);
+    this.lights = out.slice(0, SPEND[this.quality].lamps);
     const k = LOOK[doc.time].lamps;
     this.pool.forEach((p, i) => {
       const w = this.lights[i];
       p.intensity = w ? w.power * k * 7 : 0;
+      // Luz apagada ainda custa conta em cada pixel; fora de cena, não.
+      p.visible = i < SPEND[this.quality].lamps;
       if (w) { p.position.set(w.x, w.y, w.z); p.color.set(w.color); }
     });
   }
@@ -689,6 +726,7 @@ export class Stage {
   setHidden(ids: Iterable<string>): void {
     this.hidden = new Set(ids);
     for (const [id, v] of this.itemViews) v.group.visible = !this.hidden.has(id);
+    if (this.doc) this.syncContact();
     this.applyWalls(); this.invalidate(true);
   }
   private readonly badMat = new THREE.MeshBasicMaterial({ color: '#ff5555', transparent: true, opacity: 0.55, depthWrite: false });
@@ -822,7 +860,7 @@ export class Stage {
   /** Solta a placa de vídeo e tira o canvas da página. */
   dispose(): void {
     this.renderer.setAnimationLoop(null); this.watch.disconnect(); this.controls.dispose();
-    this.onFrame = this.onView = this.onDraw = this.onLost = null;
+    this.onFrame = this.onView = this.onDraw = this.onLost = this.onSlow = null;
     // O `forceContextLoss` abaixo é despedida, não pane.
     this.renderer.domElement.removeEventListener('webglcontextlost', this.gone); this.renderer.domElement.removeEventListener('webglcontextrestored', this.back);
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
@@ -866,6 +904,20 @@ export class Stage {
     this.draw();
     return out;
   }
+}
+
+/** Junta as faces de uma caixa que usam o mesmo material, para sair menos desenho por parede. Ordem: +x, -x, +y, -y, +z, -z; -1 tira a face. */
+function byMaterial(g: THREE.BoxGeometry, use: readonly number[]): THREE.BoxGeometry {
+  const old = g.index!, index: number[] = [], sides = g.groups.map((k) => ({ ...k }));
+  g.clearGroups();
+  for (const m of new Set(use)) {
+    if (m < 0) continue;
+    const start = index.length;
+    sides.forEach((k, i) => { if (use[i] === m) for (let n = 0; n < k.count; n++) index.push(old.getX(k.start + n)); });
+    g.addGroup(start, index.length - start, m);
+  }
+  g.setIndex(index);
+  return g;
 }
 
 /** Solta a memória da placa de vídeo. `shared`: geometrias e materiais do catálogo ficam em cache. */

@@ -1,6 +1,7 @@
 // Texturas em pixel art geradas por código (NearestFilter de perto, mipmaps de longe).
 import * as THREE from 'three';
 import type { FloorPaint, TimeOfDay, WallPaint } from '../model/scene.ts';
+import { tileOf } from './tiles.ts';
 
 type RGB = [number, number, number];
 
@@ -58,7 +59,7 @@ export interface Surface { map: THREE.Texture; emissive?: THREE.Texture; rough: 
 const cache = new Map<string, Surface>();
 const LIMIT = 90;
 
-function cached(key: string, build: () => { px: Px; glow?: Px; mw: number; mh: number; rough: number }): Surface {
+function cached(key: string, build: () => { px: Pick<Px, 'canvas'>; glow?: Px; mw: number; mh: number; rough: number }): Surface {
   const hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; }
   const { px, glow, mw, mh, rough } = build();
@@ -80,8 +81,15 @@ function speckle(p: Px, base: RGB, seed: number, amp: number, cell = 2): void {
   for (let y = 0; y < p.h; y += cell) for (let x = 0; x < p.w; x += cell) p.rect(x, y, cell, cell, shade(base, (r() - 0.5) * amp));
 }
 
+/** Textura pronta: 64 px cobrem 2 m. */
+function tiled(id: string | undefined, rough: number): Surface | null {
+  const t = tileOf(id);
+  return t ? cached(`t|${t.id}`, () => ({ px: { canvas: () => t.image }, mw: 2, mh: 2, rough })) : null;
+}
+
 export function wallSurface(paint: WallPaint): Surface {
-  const { finish, color, color2 } = paint;
+  const { finish, color, color2 } = paint, ready = tiled(paint.tile, 0.9);
+  if (ready) return ready;
   return cached(`w|${finish}|${color}|${color2}`, () => {
     const a = rgb(color), b = rgb(color2);
     const r = rng(7);
@@ -158,7 +166,8 @@ export function wallSurface(paint: WallPaint): Surface {
 }
 
 export function floorSurface(paint: FloorPaint): Surface {
-  const { finish, color, color2 } = paint;
+  const { finish, color, color2 } = paint, ready = tiled(paint.tile, 0.8);
+  if (ready) return ready;
   return cached(`f|${finish}|${color}|${color2}`, () => {
     const a = rgb(color), b = rgb(color2), r = rng(21);
     if (finish === 'madeira') {
