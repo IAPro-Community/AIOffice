@@ -7,7 +7,7 @@
  * motivo. Agentes de demonstração percorrem um ciclo simulado, e o recibo diz que é simulação.
  */
 import { COMMAND_TYPES, INSTRUCTION_ACCESS, type AgentSnapshot, type Capability, type Command, type Receipt, type ReceiptState } from '@aioffice3/protocol';
-import { openReceipts } from './receipts.ts';
+import { openReceipts, type Pending } from './receipts.ts';
 import type { Delivery } from './deliver.ts';
 import { HttpError, isObject } from './http.ts';
 import { clip, oneLine } from './redact.ts';
@@ -24,10 +24,12 @@ const PROVIDER_WORDS: Record<string, string> = { 'claude-code': 'Claude Code', c
 
 export interface Commands {
   /** Valida e registra. Erro de formato vira HttpError 400; recusa por regra vira recibo `rejected`. */
-  submit(body: unknown, now: number): Receipt;
+  submit(body: unknown, now: number, immediateOnly?: boolean): Receipt;
   get(id: string, now: number): Receipt | undefined;
   /** Avança os ciclos simulados. */
   advance(now: number): void;
+  queue(now: number): { id: string; agentId: string; text: string; access: Command['access']; at: number; expiresAt: number; canResume: boolean }[];
+  recover(id: string, action: string, now: number): Receipt;
   close(): void;
 }
 
@@ -82,6 +84,7 @@ function refusal(command: Command, agent: AgentSnapshot | undefined): string | u
   }
   const need = needed(command, agent);
   if (agent.capabilities.includes(need)) return undefined;
+  if (need === 'decide' && agent.delivery) return 'Este pedido não está mais aberto. Confira a conversa antes de decidir de novo.';
   const only = agent.capabilities.every((c) => c === 'observe');
   if (only) return `Este agente só pode ser observado. A ligação com o ${PROVIDER_WORDS[agent.provider] ?? agent.provider} ainda não entrega instruções.`;
   if (need === 'steer_mid_turn') return 'Este agente não aceita orientação no meio do trabalho. Dá para deixar a instrução para o próximo turno.';
@@ -106,10 +109,19 @@ export function createCommands(registry: Registry, delivery?: Delivery, file?: s
     if (closed || !file || saved) return;
     try {
       saved = openReceipts(file, registry, now);
+      delivery?.journal(saved);
     } catch {
       // A consulta aos agentes continua disponível, mas nenhuma ordem real deve sair sem reserva.
-      throw new HttpError(503, 'Não consegui abrir os recibos. Confira a pasta de dados da central.');
+      return;
     }
+  };
+  const lookup = (id: string): Receipt | undefined => {
+    const receipt = entries.get(id)?.receipt;
+    if (receipt || !file) return receipt;
+    if (saved) {
+      try { return saved.get(id); } catch { /* Não tratar falha de leitura como um pedido novo. */ }
+    }
+    throw new HttpError(503, 'Não consegui ler os recibos. Confira a pasta de dados da central.');
   };
   const entries = new Map<string, Entry>();
   const pending = new Set<Entry>();
@@ -119,6 +131,7 @@ export function createCommands(registry: Registry, delivery?: Delivery, file?: s
     const target = continuedAs ?? entry.receipt.continuedAs;
     const receipt: Receipt = { commandId: entry.receipt.commandId, state, at, history: [...entry.receipt.history, { state, at }], ...(reason ? { reason } : {}), ...(target ? { continuedAs: target } : {}) };
     entry.receipt = receipt;
+    saved?.update(receipt);
   };
 
   /** A instrução como o agente vai ler: com a etapa da conversa que o usuário comentou, quando há. */
@@ -154,18 +167,72 @@ export function createCommands(registry: Registry, delivery?: Delivery, file?: s
     }
   };
 
+  const waiting = (now: number) => {
+    advance(now);
+    if (!saved && file) throw new HttpError(503, 'A fila não está disponível.');
+    try { return saved?.recovery(now) ?? []; }
+    catch { throw new HttpError(503, 'Não consegui recuperar a fila. Confira o banco e a chave na pasta de dados.'); }
+  };
+
+  const resumable = (row: Pending, rows: Pending[]) => {
+    const { command, destination } = row;
+    const agent = registry.get(command.agentId);
+    return !row.redacted && !!agent?.delivery?.access.includes(command.access ?? 'talk') &&
+      !refusal(command, agent) && !!delivery?.matches(agent.id, destination) &&
+      rows.find(r => r.command.agentId === agent.id) === row;
+  };
+
   return {
-    submit(body, now) {
+    queue(now) {
+      const rows = waiting(now);
+      return rows.map(row => {
+        const { command: { id, agentId, access, text }, at, expiresAt } = row;
+        return { id, agentId, access, at, expiresAt, text: text ?? '', canResume: resumable(row, rows) };
+      });
+    },
+    recover(id, action, now) {
+      const rows = waiting(now);
+      const row = rows.find(r => r.command.id === id);
+      if (!row) throw new HttpError(409, 'Esta instrução não aguarda mais confirmação.');
+      const { command, at } = row;
+      const { agentId } = command;
+      const agent = registry.get(agentId);
+      const entry = { receipt: lookup(id)! };
+      const report: import('./deliver.ts').Report = (state, time, extra) => {
+        move(entry, state, time, extra?.reason, extra?.continuedAs);
+        registry.append(agentId, { kind: 'command.receipt', at: time, receipt: entry.receipt });
+      };
+      if (action === 'cancel') {
+        report('cancelled', now, { reason: 'Você descartou esta instrução.' });
+      } else {
+        if (action !== 'resume') throw new HttpError(400, 'Escolha retomar ou descartar.');
+        if (!agent || !delivery || !resumable(row, rows)) {
+          throw new HttpError(409, 'Confira a ordem da fila, a conversa, a pasta, o texto e as permissões antes de retomar.');
+        }
+        if (!delivery.take(command, agent, now, report, at)) throw new HttpError(409, NO_ROUTE);
+      }
+      entries.set(id, entry);
+      return entry.receipt;
+    },
+    submit(body, now, immediateOnly) {
       if (closed) throw new HttpError(503, 'A central está desligando. Nenhuma instrução foi enviada.');
       const command = parse(body);
       advance(now);
-      const existing = entries.get(command.id)?.receipt ?? saved?.get(command.id);
+      saved?.expireHeld(now);
+      const existing = lookup(command.id);
       if (existing) return existing;
       const agent = registry.get(command.agentId);
-      const reason = refusal(command, agent);
+      const reason = command.type === 'approval.decide' && command.bind && !agent?.approval && saved?.expired(command.bind.actionHash)
+        ? 'Pedido vencido. Peça de novo ao agente.' : refusal(command, agent);
+      try {
+        saved?.reserve(command.id, agent?.id ?? '', now);
+      } catch {
+        throw new HttpError(503, 'Não consegui registrar o recibo. Nada foi enviado.');
+      }
       if (reason || !agent) {
         const entry: Entry = { receipt: { commandId: command.id, state: 'rejected', at: now, reason: reason ?? 'Agente não encontrado.', history: [{ state: 'rejected', at: now }] } };
         entries.set(command.id, entry);
+        saved?.update(entry.receipt);
         if (agent) registry.append(agent.id, { kind: 'command.receipt', at: now, receipt: entry.receipt });
         return entry.receipt;
       }
@@ -188,22 +255,13 @@ export function createCommands(registry: Registry, delivery?: Delivery, file?: s
           log();
           return entry.receipt;
         }
-        try {
-          saved?.reserve(command.id, agent.id, now);
-        } catch {
-          move(entry, 'rejected', now, 'Não consegui registrar o recibo. A instrução não foi enviada.');
-          log();
-          return entry.receipt;
-        }
         log();
         const taken = delivery.take({ ...command, access, text: worded(command) }, agent, now, (state, at, extra) => {
           move(entry, state, at, extra?.reason, extra?.continuedAs);
-          saved?.update(entry.receipt);
           log();
-        });
+        }, undefined, immediateOnly);
         if (!taken) {
           move(entry, 'rejected', now, NO_ROUTE);
-          saved?.update(entry.receipt);
           log();
         }
         return entry.receipt;
@@ -228,7 +286,8 @@ export function createCommands(registry: Registry, delivery?: Delivery, file?: s
 
     get(id, now) {
       advance(now);
-      return entries.get(id)?.receipt ?? saved?.get(id);
+      saved?.expireHeld(now);
+      return lookup(id);
     },
 
     advance,
@@ -236,6 +295,7 @@ export function createCommands(registry: Registry, delivery?: Delivery, file?: s
       if (closed) return;
       closed = true;
       // Manter no disco o sinal das pendências para avisar na próxima abertura.
+      delivery?.journal(undefined);
       saved?.close();
       saved = undefined;
       delivery?.stopAll();

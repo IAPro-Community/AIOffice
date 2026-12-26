@@ -1,3 +1,5 @@
+import { extensionOrigins } from '../src/app.ts';
+import { createLive } from '../src/live.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -103,4 +105,57 @@ test('arquivos da tela não seguem atalhos para fora da pasta', async () => {
   writeFileSync(join(hub.dir, 'fora.txt'), 'arquivo fictício');
   symlinkSync(hub.dir, join(site, 'atalho'), 'junction');
   assert.equal((await hub.call('GET', '/atalho/fora.txt')).status, 404);
+});
+
+const official = 'chrome-extension://kcapmchomgbpjgdfdijhlnnjehmhdfdc';
+const other = 'chrome-extension://' + 'a'.repeat(32);
+const instruction = { id: 'ext-demo', type: 'instruction.send', agentId: 'demo_ana', mode: 'next_turn', text: 'Teste' };
+
+test('extensão oficial: leituras e conversa com e sem access, mesmo com cross-site', async () => {
+  const ext = await startHub({ trustedOrigins: extensionOrigins(), live: createLive(), quotas: { demo: 'always' } });
+  try {
+    const headers = { Origin: official, 'Sec-Fetch-Site': 'cross-site' };
+    for (const body of [instruction, { ...instruction, id: 'ext-talk', access: 'talk' }]) {
+      const reply = await ext.call('POST', '/api/commands', body, headers);
+      assert.equal(reply.status, 200);
+      assert.equal(reply.body.state, 'accepted');
+    }
+    for (const route of ['health', 'agents', 'agents/demo_ana/timeline?after=0', 'agents/demo_ana/live', 'quotas', 'queue', 'commands/ext-demo']) {
+      assert.equal((await ext.call('GET', '/api/' + route, undefined, headers)).status, 200, route);
+    }
+  } finally { await ext.close(); }
+});
+
+test('extensão: origem exata, Host e JSON obrigatórios, lista fechada de operações', async () => {
+  const ext = await startHub({ trustedOrigins: extensionOrigins(), staticDir: site });
+  try {
+    const headers = { Origin: official, 'Sec-Fetch-Site': 'none' };
+    for (const Origin of [other, official + '/', official + '.example', official.toUpperCase()]) {
+      assert.equal((await ext.call('POST', '/api/commands', instruction, { Origin })).status, 403);
+    }
+    assert.equal((await ext.call('GET', '/api/health', undefined, { ...headers, Host: 'example.org' })).status, 403);
+    assert.equal((await ext.call('POST', '/api/commands', instruction, { ...headers, 'Content-Type': 'text/plain' })).status, 415);
+    for (const path of ['/', '/api/offices', '/api/building', '/api/remote/devices', '/api/openbot/agents', '/api/agents/demo_ana', '/api/commands']) {
+      assert.equal((await ext.call('GET', path, undefined, headers)).status, 403, path);
+    }
+    for (const path of ['/api/queue/ext-demo/resume', '/api/remote/invite', '/api/openbot/commands', '/api/health']) {
+      assert.equal((await ext.call('POST', path, instruction, headers)).status, 403, path);
+    }
+    for (const change of [{ type: 'approval.decide' }, { type: 'session.interrupt' }, { type: 'task.redirect' }, { access: 'edit' }, { access: 'run' }, { access: null }]) {
+      assert.equal((await ext.call('POST', '/api/commands', { ...instruction, ...change }, headers)).status, 403);
+    }
+    assert.equal((await ext.call('GET', '/api/commands/ext-demo')).status, 404);
+  } finally { await ext.close(); }
+});
+
+test('extensão: lista explícita substitui padrão, off desliga e mantém leitura local sem Origin', async () => {
+  assert.deepEqual(extensionOrigins(other + ', ' + official + ',*,null,https://example.org'), [other, official]);
+  for (const value of ['off', other]) {
+    const ext = await startHub({ trustedOrigins: extensionOrigins(value) });
+    try {
+      assert.equal((await ext.call('GET', '/api/health', undefined, { Origin: official })).status, 403);
+      assert.equal((await ext.call('GET', '/api/health', undefined, { Origin: other })).status, value === 'off' ? 403 : 200);
+      assert.equal((await ext.call('GET', '/api/offices')).status, 200);
+    } finally { await ext.close(); }
+  }
 });

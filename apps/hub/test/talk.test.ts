@@ -3,8 +3,11 @@
  * Nenhuma sessão real é lida e nenhum Claude Code é aberto.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { renameSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import type { AgentApproval, AgentSnapshot, Command, Receipt, TimelineEvent } from '@aioffice3/protocol';
 import { claudeAgentId, claudeCodeAdapter } from '../src/agents/claude-code.ts';
@@ -13,6 +16,7 @@ import type { Adapter, SourceAgent, TalkLink } from '../src/agents/types.ts';
 import { createCommands } from '../src/commands.ts';
 import { QUEUE_MS, createDelivery, type Delivery, type Located } from '../src/deliver.ts';
 import { HttpError } from '../src/http.ts';
+import { createLive } from '../src/live.ts';
 import { createRegistry } from '../src/registry.ts';
 import { askView, claudeTalker, codexArgs, codexInput, codexTalker, findClaude, findCodex, talkArgs, talkEnv, talkInput, type TalkAsk, type TalkChild, type TalkEvents, type TalkOutcome, type TalkRequest, type Talker } from '../src/talk.ts';
 import { startHub, tempDir } from './helpers.ts';
@@ -1162,4 +1166,473 @@ test('adaptador do Codex: declara a entrega só quando ela existe, e reconhece a
   // Sem `talk`, o adaptador continua como era.
   const plain = codexAdapter({ dir, recentMs: 3_600_000, max: 10 }).poll(t0 + 10, () => undefined);
   assert.ok(plain.every((a) => a.capabilities.length === 1 && a.capabilities[0] === 'observe' && !a.delivery));
+});
+
+test('beta Codex: nem uma tela antiga consegue abrir edição ou terminal, e a chave off continua valendo', async () => {
+  const fake = fakeSpawn();
+  const runner = codexTalker({ bin: '/teste/codex', env: {}, spawn: fake.spawn });
+  assert.equal(codexTalker({ env: {}, spawn: fake.spawn }).available(), false);
+  const id = codexAgentId(ORIGIN);
+  const adapter: Adapter = {
+    name: 'codex', available: () => true,
+    poll: () => [source(id, { provider: 'codex', delivery: { via: 'copy', access: ['talk'] } })],
+  };
+  const hub = await startHub({ adapters: [adapter], demoMode: 'never', delivery: registry => createDelivery({
+    talkers: [runner], locate: () => ({ provider: 'codex', cwd: root, sessionId: ORIGIN }),
+    agent: registry.get, agentId: (_, session) => codexAgentId(session),
+  }) });
+  try {
+    for (const access of ['edit', 'run'] as const) {
+      const reply = await hub.call('POST', '/api/commands', { id: 'codex-' + access, type: 'instruction.send', agentId: id, text: 'Pedido antigo', access });
+      assert.equal(reply.body.state, 'rejected');
+      assert.match(reply.body.reason, /Codex só aceita conversa/);
+      const seen = watch();
+      runner.start({ sessionId: ORIGIN, cwd: root, copy: true, access, text: 'Pedido direto' }, seen.events);
+      await tick();
+      assert.equal(seen.outcomes[0]?.ok, false);
+    }
+    assert.equal(fake.children.length, 0);
+    const ok = await hub.call('POST', '/api/commands', { id: 'codex-talk', type: 'instruction.send', agentId: id, text: 'Resumo' });
+    assert.equal(ok.body.state, 'accepted');
+    assert.deepEqual(fake.children[0]?.args.slice(0, 3), ['exec', '-s', 'read-only']);
+    fake.children[0]?.close(0);
+  } finally { await hub.close(); }
+});
+
+/** Duas janelas HTTP e um processo Claude de mentira. Só a pasta descartável sobrevive ao reinício. */
+async function betaHub(dataDir: string, remote = false) {
+  const live = createLive();
+  const fake = fakeSpawn();
+  let delivery: Delivery;
+  const adapter: Adapter = {
+    name: 'claude-code', available: () => true,
+    poll() {
+      const approval = delivery.asking('claude-code', COPY);
+      const origin = source(originId, { delivery: { via: 'copy', access: ['talk', 'edit', 'run'] } });
+      if (!delivery.originOf('claude-code', COPY)) return [origin];
+      return [origin, source(copyId, {
+        continues: originId, delivery: { via: 'direct', access: ['talk', 'edit', 'run'] },
+        capabilities: ['observe', 'queue_next_turn', ...(approval ? ['decide' as const] : [])],
+        ...(approval ? { status: 'waiting_user', approval } : {}),
+      })];
+    },
+  };
+  const hub = await startHub({ dataDir, live, remote, demoMode: 'never', adapters: [adapter], delivery(registry) {
+    delivery = createDelivery({
+      live, now: (): number => hub.clock.now, file: join(dataDir, 'talks.json'),
+      talkers: [claudeTalker({ bin: '/teste/claude', env: {}, spawn: fake.spawn })],
+      agent: registry.get, agentId: (_, session) => claudeAgentId(session),
+      locate: id => ({ provider: 'claude-code', sessionId: id === copyId ? COPY : ORIGIN, cwd: dataDir }),
+      note: registry.append,
+    });
+    return delivery;
+  } });
+  const post = async (body: Command): Promise<Receipt> => {
+    const reply = await hub.call('POST', '/api/commands', body);
+    assert.equal(reply.status, 200);
+    return reply.body;
+  };
+  const send = (id: string) => post({ id, agentId: originId, type: 'instruction.send', mode: 'next_turn', text: 'Texto privado de teste', access: 'run' });
+  const request = (child: FakeChild, tool: string, input: object) => {
+    child.out({ type: 'control_request', request_id: 'mesmo-id', request: { subtype: 'can_use_tool', tool_name: tool, input } });
+  };
+  const ask = async (child: FakeChild, path = 'arquivo.txt'): Promise<NonNullable<Command['bind']>> => {
+    child.out({ type: 'system', subtype: 'init', session_id: COPY });
+    request(child, 'Write', { file_path: join(dataDir, path), content: 'Conteúdo privado de teste' });
+    const agents: AgentSnapshot[] = (await hub.call('GET', '/api/agents')).body.agents;
+    const approval = agents.find(a => a.id === copyId)?.approval;
+    assert.ok(approval);
+    return { requestId: approval.requestId, actionHash: approval.actionHash, decision: 'approve' };
+  };
+  const decide = (id: string, bind: Command['bind']) => post({ id, agentId: copyId, type: 'approval.decide', bind });
+  return { ...hub, children: fake.children, send, request, ask, decide };
+}
+
+test('beta HTTP: duas abas enviam a mesma ordem e aprovam juntas, só uma ação passa', async () => {
+  const dir = join(root, 'duas-abas');
+  const hub = await betaHub(dir);
+  try {
+    const pair = await Promise.all([hub.send('ordem-duplicada'), hub.send('ordem-duplicada')]);
+    assert.deepEqual(pair[0], pair[1]);
+    assert.equal(hub.children.length, 1);
+    const child = hub.children[0]!;
+    const bind = await hub.ask(child);
+    const votes = await Promise.all([hub.decide('voto-aba-1', bind), hub.decide('voto-aba-2', bind)]);
+    assert.equal(votes.filter(v => v.state === 'applied').length, 1);
+    assert.match(votes.find(v => v.state !== 'applied')?.reason ?? '', /não está mais aberto/);
+    assert.equal(child.input.match(/"behavior":"allow"/g)?.length, 1);
+    child.out({ type: 'result', subtype: 'success', is_error: false });
+    child.close(0);
+    assert.equal((await hub.send('ordem-duplicada')).state, 'applied');
+    assert.equal(hub.children.length, 1);
+  } finally { await hub.close(); }
+  const again = await betaHub(dir);
+  try {
+    assert.equal((await again.send('ordem-duplicada')).state, 'applied');
+    assert.equal(again.children.length, 0);
+  } finally { await again.close(); }
+});
+
+test('beta HTTP: reinício invalida fila e aprovação, avisa nas duas conversas e impede reenvio', async () => {
+  const dir = join(root, 'reinicio');
+  const first = await betaHub(dir);
+  let stale: NonNullable<Command['bind']>;
+  try {
+    await first.send('pedido-1');
+    stale = await first.ask(first.children[0]!);
+    assert.equal((await first.send('pedido-2')).state, 'queued');
+  } finally { await first.close(); }
+  const child = first.children[0]!;
+  assert.match(child.input, /"behavior":"deny"/);
+  assert.doesNotMatch(child.input, /"behavior":"allow"/);
+  assert.deepEqual(child.signals, ['SIGTERM']);
+  child.close(null);
+  assert.equal(first.children.length, 1);
+  const hub = await betaHub(dir);
+  try {
+    hub.clock.now += 120_000;
+    const agents: AgentSnapshot[] = (await hub.call('GET', '/api/agents')).body.agents;
+    assert.ok(agents.every(a => !a.approval));
+    for (const id of [originId, copyId]) {
+      const timeline = await hub.call('GET', '/api/agents/' + id + '/timeline');
+      assert.match(JSON.stringify(timeline.body.events), /A central reiniciou/);
+    }
+    for (const id of ['pedido-1', 'pedido-2']) {
+      const receipt = (await hub.call('GET', '/api/commands/' + id)).body;
+      assert.equal(receipt.state, 'unconfirmed');
+      assert.match(receipt.reason, /Nada foi reenviado/);
+      assert.deepEqual(await hub.send(id), receipt);
+    }
+    assert.doesNotMatch(readFileSync(join(dir, 'receipts.sqlite'), 'utf8'), /privado de teste|arquivo\.txt|pedido-1/);
+    assert.notEqual((await hub.decide('voto-velho', stale)).state, 'applied');
+    assert.equal(hub.children.length, 0);
+    await hub.send('pedido-3');
+    const fresh = await hub.ask(hub.children[0]!);
+    assert.notEqual(fresh.actionHash, stale.actionHash);
+    assert.equal((await hub.decide('voto-antigo', stale)).state, 'failed');
+    assert.equal((await hub.decide('voto-novo', { ...fresh, decision: 'deny' })).state, 'applied');
+    assert.doesNotMatch(hub.children[0]!.input, /"behavior":"allow"/);
+    hub.children[0]?.close(0);
+  } finally { await hub.close(); }
+});
+
+test('beta Claude: pedidos de arquivo fora do projeto e troca de pasta por link são negados', async () => {
+  const dir = join(root, 'pasta');
+  const outside = join(root, 'pasta-vizinha');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'a.txt'), 'intacto');
+  const hub = await betaHub(dir);
+  try {
+    await hub.send('pedido-pasta');
+    const child = hub.children[0]!;
+    const link = join(dir, 'atalho');
+    symlinkSync(outside, link, 'junction');
+    child.out({ type: 'system', subtype: 'init', session_id: COPY });
+    for (const path of [join(outside, 'a.txt'), '../pasta-vizinha/a.txt', join(link, 'novo.txt')]) {
+      for (const tool of ['Write', 'Edit', 'Read']) {
+        const mark = child.input.length;
+        const fields = tool === 'Edit' ? { old_string: 'antes', new_string: 'depois' } : tool === 'Write' ? { content: 'teste' } : {};
+        hub.request(child, tool, { file_path: path, ...fields });
+        assert.match(child.input.slice(mark), /"behavior":"deny"/);
+      }
+    }
+    hub.request(child, 'Grep', { path: outside, pattern: 'teste' });
+    hub.request(child, 'Glob', { path: '.', pattern: '../pasta-vizinha/*' });
+    hub.request(child, 'Grep', { pattern: 'teste', glob: '../pasta-vizinha/*' });
+    const bind = await hub.ask(child, 'destino/a.txt');
+    symlinkSync(outside, join(dir, 'destino'), 'junction');
+    const decision = await hub.decide('decide-link', bind);
+    assert.equal(decision.state, 'failed');
+    assert.match(decision.reason ?? '', /caminho mudou/);
+    assert.equal(child.input.match(/"behavior":"deny"/g)?.length, 13);
+    assert.doesNotMatch(child.input, /"behavior":"allow"/);
+    assert.equal(readFileSync(join(outside, 'a.txt'), 'utf8'), 'intacto');
+    child.close(0);
+  } finally { await hub.close(); }
+});
+
+test('beta HTTP: falha nos recibos bloqueia o envio, mas mantém a consulta aos agentes', async () => {
+  const dir = join(root, 'recibos-indisponiveis');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'receipts.sqlite'), 'arquivo inválido para o teste');
+  const hub = await betaHub(dir);
+  try {
+    assert.equal((await hub.call('GET', '/api/agents')).status, 200);
+    const result = await hub.call('POST', '/api/commands', {
+      id: 'pedido-quebrado', agentId: originId, type: 'instruction.send', text: 'Resumo',
+    });
+    assert.equal(result.status, 503);
+    assert.match(JSON.stringify(result.body), /recibos/);
+    assert.equal(hub.children.length, 0);
+  } finally { await hub.close(); }
+});
+
+test('reinício: recupera a fila na ordem, sem repetir o turno iniciado, e conserva as decisões', async () => {
+  const dir = join(root, 'retomar');
+  const first = await betaHub(dir);
+  let stale: NonNullable<Command['bind']>;
+  try {
+    await first.send('inicial');
+    stale = await first.ask(first.children[0]!);
+    await first.send('retomar-01');
+    await first.send('retomar-02');
+  } finally { await first.close(); }
+  const next = await betaHub(dir);
+  try {
+    const rows = (await next.call('GET', '/api/queue')).body.queue;
+    assert.deepEqual(rows.map((r: Command) => r.id), ['retomar-01', 'retomar-02']);
+    assert.equal(rows[0].text, 'Texto privado de teste');
+    assert.match((await next.decide('voto-expirado', stale)).reason ?? '', /vencido/);
+    assert.equal((await next.call('POST', '/api/queue/retomar-02/resume', {})).status, 409);
+    assert.equal(next.children.length, 0);
+    const pair = await Promise.all([1, 2].map(() => next.call('POST', '/api/queue/retomar-01/resume', {})));
+    assert.deepEqual(pair.map(r => r.status).sort(), [200, 409]);
+    assert.equal(next.children.length, 1);
+    assert.match(next.children[0]!.input, /Texto privado de teste/);
+    assert.equal((await next.call('POST', '/api/queue/retomar-02/cancel', {})).body.state, 'cancelled');
+    assert.deepEqual((await next.call('GET', '/api/queue')).body.queue, []);
+  } finally { await next.close(); }
+  const last = await betaHub(dir);
+  try {
+    assert.deepEqual((await last.call('GET', '/api/queue')).body.queue, []);
+    assert.equal((await last.send('retomar-02')).state, 'cancelled');
+    assert.equal((await last.send('retomar-01')).state, 'unconfirmed');
+    assert.equal((await last.send('voto-expirado')).state, 'rejected');
+    assert.equal(last.children.length, 0);
+  } finally { await last.close(); }
+});
+
+test('reinício: o tempo desligado conta para o vencimento original da fila', async () => {
+  const dir = join(root, 'prazo-fila');
+  const first = await betaHub(dir);
+  try {
+    await first.send('inicial');
+    await first.send('vencer');
+  } finally { await first.close(); }
+  const next = await betaHub(dir);
+  try {
+    next.clock.now += QUEUE_MS;
+    assert.deepEqual((await next.call('GET', '/api/queue')).body.queue, []);
+    const receipt = await next.send('vencer');
+    assert.equal(receipt.state, 'expired');
+    assert.deepEqual(receipt.history.map(e => e.state), ['accepted', 'queued', 'unconfirmed', 'expired']);
+    assert.equal(next.children.length, 0);
+  } finally { await next.close(); }
+});
+
+async function mobile(hub: Awaited<ReturnType<typeof betaHub>>, path: string, token?: string, body?: unknown) {
+  const response = await fetch('http://127.0.0.1:' + hub.remotePort + '/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json() as { token: string; id: string; state: string } };
+}
+
+test('aparelhos: sem porta por padrão, código temporário, cinco tentativas, perfil só leitura e revogação persistente', async () => {
+  const dir = join(root, 'remoto');
+  let hub = await betaHub(dir);
+  assert.equal((await hub.call('GET', '/api/remote/devices')).status, 404);
+  await hub.close();
+  hub = await betaHub(dir, true);
+  const issue = async () => (await hub.call('POST', '/api/remote/invite', { level: 'view' })).body;
+  try {
+    assert.equal((await mobile(hub, 'agents')).status, 403);
+    const old = await issue();
+    hub.clock.now += 120_000;
+    assert.equal((await mobile(hub, 'pair', undefined, old)).status, 403);
+    const locked = await issue();
+    for (let i = 0; i < 5; i++) assert.equal((await mobile(hub, 'pair', undefined, { code: 'errado' })).status, 403);
+    assert.equal((await mobile(hub, 'pair', undefined, locked)).status, 403);
+    const invite = await issue();
+    const { token, id } = (await mobile(hub, 'pair', undefined, { ...invite, level: 'command' })).body;
+    assert.equal((await mobile(hub, 'pair', undefined, invite)).status, 403);
+    assert.equal((await mobile(hub, 'agents', token)).status, 200);
+    assert.equal((await mobile(hub, 'commands', token, { type: 'instruction.send', id: 'ordem01', agentId: originId, text: 'teste' })).status, 403);
+    for (const path of ['remote/devices', 'openbot/agents', 'queue', 'building']) assert.equal((await mobile(hub, path, token)).status, 403);
+    await hub.close();
+    hub = await betaHub(dir, true);
+    assert.equal((await mobile(hub, 'agents', token)).status, 200);
+    assert.equal((await hub.call('POST', '/api/remote/revoke', { id })).status, 200);
+    assert.equal((await mobile(hub, 'agents', token)).status, 403);
+    const audit = readFileSync(join(dir, 'remote.jsonl'), 'utf8');
+    assert.ok(audit.includes(id) && audit.includes('revoke'));
+    assert.ok(!audit.includes(token) && !audit.includes(invite.code));
+    assert.ok(!readFileSync(join(dir, 'devices.sqlite')).includes(token));
+  } finally { await hub.close(); }
+});
+
+test('aparelhos: conversa sem edição e decisão presa ao aparelho, prazo, pedido exato e segundo canal local', async () => {
+  const dir = join(root, 'aparelho-controle');
+  const hub = await betaHub(dir, true);
+  const pair = async (level: string) => {
+    const invite = await hub.call('POST', '/api/remote/invite', { level });
+    return (await mobile(hub, 'pair', undefined, invite.body)).body;
+  };
+  try {
+    const chat = await pair('chat');
+    const control = await pair('command');
+    const send = { id: 'ordem-001', type: 'instruction.send', text: 'Conversa privada', agentId: originId };
+    assert.equal((await mobile(hub, 'commands', chat.token, { ...send, access: 'run' })).status, 403);
+    assert.equal((await mobile(hub, 'commands', chat.token, send)).body.state, 'accepted');
+    assert.equal((await mobile(hub, 'commands', chat.token, send)).body.state, 'accepted');
+    assert.equal(hub.children.length, 1);
+    assert.equal((await mobile(hub, 'commands/' + send.id, chat.token)).body.state, 'accepted');
+    assert.equal((await mobile(hub, 'commands/' + send.id, control.token)).status, 404);
+    const first = hub.children[0]!;
+    first.out({ type: 'system', subtype: 'init', session_id: COPY });
+    first.out({ type: 'result', subtype: 'success' });
+    first.close(0);
+    await hub.send('pedido-controle');
+    const child = hub.children[1]!;
+    const bind = await hub.ask(child);
+    const vote = { type: 'approval.decide', id: 'voto-001', agentId: copyId, bind };
+    assert.equal((await mobile(hub, 'commands', chat.token, vote)).status, 403);
+    const confirm = async () => {
+      assert.equal((await mobile(hub, 'commands', control.token, vote)).status, 202);
+      const { id } = (await hub.call('GET', '/api/remote/devices')).body.pending[0];
+      return { id, actionHash: bind.actionHash, decision: bind.decision };
+    };
+    const old = await confirm();
+    hub.clock.now += 60_000;
+    assert.equal((await hub.call('POST', '/api/remote/confirm', old)).status, 403);
+    assert.equal((await hub.call('POST', '/api/remote/confirm', { ...await confirm(), decision: 'deny' })).status, 403);
+    const current = await confirm();
+    assert.equal((await mobile(hub, 'remote/confirm', control.token, current)).status, 403);
+    assert.doesNotMatch(child.input, /"behavior":"allow"/);
+    assert.equal((await hub.call('POST', '/api/remote/confirm', current)).body.state, 'applied');
+    assert.equal((await hub.call('POST', '/api/remote/confirm', current)).status, 403);
+    assert.equal(child.input.match(/"behavior":"allow"/g)?.length, 1);
+    assert.doesNotMatch(readFileSync(join(dir, 'remote.jsonl'), 'utf8'), /Conversa privada|arquivo.txt/);
+  } finally { await hub.close(); }
+});
+
+test('saída ao vivo: SSE antes do fim do turno, reconexão incremental, sem dados brutos nem pensamento', { timeout: 5000 }, async () => {
+  const hub = await betaHub(join(root, 'ao-vivo'));
+  const controller = new AbortController();
+  try {
+    await hub.send('ao-vivo');
+    const child = hub.children[0]!;
+    assert.ok(child.args.includes('--include-partial-messages'));
+    child.out({ type: 'system', subtype: 'init', session_id: COPY });
+    const path = '/api/agents/' + copyId + '/live';
+    const response = await fetch('http://127.0.0.1:' + hub.port + path, { headers: { Accept: 'text/event-stream' }, signal: controller.signal });
+    assert.equal(response.status, 200);
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const delta = (text: string) => child.out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
+    delta('Preparando a revisão sk-ant-priv');
+    delta('ado123456789 e continuando com os testes do projeto. ');
+    let stream = '';
+    while (!stream.includes('continuando')) stream += (await reader.read()).value;
+    assert.match(stream, /Preparando a revisão/);
+    assert.doesNotMatch(stream, /sk-ant-|privado|123456789/);
+    controller.abort();
+    const cursor = (await hub.call('GET', path)).body.next;
+    child.err('erro privado');
+    child.out({ type: 'assistant', message: { content: [
+      { type: 'thinking', thinking: 'pensamento privado' }, { type: 'text', text: 'Conferi senha=privado' },
+      { type: 'tool_use', name: 'Bash', input: { command: 'echo --token privado' } },
+    ] } });
+    child.out({ type: 'user', message: { content: [{ type: 'tool_result', content: 'api_key=privado' }] } });
+    const page = (await hub.call('GET', path + '?after=' + cursor)).body;
+    assert.deepEqual(page.events.map((e: TimelineEvent) => e.kind), ['message.agent', 'terminal', 'tool.result']);
+    assert.doesNotMatch(JSON.stringify(page), /privado|pensamento/);
+    assert.match(JSON.stringify(page), /oculto/);
+    assert.equal((await hub.call('GET', path + '?after=' + page.next)).body.events.length, 0);
+    assert.equal((await hub.call('GET', path + '?after=999')).body.reset, true);
+    assert.equal((await hub.call('GET', path + '?after=-1')).status, 400);
+  } finally { controller.abort(); await hub.close(); }
+});
+
+test('saída ao vivo Codex: início do comando, resultado e mensagem, sem raciocínio', () => {
+  const fake = fakeSpawn();
+  const runner = codexTalker({ bin: '/teste/codex', env: {}, spawn: fake.spawn });
+  const events: [string, string][] = [];
+  runner.start({ sessionId: ORIGIN, cwd: root, copy: true, access: 'talk', text: 'Teste' },
+    { ...watch().events, output: (kind, text) => events.push([kind, text]) });
+  const child = fake.children[0]!;
+  child.out({ type: 'item.started', item: { type: 'command_execution', command: 'ls' } });
+  child.out({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: 'senha=privado' } });
+  child.out({ type: 'item.completed', item: { type: 'reasoning', text: 'privado' } });
+  child.out({ type: 'item.completed', item: { type: 'agent_message', text: 'Olá!' } });
+  assert.deepEqual(events, [['terminal', '$ ls'], ['tool.result', 'senha=[oculto]'], ['message.agent', 'Olá!']]);
+  child.close(0);
+});
+
+test('atualização: importa os recibos mínimos antigos sem repetir uma entrega nem inventar o texto perdido', async () => {
+  const dir = join(root, 'migracao');
+  mkdirSync(dir);
+  const old = new DatabaseSync(join(dir, 'receipts.sqlite'));
+  old.exec(`CREATE TABLE instructions (
+    key TEXT PRIMARY KEY, agent TEXT NOT NULL, target TEXT,
+    state TEXT NOT NULL, at INTEGER NOT NULL, interrupted INTEGER NOT NULL DEFAULT 0
+  ) WITHOUT ROWID`);
+  for (const state of ['applied', 'queued']) {
+    const key = createHash('sha256').update('antigo-' + state).digest('hex');
+    old.prepare('INSERT INTO instructions VALUES (?,?,?,?,?,0)').run(key, originId, copyId, state, 100);
+  }
+  old.close();
+  const hub = await betaHub(dir);
+  try {
+    assert.equal((await hub.send('antigo-applied')).state, 'applied');
+    const receipt = await hub.send('antigo-queued');
+    assert.equal(receipt.state, 'unconfirmed');
+    assert.deepEqual(receipt.history.map(h => h.state), ['queued', 'unconfirmed']);
+    assert.deepEqual((await hub.call('GET', '/api/queue')).body.queue, []);
+    assert.equal(hub.children.length, 0);
+  } finally { await hub.close(); }
+});
+
+test('fila: chave ausente não é recriada, texto ocultado só permite descarte', async () => {
+  const dir = join(root, 'sem-chave');
+  const key = join(dir, 'receipts.sqlite.key');
+  const first = await betaHub(dir);
+  try {
+    await first.send('origem');
+    await first.ask(first.children[0]!);
+    const reply = await first.call('POST', '/api/commands', {
+      id: 'sensivel', agentId: originId, type: 'instruction.send', mode: 'next_turn', text: 'senha=privada',
+    });
+    assert.equal(reply.body.state, 'queued');
+  } finally { await first.close(); }
+  renameSync(key, key + '.bak');
+  const hub = await betaHub(dir);
+  try {
+    assert.equal((await hub.call('GET', '/api/queue')).status, 503);
+    assert.equal((await hub.call('POST', '/api/queue/sensivel/resume', {})).status, 503);
+    assert.equal(existsSync(key), false);
+    renameSync(key + '.bak', key);
+    const [view] = (await hub.call('GET', '/api/queue')).body.queue;
+    assert.equal(view.canResume, false);
+    assert.equal(view.text, 'senha=[oculto]');
+    assert.equal((await hub.call('POST', '/api/queue/sensivel/resume', {})).status, 409);
+    assert.equal((await hub.call('POST', '/api/queue/sensivel/cancel', {})).body.state, 'cancelled');
+    assert.equal(hub.children.length, 0);
+  } finally { await hub.close(); }
+});
+
+test('ferramentas da 2.x: procurar nas pastas de binários só depois do PATH e das instalações usuais', () => {
+  const home = join(root, 'home-ferramentas');
+  const local = join(home, '.local', 'bin');
+  const system = join(home, 'path');
+  const first = join(home, 'Claude Code', 'current', 'bin');
+  const second = join(home, 'codex', 'current', 'bin');
+  for (const dir of [local, system, first, second]) mkdirSync(dir, { recursive: true });
+  const env = { PATH: system, AIOFFICE_V3_TOOL_DIRS: ['', join(home, 'ausente'), first, second, ''].join(delimiter) };
+  const add = (dir: string, name: string) => {
+    const path = join(dir, name + (process.platform === 'win32' ? '.exe' : ''));
+    writeFileSync(path, 'teste', { mode: 0o755 });
+    return path;
+  };
+  const claude = add(first, 'claude');
+  const codex = add(second, 'codex');
+  assert.equal(findClaude({ PATH: '' }, home), undefined);
+  assert.equal(findClaude(env, home), claude);
+  assert.equal(findCodex(env, home), codex);
+  const earlier = add(first, 'codex');
+  assert.equal(findCodex(env, home), earlier);
+  const installed = add(local, 'claude');
+  assert.equal(findClaude(env, home), installed);
+  const preferred = add(system, 'claude');
+  assert.equal(findClaude(env, home), preferred);
 });

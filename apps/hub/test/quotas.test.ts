@@ -177,10 +177,10 @@ test('arquivos: junta as fontes do Claude, separa outra conta, lê o Codex e nã
     writeFileSync(join(live, 'quebrado.json'), '{ isto não é JSON');
     const rollout = join(codex, 'rollout-teste.jsonl');
     writeFileSync(rollout, [
-      codexLine(NOW - 3 * HOUR, { limit_id: 'codex', plan_type: 'plus', primary: { used_percent: 90, window_minutes: 300, resets_at: (NOW - HOUR) / 1000 }, secondary: { used_percent: 44, window_minutes: 10080, resets_at: (NOW + 20 * HOUR) / 1000 } }),
+      codexLine(NOW - 53 * HOUR, { limit_id: 'codex', plan_type: 'plus', primary: { used_percent: 90, window_minutes: 300, resets_at: (NOW - HOUR) / 1000 }, secondary: { used_percent: 44, window_minutes: 10080, resets_at: (NOW + 20 * HOUR) / 1000 } }),
       '{"type":"response_item","payload":{"text":"conversa que não pode aparecer"}}',
     ].join('\n') + '\n');
-    utimesSync(rollout, new Date(NOW - 3 * HOUR), new Date(NOW - 3 * HOUR));
+    utimesSync(rollout, new Date(NOW - 53 * HOUR), new Date(NOW - 53 * HOUR));
 
     const quotas = createQuotas({ claudeJson: join(dir, 'claude.json'), claudeConfigDir: config, liveDir: live, codexDir: join(dir, 'codex'), demo: 'auto' });
     const out = quotas.read(NOW);
@@ -200,7 +200,7 @@ test('arquivos: junta as fontes do Claude, separa outra conta, lê o Codex e nã
     assert.deepEqual(second.windows, [{ kind: 'week', usedPercent: 5, resetsAt: NOW + 90 * HOUR }]);
     // A sessão de 5 h do Codex já reiniciou: some, em vez de aparecer como 90% ou 0%.
     assert.deepEqual(cdx.windows, [{ kind: 'week', usedPercent: 44, resetsAt: NOW + 20 * HOUR }]);
-    assert.equal(cdx.readAt, NOW - 3 * HOUR);
+    assert.equal(cdx.readAt, NOW - 53 * HOUR);
 
     const wire = JSON.stringify(out);
     for (const secret of [SECRET_MAIL, SECRET_UUID, 'outra-conta', dir, 'conversa que não pode aparecer']) assert.equal(wire.includes(secret), false);
@@ -253,4 +253,28 @@ test('central: anuncia e atende /api/quotas; sem a fonte, a rota não existe', a
   } finally {
     await plain.close();
   }
+});
+
+test('migração: o registro do plugin do Claude Code renova a cota sem o aplicativo 2.x e envelhece sem coleta', () => {
+  const liveDir = tempDir();
+  try {
+    const configDir = join(liveDir, '.claude');
+    const file = join(liveDir, '.claude.json');
+    const quotas = createQuotas({ demo: 'never', liveDir, claudeConfigDir: configDir });
+    const measure = (fetchedAt: number, utilization: number) => {
+      writeFileSync(file, JSON.stringify({
+        source: 'mod', configDir, accountId: '.claude', fetchedAt, seven_day: { utilization },
+      }));
+      utimesSync(file, fetchedAt / 1000, fetchedAt / 1000);
+      return quotas.read(fetchedAt).accounts[0];
+    };
+    assert.equal(measure(NOW, 25)?.windows[0]?.usedPercent, 25);
+    const later = NOW + 12_000;
+    const renewed = measure(later, 57);
+    assert.equal(renewed?.windows[0]?.usedPercent, 57);
+    assert.equal(renewed?.state, 'ok');
+    const stale = quotas.read(later + QUOTA_STALE_MS + 1).accounts[0];
+    assert.equal(stale?.state, 'stale');
+    assert.equal(stale?.readAt, later);
+  } finally { rmSync(liveDir, { recursive: true, force: true }); }
 });

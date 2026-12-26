@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { AgentApproval, AgentSnapshot, Command, InstructionAccess, ReceiptState } from '@aioffice3/protocol';
+import type { Journal } from './receipts.ts';
 import type { NewEvent } from './agents/types.ts';
 import { clip, oneLine, showsWhole } from './redact.ts';
 import type { TalkAsk, TalkRun, Talker } from './talk.ts';
@@ -29,6 +30,7 @@ export interface Located {
 export type Report = (state: ReceiptState, at: number, extra?: { reason?: string; continuedAs?: string }) => void;
 
 export interface DeliveryOptions {
+  live?: import('./live.ts').Live;
   talkers: Talker[];
   /** Arquivo onde a central guarda quais conversas ela abriu. Ausente: só na memória. */
   file?: string;
@@ -63,7 +65,9 @@ export interface Delivery {
   /** Aplica a decisão do usuário a um pedido aberto. Devolve o motivo quando não vale. */
   decide(agent: AgentSnapshot, bind: { requestId: string; actionHash: string; decision: 'approve' | 'deny' }): string | undefined;
   /** Assume a instrução. `false`: não há como entregar a este agente. */
-  take(command: Command, agent: AgentSnapshot, now: number, report: Report): boolean;
+  take(command: Command, agent: AgentSnapshot, now: number, report: Report, recoveredAt?: number, immediateOnly?: boolean): boolean;
+  journal(store: Journal | undefined): void;
+  matches(agent: string, destination: string): boolean;
   /** Interrompe o turno aberto pela central. Devolve o motivo quando não há o que interromper. */
   interrupt(agent: AgentSnapshot): string | undefined;
   /** Vence o que esperou demais e inicia o que já pode. */
@@ -173,6 +177,15 @@ export function createDelivery(options: DeliveryOptions): Delivery {
     }
   };
 
+  let journal: Journal | undefined;
+  const destinationOf = (id: string) => {
+    const at = options.locate(id);
+    if (!at?.cwd) return;
+    const root = origins.get(key(at.provider, at.sessionId)) ?? at.sessionId;
+    const copy = links.get(key(at.provider, root))?.copy;
+    return JSON.stringify([at.provider, at.sessionId, root, copy, at.cwd]);
+  };
+
   const talkerOf = (provider: string): Talker | undefined => options.talkers.find((t) => t.provider === provider && t.available());
   const accessFor = (provider: string): InstructionAccess[] => {
     const levels = talkerOf(provider)?.access ?? [];
@@ -181,12 +194,23 @@ export function createDelivery(options: DeliveryOptions): Delivery {
   const runningCount = (): number => [...conversations.values()].filter((c) => c.running).length;
 
   /** Encerra um pedido: responde ao provedor e conta na linha do tempo o que foi decidido. */
-  const settle = (running: Running, entry: Ask, allow: boolean, by: 'user' | 'timeout' | 'withdrawn'): void => {
+  const settle = (running: Running, entry: Ask, allow: boolean, by: 'user' | 'timeout' | 'withdrawn' | 'path'): string | undefined => {
     const at = running.asks.indexOf(entry);
     if (at < 0) return;
     running.asks.splice(at, 1);
     clearTimeout(entry.timer);
+    try {
+      if (journal && !journal.resolve(entry.hash, by === 'user' ? (allow ? 'approved' : 'denied') : by)) throw new Error();
+    } catch {
+      entry.ask.answer(false, 'Falha ao registrar a decisão. A ação foi negada.');
+      return 'Não consegui registrar a decisão. A ação foi negada.';
+    }
     const what = clip(oneLine(entry.ask.text), 300);
+    if (by === 'path') {
+      entry.ask.answer(false, 'O caminho do arquivo deixou de ser seguro. A ação foi negada.');
+      if (running.agentId) options.note?.(running.agentId, { kind: 'approval.resolved', at: clock(), text: 'A central negou o acesso ao arquivo porque o caminho mudou.' });
+      return;
+    }
     if (by === 'withdrawn') {
       if (running.agentId) options.note?.(running.agentId, { kind: 'approval.resolved', at: clock(), text: `O agente desistiu deste pedido: ${what}` });
       return;
@@ -201,7 +225,12 @@ export function createDelivery(options: DeliveryOptions): Delivery {
     const copy = links.get(key(provider, root))?.copy;
     let target: string | undefined;
     const current = (): Running | undefined => (conversation.running?.job === job ? conversation.running : undefined);
+    const output: import('./live.ts').Output = (kind, text) => {
+      const channels = new Set([job.agentId, current()?.agentId]);
+      for (const id of channels) if (id) options.live?.publish(id, job.command.id, clock(), kind, text);
+    };
     const run = talker.start({ sessionId: copy ?? root, cwd: job.cwd, copy: !copy, access: job.access, text: job.command.text ?? '' }, {
+      output,
       started(sessionId) {
         if (target || sessionId === root || !SESSION.test(sessionId)) return;
         target = sessionId;
@@ -222,6 +251,11 @@ export function createDelivery(options: DeliveryOptions): Delivery {
         if (!running || !running.agentId || job.access !== 'run') return ask.answer(false, 'Este envio não permite esta ação.');
         // Mesmo se o programa reutilizar o id e o texto, uma decisão antiga nunca vale para um novo pedido.
         const entry: Ask = { ask, hash: createHash('sha256').update(randomUUID()).update(ask.raw).digest('hex').slice(0, 32), at: clock() };
+        try {
+          journal?.approval(entry.hash, running.agentId, ask.kind, entry.at, entry.at + askMs, ask.text);
+        } catch {
+          return ask.answer(false, 'Não consegui registrar o pedido de aprovação.');
+        }
         entry.timer = setTimeout(() => settle(running, entry, false, 'timeout'), askMs);
         entry.timer.unref?.();
         running.asks.push(entry);
@@ -235,8 +269,9 @@ export function createDelivery(options: DeliveryOptions): Delivery {
       },
       finished(outcome) {
         const ended = current();
+        if (ended) output('status', outcome.ok ? 'Turno concluído.' : 'Turno encerrado.');
         // O turno acabou: o que ainda esperava decisão não tem mais a quem responder.
-        for (const entry of ended?.asks.splice(0) ?? []) clearTimeout(entry.timer);
+        if (ended) for (const entry of [...ended.asks]) settle(ended, entry, false, 'withdrawn');
         if (ended) delete conversation.running;
         const at = clock();
         // A cópia sumiu do provedor: a próxima instrução abre outra.
@@ -299,6 +334,15 @@ export function createDelivery(options: DeliveryOptions): Delivery {
           job.report('cancelled', now, { reason: 'Não consegui confirmar a mesma conversa, pasta e permissão. Confira o agente antes de enviar novamente.' });
           continue;
         }
+        if (job.queued && journal) {
+          try {
+            if (!journal.claim(job.command.id)) throw new Error();
+          } catch {
+            job.report('failed', now, { reason: 'Não consegui retirar a instrução da fila em disco.' });
+            continue;
+          }
+          job.report('accepted', now);
+        }
         start(conversation, job, talker);
         break;
       }
@@ -307,6 +351,16 @@ export function createDelivery(options: DeliveryOptions): Delivery {
   }
 
   return {
+    journal(store) { journal = store; },
+    matches(agent, destination) {
+      if (destinationOf(agent) !== destination) return false;
+      const at = options.locate(agent);
+      if (!at) return false;
+      const copy = links.get(key(at.provider, at.sessionId))?.copy;
+      if (!copy) return true;
+      const to = options.locate(options.agentId(at.provider, copy));
+      return to?.sessionId === copy && to.provider === at.provider && to.cwd === at.cwd;
+    },
     ready: (provider) => !!talkerOf(provider),
 
     originOf: (provider, sessionId) => origins.get(key(provider, sessionId)),
@@ -338,15 +392,18 @@ export function createDelivery(options: DeliveryOptions): Delivery {
         settle(running, entry, false, 'timeout');
         return 'O prazo deste pedido acabou, então ele foi negado. Nada foi aprovado.';
       }
+      if (bind.decision === 'approve' && entry.ask.checkPath && !entry.ask.checkPath()) {
+        settle(running, entry, false, 'path');
+        return 'O caminho mudou. A central negou o acesso ao arquivo.';
+      }
       // Aprovar só o que apareceu inteiro. Recusar continua valendo.
       if (bind.decision === 'approve' && !showsWhole(entry.ask.text, entry.ask.preview)) {
         return 'Este pedido não aparece inteiro na tela: uma parte foi cortada ou ocultada. Por isso não dá para aprovar. Recuse e peça ao agente uma ação menor.';
       }
-      settle(running, entry, bind.decision === 'approve', 'user');
-      return undefined;
+      return settle(running, entry, bind.decision === 'approve', 'user');
     },
 
-    take(command, agent, now, report) {
+    take(command, agent, now, report, recoveredAt, immediateOnly) {
       const at = options.locate(agent.id);
       const access = command.access ?? 'talk';
       if (!at?.cwd || !SESSION.test(at.sessionId) || !accessFor(at.provider).includes(access)) return false;
@@ -360,10 +417,26 @@ export function createDelivery(options: DeliveryOptions): Delivery {
         conversation = { provider: at.provider, root, queue: [] };
         conversations.set(id, conversation);
       }
-      const job: Job = { command, agentId: agent.id, cwd: at.cwd, access, report, at: now, queued: false };
+      const job: Job = { command, agentId: agent.id, cwd: at.cwd, access, report, at: recoveredAt ?? now, queued: recoveredAt !== undefined };
       conversation.queue.push(job);
       pump(now);
       if (conversation.queue.includes(job)) {
+        if (immediateOnly) {
+          conversation.queue.splice(conversation.queue.indexOf(job), 1);
+          report('rejected', now, { reason: 'A entrega remota exige uma vaga imediata.' });
+          return true;
+        }
+        if (journal && !job.queued) {
+          try {
+            const destination = destinationOf(agent.id);
+            if (!destination) throw new Error();
+            journal.enqueue({ command, destination, at: now, expiresAt: now + queueMs });
+          } catch {
+            conversation.queue.splice(conversation.queue.indexOf(job), 1);
+            report('failed', now, { reason: 'Não consegui gravar a fila. A instrução não será entregue.' });
+            return true;
+          }
+        }
         job.queued = true;
         report('queued', now);
       }
