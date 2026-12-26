@@ -16,14 +16,24 @@ Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D
 | Falar com os agentes (instrução com recibo, níveis de permissão, aprovação por ação) | pronto para Claude Code; Codex só conversa |
 | Cotas das IAs na parede e no painel | pronto |
 | Aplicativo de computador com atualização | pronto (Windows e Linux; macOS depende de assinatura Apple) |
+| Extensão do Chrome: painel lateral, notificações, cotas e conversa | pronta; quem tinha a da 2.x mantém as preferências |
 | Controle pelo celular e acesso remoto seguro | ainda não |
 | Terminal ao vivo dentro do escritório | ainda não |
 | Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
 | Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
 
-Quem vem da 2.x: a 3.x é um programa novo. Ela **não tem** o terminal interativo, a linha de comando, a extensão
-do Chrome nem o acesso por rede da 2.x. Os escritórios 2D antigos não são convertidos; os arquivos deles ficam
-intactos na pasta de dados, e a 3.x grava os dela numa subpasta separada (`office3`).
+### Quem vem da 2.x
+
+A 3.x é um programa novo que chega pelo atualizador que você já tem.
+
+| Da 2.x | Na 3.x |
+|---|---|
+| Aplicativo instalado | recebe a 3.x pelo atualizador (Windows e AppImage; no DEB, baixar o pacote novo) |
+| Extensão do Chrome | continua, refeita para a 3.x; preferências mantidas ([como atualizar](apps/chrome-extension/README.md)) |
+| Ferramentas instaladas pela 2.x (Claude Code, Codex) | a 3.x encontra e usa as que já estão na pasta de dados, sem copiar nem alterar |
+| Arquivos e configurações da 2.x | ficam intactos; a 3.x grava só na subpasta `office3` |
+| Escritórios 2D | não são convertidos (o escritório agora é 3D e se monta de novo) |
+| Terminal interativo, linha de comando, acesso por rede, instalação automática das ferramentas | ainda não existem na 3.x |
 
 ## Rodar a partir do código
 
@@ -53,7 +63,9 @@ npm run desktop:verify         # tudo acima conferido: tipos, testes, montagem e
 node scripts/desktop-smoke.mjs linux   # abre o aplicativo montado numa pasta temporária e confere que o escritório abriu
 ```
 
-- A central do aplicativo usa a porta 4850; se estiver ocupada (por exemplo pela central de desenvolvimento), usa outra livre.
+- A central do aplicativo usa a porta 4850; se estiver ocupada (por exemplo pela central de desenvolvimento), usa a próxima
+  livre até a 4859, que é a faixa onde a extensão do Chrome procura. Só fora dela se todas estiverem ocupadas.
+- Ferramentas que a 2.x instalou em `provider-tools` (Claude Code, Codex) são encontradas e usadas de onde estão, só leitura.
 - Dados: subpasta `office3` da pasta de dados do AIOffice (`~/.config/AIOffice` no Linux, `%APPDATA%\AIOffice` no Windows).
   O diagnóstico fica em `aioffice.log` na mesma pasta. Menu Ajuda abre as duas.
 - A janela só navega dentro da central local, não abre outras janelas, recusa pedidos de câmera, microfone e afins,
@@ -76,6 +88,18 @@ Nada é baixado nem instalado sem a pessoa confirmar. `AIOFFICE_DISABLE_UPDATES=
 Publicar uma versão: `npm run release` mostra o que sairia; `npm run release -- --publish` envia a tag `v<versão>` e a
 automação monta, confere e publica os instaladores. Só o Fernando autoriza. Uma release de manutenção da 2.x, feita a partir
 da branch `v2`, não pode ser marcada como "latest": isso esconderia a 3.x de quem está atualizando.
+
+## Extensão do Chrome (`apps/chrome-extension`)
+
+Painel lateral com a atividade dos agentes, as cotas, a conversa de cada um e um campo de instrução, mais notificações
+com o painel fechado. Só fala com o AIOffice deste computador.
+
+- Instalar: baixar [`AIOffice-Chrome-Extension.zip`](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Chrome-Extension.zip),
+  extrair, abrir `chrome://extensions`, ligar o Modo do desenvolvedor e usar "Carregar sem compactação".
+- Quem tem a extensão da 2.x: extrair por cima da mesma pasta, sem remover a antiga. As preferências ficam.
+- Do código: `npm --workspace @aioffice3/chrome-extension test` e `... run package`.
+
+Passo a passo, permissões e o que foi conferido: [`apps/chrome-extension/README.md`](apps/chrome-extension/README.md).
 
 ## Central (`apps/hub`)
 
@@ -105,6 +129,10 @@ desta máquina (só leitura) e mostra cada uma como um agente. Não faz chamadas
 | `AIOFFICE_V3_TALK_MODEL` | o da conta | Modelo dos turnos do Claude Code abertos pela central (ex.: `sonnet`, `haiku`) |
 | `AIOFFICE_V3_CODEX_BIN` | procura no `PATH` | Caminho do programa `codex` usado para entregar instruções. `off` desliga só o Codex |
 | `AIOFFICE_V3_CODEX_MODEL` | o da conta | Modelo dos turnos do Codex abertos pela central |
+| `AIOFFICE_V3_TOOL_DIRS` | vazio (o aplicativo preenche com as ferramentas da 2.x) | Pastas extras onde procurar `claude` e `codex`, separadas como o `PATH` |
+| `AIOFFICE_V3_EXTENSION_ORIGINS` | a extensão oficial | Extensões do Chrome aceitas, separadas por vírgula. `off` não aceita nenhuma |
+| `AIOFFICE_V3_OPENBOT_CLI` | desligado | Caminho da linha de comando do OpenBot, para ordem direta a um agente dele. Em teste |
+| `AIOFFICE_V3_REMOTE_PORT` | desligado | Segunda entrada, ainda só em `127.0.0.1`, para aparelhos pareados. Em teste; não abre acesso externo |
 
 Limites de hoje, de propósito:
 

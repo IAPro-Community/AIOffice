@@ -1,5 +1,70 @@
 # VERIFY — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Extensão do Chrome na 3.x e ponte de dados com a 2.x (Arquiteto)
+- `npm run desktop:verify` na raiz, com o trabalho de todos na pasta: saída 0. Extensão 51/51, central 122/122, tela 222/222, aplicativo 22/22, tipos e montagem sem erro.
+- Chromium 156 real (o do Playwright, sem janela), perfil temporário, central de teste na porta 4871 com `HOME` e dados temporários, `claude` de mentira e Codex desligado. Nada da instalação 2.4.7 nem da central de desenvolvimento foi tocado. Roteiro e imagens ficam na pasta do Arquiteto (`browser-check/run.mjs`, `evidencias/extensao-3-*`). Última rodada: tudo passou.
+  - Extensão 2.x carregada com a identidade oficial, preferências gravadas, arquivos trocados pela 3.x com o Chrome fechado: o manifesto mostra 3.0.0 e o serviço ainda é o da 2.x (confirmado também depois de reiniciar o Chrome e recarregar a página). Abrir o painel troca o serviço sozinho.
+  - Depois da troca: preferências iguais, dados antigos apagados, `aiofficeDataVersion` 3, e continua assim depois de reiniciar.
+  - Painel: conectado, agentes reais e de demonstração, cotas, feed com a conversa, eventos novos entram sozinhos, conversa abre com histórico, instrução chega à central e o recibo aparece.
+  - Notificação: nenhuma na primeira leitura; depois, exatamente uma, do tipo ligado nas preferências.
+  - Aplicativo fechado (porta morta) mostra o estado certo; porta inválida é recusada; reconecta.
+  - Cabeçalhos reais: leitura da extensão sai sem `Origin` e com `Sec-Fetch-Site: none`; envio sai com `Origin: chrome-extension://kcapmchomgbpjgdfdijhlnnjehmhdfdc`. A central aceita os dois. Uma página local comum não consegue ler a central.
+- Ferramentas da 2.x: `legacyToolDirs` lido contra a pasta de dados real desta máquina, só leitura, achou as três pastas (Claude Code, Codex, OMP). Testes cobrem caminho absoluto, caminho que sobe, id trocado, outro sistema, programa ausente, JSON quebrado, manifesto gigante e atalhos simbólicos.
+- Os dois fluxos alterados do GitHub foram lidos como YAML sem erro. Não rodaram.
+- Não conferido: painel preso na lateral do Chrome (o teste abriu a página do painel numa aba) e o diálogo "Carregar sem compactação"; alarme de 30 s em uso real; busca de porta de 4850 a 4859 no navegador (só em teste de unidade, porque a 4850 é a central de desenvolvimento); aplicativo montado passando as ferramentas à central; Windows e macOS; a atualização real 2.4.7 para 3.0.0; `npm ci` com o `package-lock.json` novo (a automação do GitHub confere).
+
+## 2026-12-26 | AiOffice v3 | Extensão e migração das ferramentas e cotas (AiOffice Agentes)
+- Central em `apps/hub`: `npm run typecheck` sem erros, `npm test` 122/122, `npm run bundle -w @aioffice3/hub` concluído. Testes em `guard.test.ts`, `helpers.ts`, `talk.test.ts` e `quotas.test.ts`. No Node do Electron, três inícios do arquivo único em portas livres com dados temporários e agentes de demonstração confirmaram origem padrão, off e substituição da lista. Cabeçalhos HTTP simulados. Sem Chromium real ou envio a sessão real.
+- Busca com PATH vazio e pastas dos manifestos locais da 2.x encontrou Claude Code e Codex sem executar os programas. Teste local em Linux. Sem atualização da instalação ou teste no Windows.
+- Cotas: `v2:apps/office-web/server/accounts/service.ts:95` lê os arquivos. `v2:apps/office-web/mod/habblaud/hooks/register.ts:279,372,394` grava nos eventos de início e medição da sessão. Alternativa antiga em `v2:apps/office-web/scripts/statusline-tap.mjs:127`. Nesta máquina o registro indica source=mod, o plugin está habilitado e o código em cache confere com a branch v2. O evento session.measure simulado em pasta temporária, sem o servidor antigo, levou a leitura semanal de 25% para 57% e a v3 marcou a leitura como antiga após 30 minutos sem coleta. Sem teste de reinstalação do plugin ou de conta real.
+
+## 2026-12-26 | AiOffice v3 | Folha de quadros, texturas e perfil leve (AiOffice 3D)
+- Na raiz: `npm run typecheck` sem erros; `npm test` 117/117 na central e 222/222 na tela. Build pronto em pasta temporária, sem a prova nem o manequim dentro.
+- Navegador do OpenBot, com o manequim: 8 direções e espelho certos; sentado em 12 mesas (4 giros, 3 tipos) sem atravessar mesa nem cadeira; 24 agentes em mesa, sofá, banco, café e reunião. Os 6 estilos vistos de dia. Texturas de teste em piso, área e parede; textura ausente volta ao acabamento.
+- Toque simulado na prova: arrastar, girar, inclinar e zoom. No aplicativo, tocar num agente abriu o painel dele.
+- Medição em 390×844, DPR 3, 24 agentes, RTX 3060, capacidade de desenho em quadros por segundo (não a taxa vista na tela), antes e depois:
+
+| Cena | Antes | Depois | Placa de vídeo (ms) | Chamadas |
+|---|---|---|---|---|
+| Dia, completo | 417 | 556 | 0,58 para 0,35 | 444 para 345 |
+| Dia, leve | 476 | 476 | 0,51 para 0,31 | 444 para 345 |
+| Dia, mínimo (novo) | sem | 526 | 0,24 | sem medida anotada |
+| Noite, completo | 333 | 313 | 1,25 para 1,18 | 458 para 359 |
+| Noite, leve | 476 | 625 | 0,46 para 0,31 | 444 para 345 |
+| Noite, mínimo (novo) | sem | 625 | 0,24 | sem medida anotada |
+
+- Não conferido: arte de verdade (a pasta `bruto` estava vazia às 15:51), celular real, placa de vídeo fraca, Firefox, Safari e os botões de textura do painel no navegador.
+
+## 2026-12-26 | AiOffice v3 | Fecho do beta: Codex só conversa na tela, contraste e central de aceite
+- Tela: `npx vitest run` em `apps/office` 208 de 208 antes do commit. No navegador, na 4850: 11 agentes; nos 10 do Claude Code aparecem 3 níveis e a explicação; no do Codex não há escolha de nível e a explicação diz "inclusive fora da pasta do projeto".
+- Contraste: numa cópia limpa da `main` só com o conserto, tipos sem erro, 213 de 213 e build pronto. Os 4 arquivos do commit são idênticos aos dessa cópia.
+- GitHub: PR 2 e PR 3 com "Types, tests and build" em Node 22 e 24 e CodeQL (actions, javascript-typescript, python) verdes. CodeQL já não analisa Go.
+- Central na 4850 depois da troca: saúde OK, versão 3.0.0, Codex só com `talk`, Claude Code com `talk`, `edit` e `run`, prédio lido de `.data`. Antes de parar a antiga: nenhum turno em andamento.
+- Não conferido: suspender de verdade, placa de vídeo fraca, celular, Firefox e Safari, instalador no Windows e no macOS, atualização real da 2.4.7 para a 3.0.0, terminal aprovado com provedor real.
+
+## 2026-12-26 | AiOffice v3 | Contraste das placas e do letreiro (AiOffice 3D)
+- `npx vitest run` em `apps/office` 222/222, com 5 testes novos em `model/ink.test.ts`. `npm run typecheck` em `apps/office` sem erros.
+- Contraste medido nos pixels da tela, no navegador do OpenBot, central temporária na 4877, 6 estilos, 4 acabamentos e 4 paredes, no horário padrão de cada estilo. Loft de 8,0 a 13,5. Home office de 3,1 a 9,7. Tropical de 7,5 a 12,1. Minimalista de 4,2 a 6,6. Neon do letreiro inicial antes e depois, na mesma parede: Loft 1,8 para 11,8, Home office 1,1 para 9,5, Tropical até 1,3 para 10,6.
+- Abaixo de 3 ainda: Cyberpunk em relevo (2,4) e neon na parede oeste (2,9); Fliperama na parede norte (1,5 a 2,6) e em relevo e adesivo na leste (2,9). A causa é a fita de luz da parede ou a sala escura, não a cor escolhida.
+- Troca de pintura, parede de vidro, mudança de parede e troca de cor atualizam a base na hora. Sem teste em celular, Firefox, Safari ou placa de vídeo fraca.
+
+## 2026-12-26 | AiOffice v3 | Reinício, OpenBot, aparelhos e sessão ao vivo (AiOffice Agentes)
+- Na raiz, `npm run typecheck` sem erros, `npm test` 117/117 na central e 217/217 na tela (334/334). `npm run bundle -w @aioffice3/hub` gerou `apps/hub/dist/server.mjs`.
+- Electron com `ELECTRON_RUN_AS_NODE=1` (Node 24.24.0) e `AIOFFICE_DESKTOP=1`, arquivo único e package.json copiados para pasta temporária. Porta livre em 127.0.0.1, sessões e programa Claude fictícios. Após SIGKILL e nova inicialização, uma única entrega registrada, fila recuperável, pedido vencido no histórico, recibo sem confirmação, prévia filtrada e aparelhos desligados.
+- Testes de migração de recibos antigos, chave ausente e restaurada, texto ocultado, retomada e cancelamento, código vencido ou esgotado, isolamento dos recibos por aparelho, revogação, confirmação da ação exata, fluxo e reconexão. Ver `apps/hub/test/talk.test.ts` e `apps/hub/test/openbot.test.ts`.
+- OpenBot instalado consultado com ajuda da CLI e listagem em leitura. Nenhum agente habilitado para Local scripts. Envio e consulta de estado testados com CLI simulada. Sem ordem real, atualização instalada, processo auxiliar do desktop em modo gráfico, tela integrada, celular externo ou túnel. Referências de formato e autorização usadas em conjunto com as CLIs locais: [Claude Code](https://code.claude.com/docs/en/agent-sdk/streaming-output), [Codex](https://learn.chatgpt.com/docs/non-interactive-mode) e [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html).
+
+## 2026-12-26 | AiOffice v3 | Aceite da central no beta (AiOffice Agentes)
+- `npm run typecheck` sem erros e `npm --workspace @aioffice3/hub test` 107/107. Duas decisões simultâneas, repetição, reinício, recibos ilegíveis, prazo, texto oculto ou cortado e caminhos externos testados com dados fictícios em portas temporárias.
+- Três inicializações isoladas confirmaram conversa, observação e Codex desligado. Com 53 h, as funções do painel e da parede devolveram “lido há 2 dias”. Sem navegador, sessão real, cota ou reinício da 4850.
+
+## 2026-12-26 | AiOffice v3 | Perda do contexto 3D e andar cheio (AiOffice 3D)
+- Na raiz: `npm run typecheck` sem erros. Em `apps/office`: `npx vitest run` 208/208 (nenhum teste novo: a parte 3D não roda sem navegador, foi conferida na tela).
+- Central separada (4877 e 4878, dados temporários, agentes de demonstração), navegador do OpenBot (Chrome 156), Linux, NVIDIA RTX 3060. Perda simulada com `WEBGL_lose_context`: aviso aparece, volta sozinho em cerca de 1 s, sem recarregar, imagem e documento iguais; também com 12 agentes à noite, 3 vezes seguidas e no meio de um arrasto (o arrasto é cancelado, nada muda).
+- Andar 48×48, 300 móveis, 12 agentes, 1906×841, visual completo: de dia 211 quadros por segundo parado e 160 girando; à noite 169 e 142; com o dobro da resolução, à noite, 120 e 109. É capacidade de desenho (quadros em sequência, esperando a placa), não a taxa vista na tela, porque a aba de teste roda em segundo plano.
+- Placa de sala e placa de corredor já escritas, arrastadas com eventos de ponteiro: texto mantido, posição gravada e igual depois de recarregar.
+- Não conferido: suspender o computador de verdade; placa de vídeo integrada ou fraca; Firefox e Safari; clique em "Recarregar a tela"; arrasto com mouse físico.
+
 ## 2026-12-26 | AiOffice 3.0 | Novo AiOffice na `main`, 2.x na `v2`, aplicativo com atualização
 - `git ls-remote origin v2` devolve `8e1be70` (igual à `main` anterior).
 - `npm run desktop:verify` saiu com 0: tipos sem erros nos três pacotes, central 102/102, tela 208/208 (12 arquivos), tela e central montadas, aplicativo 17/17, sintaxe dos scripts.
@@ -7,7 +72,9 @@
 - `node scripts/desktop-smoke.mjs linux`, 4 vezes, com pasta de dados e pasta pessoal temporárias: central pronta numa porta livre, dados gravados em `office3`, janela pronta, `window.aiofficeDesktop` respondendo 3.0.0, escritório 3D aberto, central encerrada com 0. Imagem da tela conferida no modo código (escritório 3D inteiro).
 - Regra de conteúdo da janela ligada: sem aviso do Electron e sem erro no console da tela.
 - Build 2.4.7 instalada intacta: log dela com a data de 25/12 22h38, pasta do programa presente.
-- Não conferido: instalador e teste no Windows e no macOS; atualização real de uma 2.4.7 para a 3.0.0; os fluxos do GitHub rodando; `npm audit` (9 avisos, 8 moderados e 1 alto, sem análise).
+- 15h30: commit `be09229` enviado à `main`; `git ls-remote` confirma `main` em `be09229` e `v2` em `8e1be70`. Checagem automática do GitHub (`AIOffice CI`) verde em Node 22 e 24. Nenhuma tag criada, nenhuma release publicada.
+- Varredura de segurança do GitHub (CodeQL) nesse envio: JavaScript/TypeScript, Python e Actions passaram; a parte de Go falhou porque a `main` não tem mais Go. Go retirado da configuração da varredura (volta com uma chamada, se a `v2` precisar). Nova rodada completa só no próximo envio ou na rodada semanal.
+- Não conferido: instalador e teste no Windows e no macOS; atualização real de uma 2.4.7 para a 3.0.0; o fluxo de release do GitHub rodando (só roda com tag); `npm audit` (9 avisos, 8 moderados e 1 alto, sem análise).
 
 ## 2026-12-26 | AiOffice v3 | Aprovação mais segura e caminho para o beta
 - 15h05, na raiz: `npm run typecheck` sem erros nos três pacotes; central 102/102 (1 teste novo e 1 reescrito em `test/talk.test.ts`); tela 208/208.

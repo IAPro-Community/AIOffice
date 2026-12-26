@@ -1,5 +1,56 @@
 # WORKLOG — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Extensão do Chrome na 3.x e ponte de dados com a 2.x (Arquiteto)
+- Pedido do Fernando: "arruma tudo q tá pendente pra lançar a v3 migrando da v2 com extensão e tudo mais, coloca a extensão na v3 e atualiza ela, quero um plus de uma pra outra mantendo dados (se precisar)".
+- `apps/chrome-extension` (novo, pacote `@aioffice3/chrome-extension`): a extensão da 2.x refeita para falar por HTTP com a central (`hub-client.js`, `hub-sync.js`, `hub-map.js`), sem programa auxiliar. Mesma chave e mesma identidade da 2.x, versão 3.0.0. Procura a central de 4850 a 4859 ou usa a porta informada. Painel confere a cada 4 s; com o painel fechado, alarme de 30 s.
+- Dados da 2.x na extensão: `service-worker.js` mantém `preferences` e `aiofficePort`, apaga feed, vistos e avisos antigos e o alarme antigo, e marca `aiofficeDataVersion` 3.
+- Fundo antigo: depois de trocar os arquivos, o Chrome segue rodando o serviço da 2.x. O serviço novo responde com `build`; o painel compara com o manifesto (`backgroundIsCurrent` em `office-state.js`) e chama `chrome.runtime.reload()` uma vez por versão (`aiofficeReloadedFor`). `validate.mjs` exige `BUILD` igual ao manifesto.
+- Notificação: ícone PNG. O SVG herdado da 2.x era recusado pelo Chrome no serviço e o aviso não saía.
+- `apps/desktop/paths.mjs`: `legacyToolDirs` (ferramentas da 2.x, só leitura) e porta na faixa 4850 a 4859. `main.mjs` passa as pastas em `AIOFFICE_V3_TOOL_DIRS`.
+- Release: `release-desktop.yml` monta e publica `AIOffice-Chrome-Extension.zip` (trabalho do Linux); `refresh-windows-linux.yml` ignora esse arquivo na conferência final de nomes. `package-lock.json` com o pacote novo; `.gitignore` com `avatar-renderer.js` gerado.
+- Contrato pedido pela 3D: `EditorAgent.character?` e `portrait?(seed, character?)` em `apps/office/src/app/contracts.ts`, repassado em `main.ts`.
+- Documentos: `README.md`, `CHANGELOG.md`, `DEV/SPECS/ACTIVE.md`, `DEV/DESKTOP.md` e `apps/chrome-extension/README.md`.
+
+## 2026-12-26 | AiOffice v3 | Extensão e migração das ferramentas e cotas (AiOffice Agentes)
+- `apps/hub/src/app.ts` e `server.ts` limitam a extensão a sete consultas e ao envio de texto no nível de conversa. Host e tipo JSON continuam obrigatórios. A entrada para aparelhos permanece desligada por padrão.
+- `talk.ts` usa diretórios de ferramentas migradas após PATH e locais usuais. `quotas.ts` e `server.ts` documentam a origem real das leituras ao vivo.
+
+## 2026-12-26 | AiOffice v3 | Folha de quadros, texturas e perfil leve (AiOffice 3D)
+- Tudo em `apps/office/src/editor`, sem commit. Formato da arte em `DEV/SPECS/FOLHA-DE-QUADROS.md`, com cópia, manequim e guia na pasta compartilhada do piloto.
+- Bonecos: `model/sheet.ts`, `view/sheets.ts` e `view/figure.ts` leem a folha de 64×96 (8 direções, 5 desenhadas e 3 espelhadas; parado, andar, sentado, digitar e mão levantada). Sem folha, ou com folha errada, vale o boneco do gerador herdado.
+- Prova da cena em `lab/`, só no servidor de desenvolvimento: 8 direções andando, sentado atrás da mesa, conferência da folha e medição. Usa um manequim feito por código até a arte chegar.
+- Texturas: `view/tiles.ts` e `tile` opcional em piso e parede, 64×64 com filtro sem borrão. O painel só mostra os botões quando existe textura. Os estilos não usam nenhuma, então seguem iguais.
+- Visual em três níveis (completo, leve, mínimo) em `view/stage.ts`, com `model/pulse.ts` descendo de nível quando o desenho fica lento. Leve e mínimo limitam a 30 quadros por segundo. Toque: um dedo arrasta, dois giram, inclinam e dão zoom, um toque seleciona.
+- Sombras de contato num desenho só e paredes agrupadas por material: 22% menos chamadas de desenho.
+- Conserto de um defeito antigo: o tapete sumia de longe em tela de resolução comum.
+
+## 2026-12-26 | AiOffice v3 | Fecho do beta: Codex só conversa na tela, contraste e central de aceite
+- Tela (`apps/office/src/agents`): a explicação do nível aparece mesmo quando o agente só tem um nível, então o Codex (só conversa) avisa que lê fora da pasta. Saíram as palavras do Codex para "editar". README com a coluna e os limites do Codex iguais ao que a central oferece.
+- Na `main`: `f38a0bd` (Codex só conversa, PR 2) e `182c5eb` (contraste do AiOffice 3D, PR 3). Os dois passaram pelo "AIOffice CI" (Node 22 e 24) e pelo CodeQL antes de entrar; a `main` só avançou para o commit já conferido.
+- Central de aceite na porta 4850: roda de uma cópia exportada da `main` (fora do repositório, na pasta do Arquiteto), com `AIOFFICE_V3_DATA` apontando para `.data` e `AIOFFICE_V3_QUOTA_LIVE=off`. Assim o trabalho em andamento na pasta não muda o que o Fernando testa.
+- Fora da `main`, de propósito: o aceite da central e a persistência (AiOffice Agentes), a folha de quadros (AiOffice 3D) e as entradas de `DEV` que falam deles.
+
+## 2026-12-26 | AiOffice v3 | Contraste das placas e do letreiro (AiOffice 3D)
+- `apps/office/src/editor/model/ink.ts` (novo) escolhe a tinta por contraste de verdade e decide quando o letreiro precisa de base. Em parede que não dá leitura, `buildSign` põe uma chapa fina atrás das letras, escura `#1d212b` ou clara `#f4efe2`. No acabamento em placa, a própria placa troca de cor pela mesma regra.
+- As cores dos estilos em `presets.ts` ficaram iguais. Como a regra está no desenho, vale também para escritórios já gravados e para cores escolhidas à mão. Logo com as próprias cores e parede de vidro ficam sem base.
+- Neon com brilho dosado pela cor, halo menor e luz mais fraca na parede (0,9 para 0,4), porque de tarde e de noite o brilho apagava a letra em todos os estilos.
+- Quadro de andares do Tropical: linha do andar atual com texto `#14171f`.
+
+## 2026-12-26 | AiOffice v3 | Reinício, OpenBot, aparelhos e sessão ao vivo (AiOffice Agentes)
+- Em `apps/hub`, migração do banco de recibos, histórico de estados, fila cifrada e retomada manual após atualização. Pedidos em aberto voltam vencidos com aviso para pedir de novo. A central reserva o identificador antes de entregar e retira a instrução do disco antes de iniciar o processo.
+- Adaptador local opcional do OpenBot pela CLI oficial, com entrada pelo canal padrão, recibos próprios e identificação do agente autorizado. Nenhum envio automático após resposta incerta.
+- Entrada independente de aparelhos, desligada por padrão. Pareamento de uso único, permissões por aparelho, revogação, confirmação no computador e auditoria por acréscimo em `remote.jsonl`.
+- Saída ao vivo com filtros de `redact.ts`, consulta incremental e fluxo de eventos. Adicionado comando `bundle` da central para o desktop.
+
+## 2026-12-26 | AiOffice v3 | Aceite da central no beta (AiOffice Agentes)
+- Em `apps/hub`, Codex só conversa. Claude Code recusa pedidos de arquivo fora da pasta e confere links de novo na aprovação. A segunda aba recebe aviso de pedido encerrado.
+- `receipts.sqlite` registra recibos de instruções reais para evitar duplicação. Ao reiniciar, a central invalida pendências, avisa no histórico e impede reenvio pelo mesmo identificador.
+
+## 2026-12-26 | AiOffice v3 | Perda do contexto 3D e andar cheio (AiOffice 3D)
+- Perda do contexto 3D tratada em `apps/office/src/editor`: `view/stage.ts` pausa o desenho e refaz ambiente e sombras na volta; `index.ts` e `ui/style.css` mostram o aviso, travam a cena e gravam o que estava pendente; depois de 10 s sem volta aparece "Recarregar a tela". Teclado do editor, arrasto, foto, miniaturas e troca de andar respeitam a pausa (`ui/app.ts`, `ui/panels.ts`, `view/passage.ts`).
+- Movimento reduzido: girar, zoom, enquadrar, ir à sala, paredes e portas do elevador mudam na hora; a câmera não desliza mais ao soltar.
+- Andar cheio: folga grande na medição, então sem limite de móveis e sem otimização.
+
 ## 2026-12-26 | AiOffice 3.0 | Novo AiOffice na `main`, 2.x na `v2`, aplicativo com atualização
 - Branch `v2` criada em `8e1be70` e enviada ao GitHub. Nada da 2.x foi apagado do histórico.
 - Raiz da `main`: saíram `apps/office-web`, `apps/office-cli`, `apps/office-chrome-extension`, os pacotes `maestro-contract`, `policy-broker`, `rpc-proxy`, `credential-store`, `runtime`, `habblaud-bridge`, `mcp-bridge` e os scripts antigos. Entraram `packages/protocol`, `apps/hub`, `apps/office` (antes em `v3/`). A arte herdada foi para `packages/pixel-art`.

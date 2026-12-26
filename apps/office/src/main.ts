@@ -86,7 +86,7 @@ async function boot(): Promise<void> {
     source: withSceneTalk(source, (id, talk) => here.setTalk?.(id, talk)),
     slot: editor.topSlot,
     onFocus: (id) => here.focusAgent(id),
-    portrait: editor.portrait ? (seed) => here.portrait?.(seed) ?? null : undefined,
+    portrait: editor.portrait ? (seed: number, character?: string) => here.portrait?.(seed, character) ?? null : undefined,
     place: {
       of(agentId) {
         const at = tower.placements().get(agentId);

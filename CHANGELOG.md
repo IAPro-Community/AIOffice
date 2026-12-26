@@ -15,14 +15,21 @@ Programa novo. A linha 2.x continua disponível na branch `v2` e nas releases an
 - Falar com os agentes: instrução com recibo, sempre numa cópia da conversa, com três níveis (só conversar, editar arquivos, rodar comandos) e aprovação por ação no nível de comandos do Claude Code.
 - Cotas das IAs na parede do escritório e no painel: Claude Code, Codex, OMP, Antigravity, OpenCode e relatórios locais de outras ferramentas.
 - Central local nova, que escuta só neste computador e guarda escritórios e prédio com controle de revisão.
+- Extensão do Chrome refeita para a 3.x: painel lateral com atividade dos agentes, cotas, conversa e envio de instrução, e notificações com o painel fechado. Fala direto com a central deste computador, sem programa auxiliar. A release volta a incluir `AIOffice-Chrome-Extension.zip`.
+- O aplicativo encontra e usa as ferramentas que a 2.x instalou (Claude Code e Codex em `provider-tools`), sem copiar nem alterar nada.
 
 ### Alterado
 - O aplicativo de computador foi refeito em volta da central nova. Identificador, nome e arquivos de release são os mesmos da 2.x, então quem tem a 2.4.x instalada recebe esta versão pelo atualizador que já tem.
 - Os dados da 3.x ficam numa subpasta própria (`office3`) da pasta de dados do AIOffice. Os arquivos da 2.x ficam intactos.
+- Extensão do Chrome: mesma identidade da 2.x, então as preferências ficam ao atualizar. O feed antigo é descartado. Se o Chrome mantiver a parte antiga da extensão no ar depois da troca de arquivos, o painel recarrega a extensão sozinho.
+- A central do aplicativo usa a primeira porta livre entre 4850 e 4859, a faixa onde a extensão procura.
+
+### Corrigido
+- Notificações da extensão com o painel fechado: o Chrome recusava o ícone em SVG e o aviso não aparecia. O ícone agora é PNG.
 
 ### Removido
-- Escritório 2D, terminal interativo, linha de comando, extensão do Chrome com seu auxiliar, acesso por rede e instalação automática das ferramentas dos provedores. Os escritórios 2D não são convertidos.
-- A release deixa de incluir `AIOffice-Chrome-Extension.zip`.
+- Escritório 2D, terminal interativo, linha de comando, acesso por rede e instalação automática das ferramentas dos provedores. Os escritórios 2D não são convertidos.
+- Programa auxiliar da extensão do Chrome (`com.iapro.aioffice`): a extensão nova não precisa dele. O instalador do Windows limpa o registro antigo.
 
 ## [v2.4.7] - 2026-10-28
 

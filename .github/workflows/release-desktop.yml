@@ -173,6 +173,11 @@ jobs:
           test -s dist/installers/AIOffice-Setup-Linux-x64.deb
           mkdir -p dist/release-assets
           cp dist/installers/AIOffice-Setup-Linux-x64.AppImage dist/installers/AIOffice-Setup-Linux-x64.deb dist/release-assets/
+      - name: Package the Chrome extension
+        if: matrix.id == 'linux-x64'
+        run: |
+          npm --workspace @aioffice3/chrome-extension run package
+          test -s dist/release-assets/AIOffice-Chrome-Extension.zip
 
       - name: Build unpacked app for packaged runtime smoke
         run: npm run desktop:build
@@ -219,6 +224,7 @@ jobs:
           path: |
             dist/release-assets/AIOffice-Setup-Linux-x64.AppImage
             dist/release-assets/AIOffice-Setup-Linux-x64.deb
+            dist/release-assets/AIOffice-Chrome-Extension.zip
           if-no-files-found: error
 
   publish:
@@ -248,6 +254,7 @@ jobs:
           for asset in \
             AIOffice-Setup.exe \
             AIOffice-Setup-Linux-x64.AppImage AIOffice-Setup-Linux-x64.deb \
+            AIOffice-Chrome-Extension.zip \
             latest-linux.yml; do
             test -s "dist/release-assets/$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
           done
@@ -301,6 +308,7 @@ jobs:
           expected_names=$(printf '%s\n' \
             AIOffice-Setup.exe \
             AIOffice-Setup-Linux-x64.AppImage AIOffice-Setup-Linux-x64.deb \
+            AIOffice-Chrome-Extension.zip \
             latest-linux.yml | sort)
           actual_names=$(find dist/release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
           if [[ "$actual_names" != "$expected_names" ]]; then
