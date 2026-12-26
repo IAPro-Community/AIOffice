@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "erasableSyntaxOnly": false,
+    "noUncheckedIndexedAccess": false,
+    "paths": { "@aioffice/*": ["../../packages/pixel-art/*"] }
+  },
+  "include": ["src", "vite.config.ts"]
+}

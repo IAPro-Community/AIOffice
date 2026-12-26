@@ -1,0 +1,18 @@
+/* Casca: tela de abertura, aviso de conflito e tela reserva (sem 3D). O visual do escritório é do editor. */
+html, body { margin: 0; height: 100%; background: #14181f; color: #e8ecf5; font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+#boot { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: #14181f; color: #b3bdd0; text-align: center; }
+#boot[hidden] { display: none; }
+.shell-banner { position: fixed; z-index: 60; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-radius: 10px; background: #2b2110; border: 1px solid #ffc55c; color: #fff3d6; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.shell-banner p { margin: 0; flex: 1 1 240px; }
+.shell-banner button { min-height: 36px; padding: 0 12px; border: 1px solid rgba(255,197,92,.6); border-radius: 7px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.shell-banner button:first-of-type { background: #ffc55c; color: #2a1c00; }
+.fb { height: 100dvh; display: grid; grid-template-rows: 54px minmax(0, 1fr); }
+.fb-top { display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid rgba(160,176,210,.18); }
+.fb-top strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-save { color: #b3bdd0; font-size: 13px; }
+.fb-body { overflow: auto; padding: 24px 16px; display: grid; gap: 16px; align-content: start; justify-items: center; text-align: center; }
+.fb-body h1 { margin: 0; font-size: 20px; }
+.fb-body p { margin: 0; max-width: 520px; color: #b3bdd0; }
+.fb-agents { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; }
+.fb-agents button { padding: 8px 12px; border: 1px solid rgba(160,176,210,.34); border-radius: 999px; background: #1b202b; color: inherit; font: inherit; cursor: pointer; }
+.fb-agents button.fb-on { border-color: #7cc8ff; }

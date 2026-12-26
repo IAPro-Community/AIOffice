@@ -4,8 +4,25 @@ All notable changes to AIOffice will be documented in this file.
 
 ## [Não lançado]
 
-### Corrigido
-- A instalação automática do plugin de mensagens do Claude Code registra o marketplace local antes de instalá-lo quando ainda não existe na conta.
+## [v3.0.0] - em preparação
+
+Programa novo. A linha 2.x continua disponível na branch `v2` e nas releases antigas.
+
+### Adicionado
+- Escritório 3D que você monta: planta, salas, móveis, pintura de paredes, estilos visuais prontos, cores e logo próprios.
+- Prédio com vários andares e regra de quem fica em qual sala (fixado por você, recepção para quem espera resposta, copa e lounge para quem está livre, sala do projeto).
+- Agentes reais do Claude Code e do Codex como bonecos no escritório, com a conversa de cada um, filtro e busca.
+- Falar com os agentes: instrução com recibo, sempre numa cópia da conversa, com três níveis (só conversar, editar arquivos, rodar comandos) e aprovação por ação no nível de comandos do Claude Code.
+- Cotas das IAs na parede do escritório e no painel: Claude Code, Codex, OMP, Antigravity, OpenCode e relatórios locais de outras ferramentas.
+- Central local nova, que escuta só neste computador e guarda escritórios e prédio com controle de revisão.
+
+### Alterado
+- O aplicativo de computador foi refeito em volta da central nova. Identificador, nome e arquivos de release são os mesmos da 2.x, então quem tem a 2.4.x instalada recebe esta versão pelo atualizador que já tem.
+- Os dados da 3.x ficam numa subpasta própria (`office3`) da pasta de dados do AIOffice. Os arquivos da 2.x ficam intactos.
+
+### Removido
+- Escritório 2D, terminal interativo, linha de comando, extensão do Chrome com seu auxiliar, acesso por rede e instalação automática das ferramentas dos provedores. Os escritórios 2D não são convertidos.
+- A release deixa de incluir `AIOffice-Chrome-Extension.zip`.
 
 ## [v2.4.7] - 2026-10-28
 

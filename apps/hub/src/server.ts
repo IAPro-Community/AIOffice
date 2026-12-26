@@ -1,0 +1,163 @@
+/**
+ * Liga a central neste computador. Ela só escuta em 127.0.0.1: nada de fora da máquina chega nela.
+ *
+ * Ajustes (todos opcionais):
+ *   AIOFFICE_V3_PORT          porta (padrão 4850)
+ *   AIOFFICE_V3_DATA          pasta dos escritórios e do prédio (padrão .data na raiz do projeto)
+ *   AIOFFICE_V3_DEMO          auto (padrão: elenco de demonstração só quando não há agente real), 1 (sempre), 0 (nunca)
+ *   AIOFFICE_V3_MAX_AGENTS    quantos agentes reais aparecem (padrão 12)
+ *   AIOFFICE_V3_RECENT_HOURS  só entram sessões mexidas nas últimas tantas horas (padrão 6)
+ *   AIOFFICE_V3_CLAUDE_DIR    pasta de sessões do Claude Code (padrão ~/.claude/projects; "off" desliga)
+ *   AIOFFICE_V3_CODEX_DIR     pasta de sessões do Codex (padrão ~/.codex/sessions; "off" desliga)
+ *   AIOFFICE_V3_CLAUDE_JSON   arquivo do Claude Code com o uso do plano (padrão ~/.claude.json; "off" desliga)
+ *   AIOFFICE_V3_QUOTA_LIVE    pasta com os números ao vivo do AIOffice instalado (padrão ~/.habblaud/usage; "off" desliga)
+ *   AIOFFICE_V3_STATIC        0 para não servir a tela montada (apps/office/dist) na mesma porta
+ *   AIOFFICE_V3_TALK          "off" desliga a entrega de instruções a agentes reais (padrão: ligada quando o Claude Code ou o Codex existe)
+ *   AIOFFICE_V3_CLAUDE_BIN    caminho do programa claude (padrão: procura no PATH; "off" desliga só o Claude Code)
+ *   AIOFFICE_V3_TALK_MODEL    modelo dos turnos do Claude Code abertos pela central, ex.: sonnet (padrão: o da conta)
+ *   AIOFFICE_V3_CODEX_BIN     caminho do programa codex (padrão: procura no PATH; "off" desliga só o Codex)
+ *   AIOFFICE_V3_CODEX_MODEL   modelo dos turnos do Codex abertos pela central (padrão: o da conta)
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { HUB_DEFAULT_PORT, OFFICE_DEV_PORT } from '@aioffice3/protocol';
+import { claudeAgentId, claudeCodeAdapter } from './agents/claude-code.ts';
+import { codexAdapter, codexAgentId } from './agents/codex.ts';
+import { demoAdapter } from './agents/demo.ts';
+import type { Adapter } from './agents/types.ts';
+import { createHub } from './app.ts';
+import { createCommands } from './commands.ts';
+import { createDelivery } from './deliver.ts';
+import { goSource } from './quota-go.ts';
+import { antigravitySource, usageCommand } from './quota-antigravity.ts';
+import { createQuotas } from './quotas.ts';
+import { createRegistry, type DemoMode } from './registry.ts';
+import { openStore } from './store.ts';
+import { claudeTalker, codexTalker, findClaude, findCodex } from './talk.ts';
+
+const HOST = '127.0.0.1';
+const here = fileURLToPath(new URL('.', import.meta.url));
+const v3Root = resolve(here, '../../..');
+const env = process.env;
+
+function numberFrom(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  return raw && Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+}
+
+const port = Math.trunc(numberFrom(env.AIOFFICE_V3_PORT, HUB_DEFAULT_PORT, 1, 65535));
+const dataDir = resolve(env.AIOFFICE_V3_DATA || join(v3Root, '.data'));
+const demoMode: DemoMode = env.AIOFFICE_V3_DEMO === '1' ? 'always' : env.AIOFFICE_V3_DEMO === '0' ? 'never' : 'auto';
+const maxAgents = Math.trunc(numberFrom(env.AIOFFICE_V3_MAX_AGENTS, 12, 1, 60));
+const recentMs = numberFrom(env.AIOFFICE_V3_RECENT_HOURS, 6, 0.1, 24 * 30) * 3_600_000;
+
+// Entrega de instruções a agentes reais: a central chama o próprio programa do provedor, um turno
+// por vez, preso à pasta do projeto (ver talk.ts). Ela só escreve em conversas que abriu.
+const talkOn = env.AIOFFICE_V3_TALK !== 'off';
+const binOf = (set: string | undefined, find: () => string | undefined): string | undefined => (!talkOn || set === 'off' ? undefined : set || find());
+const claudeBin = binOf(env.AIOFFICE_V3_CLAUDE_BIN, () => findClaude(env, homedir()));
+const codexBin = binOf(env.AIOFFICE_V3_CODEX_BIN, () => findCodex(env, homedir()));
+const delivery = createDelivery({
+  talkers: [
+    claudeTalker({ ...(claudeBin ? { bin: claudeBin } : {}), ...(env.AIOFFICE_V3_TALK_MODEL ? { model: env.AIOFFICE_V3_TALK_MODEL } : {}) }),
+    codexTalker({ ...(codexBin ? { bin: codexBin } : {}), ...(env.AIOFFICE_V3_CODEX_MODEL ? { model: env.AIOFFICE_V3_CODEX_MODEL } : {}) }),
+  ],
+  file: join(dataDir, 'talks.json'),
+  locate: (agentId) => {
+    for (const adapter of adapters) {
+      const at = adapter.locate?.(agentId);
+      if (at) return { provider: adapter.name, ...at };
+    }
+    return undefined;
+  },
+  agent: (agentId) => registry.get(agentId),
+  agentId: (provider, sessionId) => (provider === 'codex' ? codexAgentId(sessionId) : claudeAgentId(sessionId)),
+  note: (agentId, event) => registry.append(agentId, event),
+});
+
+const adapters: Adapter[] = [];
+const claudeDir = env.AIOFFICE_V3_CLAUDE_DIR || join(homedir(), '.claude', 'projects');
+const codexDir = env.AIOFFICE_V3_CODEX_DIR || join(homedir(), '.codex', 'sessions');
+if (claudeDir !== 'off') adapters.push(claudeCodeAdapter({ dir: resolve(claudeDir), recentMs, max: maxAgents, talk: delivery }));
+if (codexDir !== 'off') adapters.push(codexAdapter({ dir: resolve(codexDir), recentMs, max: maxAgents, talk: delivery }));
+
+// A CLI do Antigravity consulta o próprio serviço. OpenCode Go é opcional e requer o caminho de uma chave.
+const claudeJson = env.AIOFFICE_V3_CLAUDE_JSON || join(homedir(), '.claude.json');
+const quotaLive = env.AIOFFICE_V3_QUOTA_LIVE || join(homedir(), '.habblaud', 'usage');
+const agy = env.AIOFFICE_V3_AGY || join(homedir(), '.local', 'bin', 'agy');
+const openbot = env.AIOFFICE_V3_OPENBOT || join(homedir(), '.config', 'OpenBot');
+const omp = env.AIOFFICE_V3_OMP_DB || join(homedir(), '.omp', 'agent', 'agent.db');
+const opencode = env.AIOFFICE_V3_OPENCODE_DB || join(homedir(), '.local', 'share', 'opencode', 'opencode.db');
+const reports = env.AIOFFICE_V3_QUOTA_DIR || join(dataDir, 'quotas');
+const goFile = env.AIOFFICE_V3_GO_KEY_FILE;
+const quotas = createQuotas({
+  ...(goFile && goFile !== 'off' ? { go: goSource(resolve(goFile)) } : {}),
+  ...(agy !== 'off' && existsSync(agy) ? { antigravity: antigravitySource(() => usageCommand(resolve(agy))) } : {}),
+  ...(openbot !== 'off' ? { openbotDir: resolve(openbot) } : {}),
+  ...(omp !== 'off' ? { ompDb: resolve(omp) } : {}),
+  ...(opencode !== 'off' ? { opencodeDb: resolve(opencode) } : {}),
+  ...(reports !== 'off' ? { reportsDir: resolve(reports) } : {}),
+  ...(claudeJson !== 'off' ? { claudeJson: resolve(claudeJson), claudeConfigDir: join(homedir(), '.claude') } : {}),
+  ...(quotaLive !== 'off' ? { liveDir: resolve(quotaLive) } : {}),
+  ...(codexDir !== 'off' ? { codexDir: resolve(codexDir) } : {}),
+  demo: demoMode,
+});
+
+let version = '0.0.0';
+try {
+  const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { version?: unknown };
+  if (typeof pkg.version === 'string') version = pkg.version;
+} catch {
+  // Sem package.json legível: a versão fica como desconhecida.
+}
+
+const registry = createRegistry({ adapters, demo: demoAdapter(), demoMode, maxAgents });
+const commands = createCommands(registry, delivery, join(dataDir, 'receipts.sqlite'));
+const hub = createHub({
+  store: openStore(dataDir),
+  registry,
+  commands,
+  quotas,
+  talk: () => delivery.ready('claude-code') || delivery.ready('codex'),
+  version,
+  trustedPorts: [OFFICE_DEV_PORT],
+  ...(env.AIOFFICE_V3_STATIC === '0' ? {} : { staticDir: join(v3Root, 'apps', 'office', 'dist') }),
+});
+
+hub.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE') console.error(`[hub] a porta ${port} já está em uso. Feche a outra central ou escolha outra porta em AIOFFICE_V3_PORT.`);
+  else console.error('[hub] não consegui ligar a central:', err.message);
+  process.exit(1);
+});
+
+hub.listen(port, HOST, () => {
+  registry.refresh(Date.now());
+  const found = Object.entries(registry.counts()).map(([name, n]) => `${name}: ${n}`).join(', ') || 'nenhum';
+  console.log(`[hub] central ligada em http://${HOST}:${port} (só neste computador)`);
+  console.log(`[hub] dados em ${dataDir}`);
+  console.log(`[hub] agentes encontrados -> ${found}`);
+  const reach = [delivery.ready('claude-code') ? 'Claude Code (conversa, arquivos e comandos com a sua aprovação)' : '', delivery.ready('codex') ? 'Codex (só conversa, em área isolada de leitura)' : ''].filter(Boolean);
+  console.log(`[hub] instruções a agentes reais -> ${reach.length ? `ligadas, sempre numa cópia da conversa: ${reach.join('; ')}` : talkOn ? 'desligadas: não achei o programa claude nem o codex' : 'desligadas por AIOFFICE_V3_TALK=off'}`);
+  const accounts = quotas.read(Date.now()).accounts.filter((a) => !a.demo);
+  console.log(`[hub] cotas -> ${accounts.map((a) => `${a.label}: ${a.state === 'ok' ? 'leitura recente' : a.state === 'stale' ? 'leitura antiga' : 'sem número'}`).join(', ') || 'nenhuma conta com leitura'}`);
+});
+
+// Uma ordem aceita para o próximo turno continua aguardando mesmo com a aba fechada.
+const queueTimer = setInterval(() => {
+  if (!delivery.hasQueue()) return;
+  const now = Date.now();
+  registry.refresh(now);
+  delivery.advance(now);
+}, 2000);
+queueTimer.unref();
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    clearInterval(queueTimer);
+    commands.close();
+    hub.close(() => process.exit(0));
+    hub.closeAllConnections();
+  });
+}

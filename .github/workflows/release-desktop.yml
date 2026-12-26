@@ -27,9 +27,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.22.x'
       - name: Validate release tag
         if: github.event_name == 'push'
         shell: pwsh
@@ -65,10 +62,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-go@v5
-        if: matrix.id == 'windows-x64'
-        with:
-          go-version: '1.22.x'
       - run: npm ci
 
       - name: Configure optional Windows code signing
@@ -158,10 +151,6 @@ jobs:
           if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Windows installer is missing: $installer" }
           New-Item -ItemType Directory -Path 'dist/release-assets' -Force | Out-Null
           Copy-Item -LiteralPath $installer -Destination 'dist/release-assets/AIOffice-Setup.exe'
-      - name: Package and verify Chrome extension ZIP
-        if: matrix.id == 'windows-x64'
-        shell: pwsh
-        run: ./apps/office-chrome-extension/package-extension.ps1 -OutputPath dist/release-assets/AIOffice-Chrome-Extension.zip
       - name: Validate macOS assets
         if: matrix.id == 'macos-arm64'
         run: |
@@ -202,9 +191,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: aioffice-installers-windows-x64
-          path: |
-            dist/release-assets/AIOffice-Setup.exe
-            dist/release-assets/AIOffice-Chrome-Extension.zip
+          path: dist/release-assets/AIOffice-Setup.exe
           if-no-files-found: error
       - name: Upload macOS Apple silicon assets
         if: matrix.id == 'macos-arm64'
@@ -261,7 +248,7 @@ jobs:
           for asset in \
             AIOffice-Setup.exe \
             AIOffice-Setup-Linux-x64.AppImage AIOffice-Setup-Linux-x64.deb \
-            latest-linux.yml AIOffice-Chrome-Extension.zip; do
+            latest-linux.yml; do
             test -s "dist/release-assets/$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
           done
       - name: Generate release notes
@@ -314,7 +301,7 @@ jobs:
           expected_names=$(printf '%s\n' \
             AIOffice-Setup.exe \
             AIOffice-Setup-Linux-x64.AppImage AIOffice-Setup-Linux-x64.deb \
-            latest-linux.yml AIOffice-Chrome-Extension.zip | sort)
+            latest-linux.yml | sort)
           actual_names=$(find dist/release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
           if [[ "$actual_names" != "$expected_names" ]]; then
             echo 'Local release asset names do not match the stable release contract.' >&2

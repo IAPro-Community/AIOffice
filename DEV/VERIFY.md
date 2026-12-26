@@ -1,5 +1,78 @@
 # VERIFY — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Novo AiOffice na `main`, 2.x na `v2`, aplicativo com atualização
+- `git ls-remote origin v2` devolve `8e1be70` (igual à `main` anterior).
+- `npm run desktop:verify` saiu com 0: tipos sem erros nos três pacotes, central 102/102, tela 208/208 (12 arquivos), tela e central montadas, aplicativo 17/17, sintaxe dos scripts.
+- `npm run desktop:package:linux`: `AIOffice-Setup-Linux-x64.AppImage` (121 MB), `AIOffice-Setup-Linux-x64.deb` (97 MB, versão 3.0.0) e `latest-linux.yml` (versão 3.0.0) gerados. O pacote leva só os arquivos previstos.
+- `node scripts/desktop-smoke.mjs linux`, 4 vezes, com pasta de dados e pasta pessoal temporárias: central pronta numa porta livre, dados gravados em `office3`, janela pronta, `window.aiofficeDesktop` respondendo 3.0.0, escritório 3D aberto, central encerrada com 0. Imagem da tela conferida no modo código (escritório 3D inteiro).
+- Regra de conteúdo da janela ligada: sem aviso do Electron e sem erro no console da tela.
+- Build 2.4.7 instalada intacta: log dela com a data de 25/12 22h38, pasta do programa presente.
+- Não conferido: instalador e teste no Windows e no macOS; atualização real de uma 2.4.7 para a 3.0.0; os fluxos do GitHub rodando; `npm audit` (9 avisos, 8 moderados e 1 alto, sem análise).
+
+## 2026-12-26 | AiOffice v3 | Aprovação mais segura e caminho para o beta
+- 15h05, na raiz: `npm run typecheck` sem erros nos três pacotes; central 102/102 (1 teste novo e 1 reescrito em `test/talk.test.ts`); tela 208/208.
+- Às 14h56, ainda em `v3/`: central 101/101, tela 208/208, tipos sem erros; build instalada 2.4.7 sem arquivo alterado desde 25/12.
+- Não conferido: compilação (`npm run build`) depois destas mudanças;- 15h25, cópia limpa em pasta temporária só com os 259 arquivos que entrariam no commit, pasta pessoal vazia e sem `claude` nem `codex` no caminho: `npm ci` concluído, tipos sem erros, central 102/102, tela 208/208, compilação concluída, desktop 17/17. Varredura nessa cópia: nenhum caminho pessoal, e-mail real ou identificador de sessão; chaves só de mentira nos testes da central.
+- Aviso da cópia em uma linha conferido no navegador (porta 4851): uma linha fechado, texto inteiro ao tocar em `?`, volta com `menos`.
+- (linha das 15h07, parte já superada pelo item acima) Não conferido: compilação (`npm run build`) depois destas mudanças; as regras novas na tela com a central ligada (4850 e 4851 estavam desligadas às 15h07); `npm ci` em cópia limpa; nada no celular; perda do contexto 3D; andar cheio.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes, completo: comandos com aprovação, Codex e painel
+- Em `v3/`: tipos dos três pacotes sem erros, central 101/101 (12 novos em `test/talk.test.ts`, com programas de mentira), tela 208/208 (7 novos em `words.test.ts`), compilação da tela concluída.
+- Ponta a ponta com o Claude Code real (2.1.337), central separada na porta 4852, modelo `haiku`, só sessões de teste numa pasta de `/tmp`: pedido pronto "Rodar testes" subiu o nível sozinho; envio em "rodar comandos" abriu a cópia e o cartão apareceu com o comando inteiro; "Aprovar" rodou o comando e o arquivo foi criado; no envio seguinte, "Recusar" deixou o arquivo intacto e o recibo disse que 1 ação ficou de fora; filtros da conversa e medidas do painel (conversa com 140 px mesmo com cartão aberto, em 1906 × 938). Depois de reiniciar a central, a cópia continuou ligada ao original e com o mesmo boneco.
+- Codex real (0.180.0), um turno só, pela API da mesma central: recibo concluído em 6 s, a cópia apareceu como `Conversa: Codex ...` ligada ao original, com a resposta na linha do tempo.
+- Central da 4850 reiniciada com o código final e `AIOFFICE_V3_QUOTA_LIVE=off`, sem turnos em andamento: 9 agentes reais, 7 do Claude Code com os três níveis e 2 do Codex com dois. Sessões e arquivos de teste apagados.
+- Não conferido: instrução a sessão real do Fernando (de propósito); nível de edição do Codex pela central (conferido só direto no programa, antes); prazo de 15 min e pedido de arquivo (Write/Edit) ao vivo (cobertos por teste com programa de mentira); cartão no celular; leitor de tela; conversa muito longa.
+
+## 2026-12-26 | AiOffice v3 | Nomes nas placas de parede (AiOffice 3D)
+- Tela 201/201 e central 89/89. Tela recompilada e servida pela 4850.
+- Tipos: nenhum erro nos arquivos desta mudança. Havia 3 erros da permissão `run`, em edição por outra pessoa da equipe (`apps/hub/test/talk.test.ts` e `src/agents/words.ts`).
+- No navegador, em central separada (já encerrada): escrever na placa e recarregar, usar como nome da sala, renomear projeto em Salas com clique seguinte valendo, desfazer e refazer, letreiro encurtado, placa de corredor, quadro de andares, duplicar com nome longo, largura de celular.
+- Não conferido: edição nos andares gravados do Fernando, celular físico, arrastar a placa depois de escrever.
+
+## 2026-12-26 | AiOffice v3 | Fila de instruções e confirmação de edições
+- Tipos da central, protocolo e tela sem erros. Passaram 89 testes da central, incluindo 7 novos, e 193 da tela. Os testes cobrem respostas fora de ordem, edição recusada, validade da fila, perda da conversa, troca de pasta e recibo sem confirmação.
+- Central separada com dados temporários e programa fictício. Deixei uma instrução na fila, simulei o fim do trabalho original e confirmei a execução sem consultas da tela. Repetir o pedido devolveu o mesmo recibo. Um turno apenas, sem alteração da sessão original.
+- Reiniciei a central local sem turnos ativos ou recibos visíveis. Portas 4850 e 4851 com conversa habilitada para 6 de 8 agentes e prédio na revisão 22 antes e depois. Somente consultas às sessões reais. Não repeti a validação visual nem enviei instruções reais.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes: parte da cena 3D (AiOffice 3D)
+- Em `v3/`: tipos sem erros, central 87/87, tela 193/193 (9 em `scene-talk.test.ts`), tela recompilada e servida pela 4850.
+- No navegador, com agentes de demonstração numa central separada (já encerrada): dica ao passar o mouse, clique no corpo de quem andava (parou), recebida, na fila, entregue, resposta e concluída no balão, recusa com motivo, câmera acompanhando, balão com painel fechado, passagem para a cópia (entrega simulada) e balão sumindo. 1906, 1440 e 390 px.
+- Na 4850, só leitura: clicar num agente real abriu o painel com a caixa de texto.
+- Não conferido: ordem a um agente real com o balão (gasta cota), celular físico, movimento reduzido.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes ao clicar neles
+- Em `v3/`: tipos dos três pacotes sem erros, testes da central 82/82 (20 novos em `test/talk.test.ts`, com programa de mentira), tela 193/193, compilação da tela concluída.
+- Ponta a ponta com o Claude Code real (2.1.337), só em sessões de teste criadas em `/tmp` e numa central separada na porta 4852 com modelo `haiku`: clique no nome do boneco abriu o painel com a caixa; envio em "só conversar" abriu a cópia, o painel foi para ela em cerca de 6 s, a resposta lembrava a conversa original e a criação de arquivo foi negada (recibo: 1 ação ficou de fora); envio em "pode criar e editar" criou o arquivo dentro da pasta e negou o de fora; segundo envio continuou na mesma cópia (um só arquivo de sessão novo); reiniciar a central manteve a ligação; interromper cancelou o turno e a instrução da fila rodou em seguida. O arquivo da sessão original ficou com a mesma data. O lembrete do nível não aparece na linha do tempo.
+- Central da porta 4850 reiniciada com o código final e `AIOFFICE_V3_QUOTA_LIVE=off`: saúde anuncia `talk`; 8 agentes reais, 6 aceitam instrução, nenhuma pasta pessoal na resposta. Sessões e arquivos de teste apagados depois.
+- Não conferido: instrução a uma sessão real do Fernando (de propósito, não enviei nada a elas); sessão de agente do OpenBot como origem; conversa muito longa; clique no corpo do boneco (cliquei no nome, que usa o mesmo caminho); celular; Codex (sem entrega).
+
+## 2026-12-26 | AiOffice v3 | Cotas de várias ferramentas
+- Em `v3/`, tipos de `@aioffice3/protocol`, `@aioffice3/hub` e `@aioffice3/office` sem erros. Testes da central 62/62, tela 180/180 e compilação da tela concluída. Go conferido com resposta simulada e chave fictícia.
+- As portas 4850 e 4851 responderam 200 em saúde, cotas, escritórios e prédio. Três andares preservados. Treze cartões, cinco com leitura recente, sete com leitura antiga e um de consumo local. Na amostra de cotas não encontrei e-mail, caminho da pasta pessoal nem identificadores brutos de conta.
+- No navegador, conferi o painel e a navegação nas quatro páginas em desktop e em 390 × 844 com redução de movimento. As quatro fontes de texto carregaram após avisos de cache. Sem teste em celular físico. Antigravity respondeu com zero turnos. Sua CLI se atualizou automaticamente durante a consulta.
+
+## 2026-12-25 | Cotas na parede do AiOffice v3
+- Em `v3/`, passaram `npm run typecheck`, `npm test` (42 testes da central e 175 da tela) e a compilação da tela com saída temporária.
+- Central de teste via HTTP e funções de exibição do tubo, cartão e resumo concordaram em cinco casos simulados. Opus esgotado com 60% gerais restantes, somente Sonnet, uso de 99,99%, esgotamento geral e renovação sem nova leitura.
+- Comparei a lógica da parede e dos detalhes com a resposta local real de Claude e Codex. Codex com leitura antiga. Sem teste visual desta correção ou reinício da central compartilhada.
+
+## AiOffice v3 — casca, central, prédio e cotas — 2026-12-25 (local, sem release)
+
+| Verificação | Evidência |
+|---|---|
+| Testes | Em `v3/`, em 26/12 às 08:47, `npm test`: central 56 de 56; tela 10 arquivos, 175 de 175 (inclui os testes do editor e das cotas). |
+| Typecheck | `npm run typecheck` em 26/12 às 08:47: protocolo, central e tela sem erros. |
+| Build | `npm run build` em 26/12 às 08:39: concluído. |
+| Proteções da central (26/12) | Em `127.0.0.1:4850`: Host de outro nome 403; pedido marcado como vindo de outro site 403; PUT sem JSON 415; caminho tentando sair da pasta da tela 404. Pela tela de desenvolvimento (4851, proxy com `changeOrigin`): `/api/health`, `/api/quotas` e `/api/building` 200. |
+| Porta única com agentes reais (26/12) | `http://127.0.0.1:4850/` servindo a tela pronta: estado "Gravado", 4 fontes carregadas, 5 agentes reais do Claude Code distribuídos nas salas, cotas no botão e no painel, sessão de um agente real abre com a linha do tempo e sem caixa de instrução (só observação). Conferido por texto, sem captura de tela. Depois da última reinicialização da central (08:46): prédio na revisão 20 com 3 andares, andar ativo preservado, 5 agentes reais todos com projeto e só com a capacidade `observe`, troca de andar por Page Up e Page Down e estado "Gravado". |
+| Central com agentes reais | `127.0.0.1:4850`, reiniciada às 22:57: 12 agentes do Claude Code e 3 do Codex encontrados; `/api/health` com os recursos `building` e `quotas`. Só contagens; nenhum conteúdo de sessão foi copiado. |
+| Cotas, central com dados reais | `/api/quotas`: 2 contas (Claude e Codex), 409 bytes, sem `@`, sem identificador de conta e sem caminho de pasta. Claude: leitura recente, só a janela da semana (58% usado); não havia número da sessão de 5 h nos arquivos naquele momento. Codex: leitura de cerca de 47 h, marcada como antiga; a janela de 5 h já tinha renovado e saiu; semana com 75% usado. |
+| Cotas, navegador com dados reais | `http://127.0.0.1:4851/`: botão "Cotas resta até 25%" em amarelo; painel abre embaixo do botão com foco no fechar; Claude "Folgado, semana resta 42%"; Codex "Atenção, resta até 25%" com o aviso de leitura antiga; Esc fecha e devolve o foco. Conferido por texto, sem captura de tela. |
+| Cotas, navegador com exemplo | Central de demonstração em `127.0.0.1:4852` (todas as fontes reais desligadas): contas marcadas como demo, aviso de números de exemplo, tubos de cota na parede do térreo recebendo os números, e o toque nos tubos abre o painel da casca. Processo encerrado depois. |
+| Etapas 2 e 3 do prédio, navegador | Na central de demonstração: "+ Novo andar" oferece 8 modelos; "Prédio modelo" cria 3 andares e avisa onde ficaram; mapa com o desenho de cada andar; quadro de andares no térreo; troca de andar pelo mapa e por Page Up e Page Down (cerca de 1 s, medido pelo roteiro de teste, com a espera embutida). |
+| Modo local (antes da central) | Criar andar, uso do andar, Page Up e Page Down, recarregar, "ir até lá", fixar e soltar, mover, apagar em dois toques, exportar e importar o prédio, arquivo inválido recusado. |
+| Não verificado | Aviso de cota piorando na tela (só nos testes: as contas de exemplo nunca avisam). Peça `quota_board` na tela (só a `quota_wall` foi vista). Segunda conta do Claude com arquivos reais (só em teste com dados inventados). Toque na escada abrindo o mapa. Agente real esperando resposta indo para a recepção. Aprovação pendente do Codex em dados reais. Pedidos de permissão do Claude Code (não aparecem nos arquivos de sessão). Conflito entre duas janelas pela tela. Celular e toque. "Reduzir movimento". |
+
 ## Release v2.4.7 — publicada em 2026-10-28
 
 | Verificação | Evidência |

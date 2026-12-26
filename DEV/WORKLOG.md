@@ -1,5 +1,75 @@
 # WORKLOG — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Novo AiOffice na `main`, 2.x na `v2`, aplicativo com atualização
+- Branch `v2` criada em `8e1be70` e enviada ao GitHub. Nada da 2.x foi apagado do histórico.
+- Raiz da `main`: saíram `apps/office-web`, `apps/office-cli`, `apps/office-chrome-extension`, os pacotes `maestro-contract`, `policy-broker`, `rpc-proxy`, `credential-store`, `runtime`, `habblaud-bridge`, `mcp-bridge` e os scripts antigos. Entraram `packages/protocol`, `apps/hub`, `apps/office` (antes em `v3/`). A arte herdada foi para `packages/pixel-art`.
+- `apps/desktop` (novo, com as peças de atualização da 2.x): `main.mjs` (central como processo auxiliar, janela protegida, menu, diagnóstico, log), `paths.mjs`, `hub-service.mjs`, `updater.mjs`, `preload.cjs` (`window.aiofficeDesktop`), `electron-builder.config.cjs` (mesmos `appId`, nome, canal e nomes de arquivo), `installer.nsh` (só limpa o registro da extensão antiga).
+- Central montada num arquivo só para o aplicativo (`npm run bundle -w @aioffice3/hub`). Dados do aplicativo em `office3`, sem tocar nos arquivos da 2.x.
+- `scripts/desktop-smoke.mjs` refeito: pasta temporária, sem janela, confere central, ponte e escritório aberto. Fluxos do GitHub sem Go e sem extensão do Chrome; contrato de arquivos da release com 4 itens.
+- `package.json` 3.0.0 com `desktop:*` e `release`; `README.md` e `CHANGELOG.md` (seção `v3.0.0`, em preparação) refeitos; `DEV/INDEX.md`, `CONTEXT.md`, `SPECS/ACTIVE.md`, `DESKTOP.md` refeitos para a 3.x; `ADR-0004` novo.
+
+## 2026-12-26 | AiOffice v3 | Aprovação mais segura e caminho para o beta
+- Aprovação com prazo pela hora: `decide` em `apps/hub/src/deliver.ts` nega o pedido vencido mesmo se o temporizador atrasou (computador suspenso).
+- Aprovar só o que aparece inteiro: pedido com trecho ocultado ou cortado só pode ser recusado. Regra na central (`showsWhole` em `apps/hub/src/redact.ts`, que agora guarda os limites `APPROVAL_TEXT_KEEP` e `APPROVAL_PREVIEW_KEEP`) e na tela (`apps/office/src/agents/panel.ts`, botão Aprovar travado e aviso novo).
+- Codex: o nível `edit` passou a se chamar "Editar e rodar, sem perguntar" e o `talk` avisa que a leitura alcança fora da pasta (`apps/office/src/agents/words.ts`).
+- Feito na estrutura nova (v3 na raiz), enquanto a migração da `main` segue em outra frente. Sem commit.
+- Depois do "Pode fazer tudo, aprovado." do Fernando no canal (15h18): aviso da cópia em uma linha com botão `?` que abre o texto inteiro (`routeBrief` em `apps/office/src/agents/words.ts`, `panel.ts`, `panel.css`); checagem automática nova em `.github/workflows/ci.yml` (PR e envio à `main`, Node 22 e 24: instalar, tipos, testes, compilar, testes do desktop); Node mínimo `>=22.12.0` no `package.json`.
+- Distribuído pelo canal: 3D (perda do contexto 3D e andar cheio), Agentes (Codex só conversa e testes sem cota; passa a ser a dona única de `apps/hub`), Design (contraste nos 6 estilos, só leitura).
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes, completo: comandos com aprovação, Codex e painel
+- Terceiro nível `run` (só Claude Code): terminal e arquivos, com cada ação que muda algo parada até a decisão na tela. A central fala com o `claude` pelo canal de permissão dele (`--permission-prompts host`, `--permission-prompt-tool stdio`, modo `manual`), guarda o pedido e só responde com a decisão. Nada é aprovado sozinho; sem resposta em 15 min, nega.
+- Decisão presa à ação: `approval.decide` leva `requestId` e `actionHash` (resumo do pedido exato). Pedido fechado ou diferente do que estava na tela é recusado. Linha do tempo ganha "pediu aprovação" e "aprovação resolvida".
+- Codex passou a receber instruções (`codex exec fork|resume`), nos níveis `talk` (área só de leitura) e `edit` (escrita só na pasta, sem internet, `/tmp` fora). Sem `run`: o modo não interativo do Codex não tem como pedir aprovação.
+- A cópia "Conversa: ..." usa o mesmo boneco do original (`appearanceSeed` pelo `continues`), como o 3D sugeriu.
+- Contrato: `INSTRUCTION_ACCESS` com `run`, `AgentApproval`, `AgentSnapshot.approval`. Capacidade `decide` só nas cópias do Claude Code.
+- Central (arquivos da raia do AiOffice Agentes tocados): `talk.ts`, `deliver.ts`, `commands.ts`, `registry.ts`, `server.ts`, `agents/types.ts`, `agents/claude-code.ts`, `agents/codex.ts`, `test/talk.test.ts`. Variáveis novas: `AIOFFICE_V3_CODEX_BIN`, `AIOFFICE_V3_CODEX_MODEL`; `AIOFFICE_V3_CLAUDE_BIN=off` desliga só o Claude Code.
+- Tela (`apps/office/src/agents`): cartão de aprovação (comando ou arquivo inteiro, explicação do agente, prazo, botões travados por 0,7 s), seletor de nível numa linha com a explicação embaixo, pedidos prontos, filtro Tudo/Conversa/Ferramentas, cursor já na caixa ao abrir, rodapé que cede espaço para a conversa. Base: proposta do AiOffice Design.
+
+## 2026-12-26 | AiOffice v3 | Nomes nas placas de parede (AiOffice 3D)
+- Causas: placa da sala, placa de corredor e quadro de andares não tinham campo de texto; o nome do projeto do agente cobria o nome dado à sala; letreiro mais curto não cabia e a edição era descartada sem aviso.
+- Campo de texto na barra do item selecionado, gravando enquanto digita. `WallItem.text` e `WallItem.rows` em `model/scene.ts`; regras em `model/wayfind.ts`. O botão "Usar como nome da sala" renomeia a sala e solta a placa para acompanhá-la.
+- `RoomInfo.named` e `roomTitle` em `app/contracts.ts`: nome escolhido pela pessoa vence; o projeto só cobre nomes automáticos ("Projeto A"). Vale na placa, na etiqueta, nos botões de sala e no prédio.
+- Letreiro reduz a largura até caber e, vazio, mantém o texto anterior. Placas quebram em até três linhas e escolhem a maior letra (`view/signs.ts`). Novo `model/plates.test.ts`.
+
+## 2026-12-26 | AiOffice v3 | Fila de instruções e confirmação de edições
+- Em `apps/hub`, a fila continua mesmo sem consultas da tela, enquanto a central estiver ligada. Antes de iniciar outro turno, verifica o prazo e mudanças de pasta ou permissão. Se a conversa sumiu ou a primeira cópia não abriu, cancela as continuações pendentes.
+- O histórico do Claude Code agora distingue o pedido de edição da mudança confirmada. Ao receber uma recusa, exibe o erro junto do nome do arquivo. Um turno sem identificação da conversa que respondeu fica sem confirmação.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes: parte da cena 3D (AiOffice 3D)
+- Mouse sobre o boneco ou a etiqueta mostra "Abrir conversa". Clicar em quem está andando faz a pessoa parar; a câmera chega perto e acompanha se ela mudar de lugar (`Stage.carry`), a não ser que a vista tenha sido arrastada para longe.
+- Balão em cima do boneco com o pedido, o estado do recibo e a resposta. Continua com o painel fechado, passa para a cópia (`continuedAs`) quando ela chega e some depois de 12 a 40 s. Agente livre olha para a câmera durante a conversa.
+- Novo `app/scene-talk.ts` (`withSceneTalk` envolve a fonte de agentes e segue cada envio) e `scene-talk.test.ts`. Contrato: `AgentTalk` e `EditorHandle.setTalk?` em `app/contracts.ts`; ligação em `main.ts`. Editor: `view/agents.ts`, `view/stage.ts`, `ui/app.ts`, `ui/style.css`, `index.ts`. Etiquetas de agente agora ficam por cima das de sala.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes ao clicar neles
+- A central passou a entregar instruções a sessões reais do Claude Code. Ela chama o próprio `claude` em modo não interativo, um processo por turno, com `--restricted`, `--strict-mcp-config` e `--permission-prompts none` (sem terminal, sem conectores, nada aprovado sozinho). O texto vai pela entrada padrão.
+- Regra de escrita: a central nunca escreve numa sessão que não abriu. A primeira instrução abre uma cópia da conversa (`--fork-session`); as seguintes continuam nela. A ligação origem → cópia fica em `talks.json` na pasta de dados.
+- Dois níveis por instrução: `talk` (só conversa e leitura, padrão) e `edit` (cria e edita arquivos dentro da pasta do projeto). Cada envio leva um lembrete do nível, oculto na linha do tempo: sem ele, depois de um envio só de conversa o agente se recusava a editar no envio seguinte.
+- Fila: um turno por conversa, dois no total, espera o agente original parar antes de abrir a cópia, vence em 60 min, turno encerrado em 30 min. Interromper encerra só o turno da central.
+- Contrato (`packages/protocol/src/agents.ts`): `InstructionAccess`, `AgentSnapshot.delivery` e `continues`, `Command.access`, `Receipt.continuedAs`. Saúde anuncia `talk`.
+- Central: arquivos novos `apps/hub/src/talk.ts`, `apps/hub/src/deliver.ts`, `apps/hub/test/talk.test.ts`; ajustes em `commands.ts`, `agents/claude-code.ts`, `agents/types.ts`, `registry.ts`, `app.ts`, `server.ts`, `test/helpers.ts`.
+- Tela: `apps/office/src/agents/panel.ts`, `words.ts`, `panel.css`. Escolha do nível, aviso de que vai para uma cópia, o painel segue a conversa que responde levando os recibos, atalho Ctrl+Enter, recibo conferido por até 30 min.
+- Variáveis novas: `AIOFFICE_V3_TALK`, `AIOFFICE_V3_CLAUDE_BIN`, `AIOFFICE_V3_TALK_MODEL`. `v3/README.md` ganhou a seção "Falar com os agentes".
+
+## 2026-12-26 | AiOffice v3 | Cotas de várias ferramentas
+- Integrei os grupos do Antigravity, perfis Claude e Codex do OpenBot, histórico de limites do OMP e consumo agregado do OpenCode. Adicionei o conector opcional do OpenCode Go e relatórios JSON locais.
+- O painel troca a página da parede, mantém os detalhes de todas as fontes e distingue limites de 30 dias, ciclo mensal e uso semanal por modelo. A central descarta janelas vencidas e separa fontes que podem compartilhar a mesma assinatura.
+
+## 2026-12-25 | Cotas na parede do AiOffice v3
+- Corrigida a leitura na central e a escolha do limite na parede e nos detalhes. Só o limite geral de sessão ou semana e o aviso explícito do provedor esgotam a conta. Opus e Sonnet ficam separados.
+- A idade acompanha o limite geral exibido. Uma janela renovada invalida leituras anteriores da mesma janela. Uso de 99,99% continua abaixo do teto.
+
+## 2026-12-25 — AiOffice v3 (pasta `v3/`, fora do git): casca, central, editor 3D e prédio
+- **Pedido**: Fernando, pelo canal AiOffice do OpenBot: novo AiOffice com escritório 3D editável, agentes reais como bonecos e prédio com andares, salas, recepção e áreas comuns ("por etapas sim, mas que faça tudo"). Usa a ideia da v2, não a estrutura.
+- **Estrutura**: workspace npm isolado em `v3/` (`packages/protocol`, `apps/hub`, `apps/office`), não rastreado. Da v2 só são lidos os bonecos e a marca, pelo atalho `@aioffice`. Nenhum arquivo rastreado mudou além destes registros DEV; a build instalada 2.4.7 e os dados dela não foram tocados.
+- **Casca (AiOffice Arquiteto)**: `apps/office/src/app` (API com modo local no navegador, sessão de gravação com revisão e conflito, prédio) e `src/agents` (lista, conversa e instrução só quando o agente declara a capacidade).
+- **Central (`apps/hub`, feita pelo AiOffice Arquiteto porque a tarefa do AiOffice Agentes não chegou a começar)**: Node puro, sem dependência, só em `127.0.0.1`. Escritórios e prédio com revisão e 409, leitura das sessões locais do Claude Code e do Codex (somente leitura, texto com segredos mascarados, cópia só em memória), agentes de demonstração, linha do tempo incremental, comandos idempotentes com recibo, e serve a tela pronta numa porta só. Agentes reais são só observados: nenhuma instrução chega a eles.
+- **Editor 3D (AiOffice 3D)**: integrado em `apps/office/src/editor` pela costura `mountEditor` de `app/contracts.ts`. Etapa 1 do prédio entregue: `rooms` no documento, aba Salas, rótulos e placas, agentes por sala passando pelas portas, 5 peças, modelo "Andar completo".
+- **Prédio**: um documento do editor = um andar; salas = áreas no documento (`rooms`); prédio = ordem dos andares e regras, gravado em `/api/building` ou no navegador. Lugar de cada agente: fixado pelo usuário > espera resposta vai para a recepção > livre vai para copa ou lounge > sala do projeto > sala de projeto livre emprestada > uso geral. Tela: mapa do prédio, novo andar, mover, apagar em dois toques, uso do andar, "ir até lá", fixar e soltar agente, Page Up e Page Down, exportar e importar o prédio inteiro.
+- **Etapas 2 e 3 do prédio**: entregues. Casca: escolha de modelo no "+ Novo andar", "Prédio modelo" de 3 andares, desenho de cada andar no mapa, quadro de andares, sentido da viagem na troca de andar. Editor (AiOffice 3D): escada, quadro de andares, catraca, placa de corredor, porta do elevador, comportamento por uso de sala, modelos novos, desenho 2D do andar. Conferido junto no navegador (ver `DEV/VERIFY.md`).
+- **Cotas das IAs (pedido do Fernando: "as cotas das IAs numa parede, num quadro")**: a central ganhou `apps/hub/src/quotas.ts` e a rota `GET /api/quotas` (recurso `quotas` em `/api/health`). Lê só arquivos que as ferramentas já gravam neste computador, sem credencial e sem chamada para fora: cache de uso do Claude Code em `~/.claude.json`, arquivos ao vivo de `~/.habblaud/usage` (somente leitura) e `rate_limits` das sessões do Codex. A resposta leva número, plano e um identificador embaralhado; nunca e-mail, identificador real ou caminho. Janela que já renovou sai (nunca vira 0%); leitura com mais de 30 min sai como antiga. Contrato em `packages/protocol/src/api.ts` (`QuotaAccount`, `QuotasResponse`, `QUOTA_LOW_LEFT` 25, `QUOTA_CRITICAL_LEFT` 10) e em `app/contracts.ts` (`setQuotas`, `onQuotaPick`). Casca: `app/quotas.ts`, `quotas-ui.ts`, `quotas.css` (botão "Cotas" na barra de cima, painel de detalhes, aviso quando uma cota piora, envio dos números ao editor a cada 30 s). As peças de parede (`quota_wall`, `quota_board`) são do AiOffice 3D; tocar nelas abre o painel da casca. Variáveis novas: `AIOFFICE_V3_CLAUDE_JSON`, `AIOFFICE_V3_QUOTA_LIVE`.
+- **Central revisada pelo AiOffice Agentes (26/12)**: a tarefa dele, que não tinha começado no dia 25, rodou em cima da central existente. Endurecimento em `apps/hub`: Host aceito só o da própria central, um único cabeçalho Host e Content-Type, JSON obrigatório em toda escrita (inclusive DELETE), limite de tamanho, acesso aos arquivos da tela sem sair da pasta, mais ocultação de segredos, estados de aprovação e cancelamento do Codex e linha do tempo após comandos. Do lado da tela (AiOffice Arquiteto): proxy de `/api` em `vite.config.ts` com `changeOrigin: true` e DELETE de escritório enviando `Content-Type: application/json`. Na segunda tarefa dele (prédio e projetos): arquivo de prédio danificado não é mais sobrescrito como se fosse novo, andar ativo passa para outro ao apagar (ou `null` no último), e `projectId` igual para a mesma pasta no Claude Code e no Codex, mesmo com grafias diferentes do caminho.
+- **Publicação**: nenhuma. Sem commit, push, release ou deploy.
+
 ## 2026-10-28 — Cotas de IA no painel Chrome e publicação da v2.4.7
 - Mudança: corrigido o snapshot sanitizado que descartava contas; adicionados cartões de cota com barras, reinício, idade da leitura, estados stale/desconhecido e respeito a movimento reduzido. Manifesto Chrome subiu para 0.1.1 e produto para 2.4.7.
 - Motivo: tornar visível o uso das contas conectadas sem inventar métricas nem expor dados de perfil.

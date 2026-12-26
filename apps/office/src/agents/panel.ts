@@ -1,0 +1,707 @@
+/**
+ * Painel de agentes: quem está no escritório, o que cada um fez (linha do tempo com
+ * leitura incremental) e a caixa de instrução, que só aparece quando o adaptador do
+ * agente declara que aceita. Todo envio mostra o recibo: aceito não é concluído.
+ *
+ * Agente real: a instrução leva o nível de acesso escolhido aqui (o padrão é só conversar).
+ * No nível que roda comandos, cada ação que muda algo para num cartão de aprovação: a
+ * decisão vale só para aquela ação e é a central que confere se ela ainda é a mesma.
+ * Quando quem responde é outra conversa (a cópia que a central abre), o painel vai para ela
+ * assim que ela entra na lista, levando os recibos junto.
+ *
+ * Texto de agente é dado: entra na tela sempre como texto puro.
+ */
+import './panel.css';
+import { FINAL_RECEIPT_STATES, type AgentApproval, type AgentSnapshot, type Command, type InstructionAccess, type Receipt, type TimelineEvent } from '@aioffice3/protocol';
+import type { AgentsSource } from '../app/contracts.ts';
+import {
+  ACCESS_WORDS, FEED_FILTERS, FEED_FILTER_WORDS, RECEIPT_WORDS, STATUS_ORDER, STATUS_WORDS,
+  accessWords, approvalDeadline, approvalTitle, canInterrupt, clock, inFeedFilter, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend,
+  type FeedFilter, type QuickOrder, type SendOption,
+} from './words.ts';
+
+export interface AgentPanelOptions {
+  source: AgentsSource;
+  /** Onde fica o botão que abre o painel. */
+  slot: HTMLElement;
+  /** Destacar o boneco na cena; `null` tira o destaque. */
+  onFocus(agentId: string | null): void;
+  portrait?(seed: number): HTMLCanvasElement | null;
+  /** Onde cada agente está no prédio. Ausente: o painel não fala de lugar. */
+  place?: AgentPlaces;
+}
+
+export interface AgentPlaces {
+  /** `null`: nada a dizer (prédio de uma sala só, ou agente fora do prédio). */
+  of(agentId: string): { label: string; why: string; pinned: boolean; here: boolean } | null;
+  /** Leva a tela até o agente, trocando de andar se for preciso. */
+  goTo(agentId: string): void;
+  /** Lugares para onde o usuário pode mandar um agente. */
+  choices(): { key: string; label: string }[];
+  /** Fixa o agente num lugar (`key` de `choices`); `null` devolve à regra automática. */
+  pin(agentId: string, key: string | null): void;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface AgentPanel {
+  /** Abre a lista; com `agentId`, abre direto a sessão desse agente. */
+  open(agentId?: string): void;
+  close(): void;
+}
+
+type Attr = string | number | boolean | undefined | ((event: Event) => void);
+type Child = Node | string | null | undefined | false;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, Attr> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === false) continue;
+    if (typeof value === 'function') node.addEventListener(key.slice(2), value);
+    else if (key === 'class') node.className = String(value);
+    else node.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children) if (child) node.append(child);
+  return node;
+}
+
+const TIMELINE_POLL_MS = 1500;
+const RECEIPT_POLL_MS = 1000;
+/** Um turno de agente real pode levar minutos: depois do começo, o recibo é conferido mais devagar. */
+const RECEIPT_FAST_TRIES = 30;
+const RECEIPT_SLOW_MS = 3000;
+const RECEIPT_MAX_TRIES = 630;
+const LONG_TEXT = 700;
+const MAX_NODES = 1500;
+const TEXT_MAX = 8000;
+/** Um pedido de aprovação novo só aceita toque depois deste tempo: evita aprovar sem querer o que acabou de aparecer. */
+const APPROVAL_ARM_MS = 700;
+
+const newId = (): string => (crypto.randomUUID ? crypto.randomUUID() : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+interface Sent {
+  command: Command;
+  label: string;
+  receipt: Receipt;
+  /** Agente em cujo painel este recibo é acompanhado. Muda quando o painel segue a conversa que responde. */
+  home: string;
+}
+
+export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
+  const { source } = options;
+  let isOpen = false;
+  let current: string | null = null;
+  let lastName = '';
+  let next = 0;
+  let lastSeq = 0;
+  let total = 0;
+  let pulling = false;
+  let timer = 0;
+  let refSeq: number | undefined;
+  let retry: Command | null = null;
+  let sent: Sent[] = [];
+  let optionsKey = '';
+  let stopArmed = 0;
+  let placeKey = '';
+  let access: InstructionAccess = 'talk';
+  let routeOpen = false;
+  /** Conversa que responde à última instrução, quando não é a que está aberta. */
+  let follow: string | null = null;
+  let feedFilter: FeedFilter = 'all';
+  /** Pedido de aprovação que está desenhado. Só refaz o cartão quando o pedido muda. */
+  let approvalKey = '';
+  let approvalDue: { node: HTMLElement; approval: AgentApproval } | null = null;
+  /** Pedidos que você já decidiu aqui: o cartão some sem esperar a próxima leitura da lista. */
+  const decided = new Set<string>();
+
+  const find = (id: string | null): AgentSnapshot | undefined => source.list().find((a) => a.id === id);
+  const face = (agent: AgentSnapshot): HTMLElement => {
+    const canvas = options.portrait?.(agent.appearanceSeed);
+    if (canvas) {
+      canvas.classList.add('ag-face');
+      return canvas;
+    }
+    return el('span', { class: 'ag-face ag-initial', style: `--h:${agent.appearanceSeed % 360}`, 'aria-hidden': 'true' }, agent.name.trim().charAt(0).toUpperCase() || '?');
+  };
+  const chip = (agent: AgentSnapshot): HTMLElement => el('span', { class: `ag-chip ag-s-${agent.status}` }, STATUS_WORDS[agent.status]);
+
+  // ---------- botão na barra de cima ----------
+  const badge = el('span', { class: 'ag-badge' });
+  const launcher = el('button', { type: 'button', class: 'ag-launch', 'aria-haspopup': 'dialog', onclick: () => (isOpen ? api.close() : api.open()) }, 'Agentes', badge);
+  options.slot.append(launcher);
+
+  // ---------- lista ----------
+  const linkLine = el('p', { class: 'ag-link' });
+  const listBody = el('div', { class: 'ag-list' });
+  const closeBtn = (): HTMLElement => el('button', { type: 'button', class: 'ag-x', 'aria-label': 'Fechar painel de agentes', onclick: () => api.close() }, '×');
+  const listView = el('section', { class: 'ag-view' }, el('header', { class: 'ag-head' }, el('h2', {}, 'Agentes'), closeBtn()), linkLine, listBody);
+
+  // ---------- sessão ----------
+  const sessTitle = el('div', { class: 'ag-title' });
+  const sessInfo = el('div', { class: 'ag-info' });
+  const sessPlace = el('div', { class: 'ag-place', hidden: true });
+  const search = el('input', { type: 'search', class: 'ag-search', placeholder: 'Buscar nesta conversa', 'aria-label': 'Buscar nesta conversa', oninput: () => applyFilter() });
+  const counter = el('span', { class: 'ag-count', 'aria-live': 'polite' });
+  const filterRow = el('div', { class: 'ag-filter', role: 'group', 'aria-label': 'O que mostrar da conversa' },
+    ...FEED_FILTERS.map((f) => el('button', { type: 'button', class: 'ag-pill', 'data-filter': f, 'aria-pressed': String(f === feedFilter), onclick: () => setFilter(f) }, FEED_FILTER_WORDS[f])));
+  const approvalBox = el('section', { class: 'ag-approval', 'aria-live': 'polite', 'aria-label': 'Pedido de aprovação', hidden: true });
+  const feed = el('ol', { class: 'ag-feed', 'aria-label': 'Linha do tempo do agente' });
+  const empty = el('p', { class: 'ag-empty' }, 'Carregando a conversa…');
+  const refBox = el('div', { class: 'ag-ref', hidden: true });
+  const chips = el('div', { class: 'ag-chips', role: 'group', 'aria-label': 'Pedidos prontos', hidden: true });
+  const input = el('textarea', { class: 'ag-input', rows: 2, maxlength: TEXT_MAX, placeholder: 'Escreva o que você quer deste agente (Ctrl+Enter envia)', 'aria-label': 'Instrução para o agente' });
+  const sendRow = el('div', { class: 'ag-send' });
+  const accessRow = el('div', { class: 'ag-access', role: 'radiogroup', 'aria-label': 'O que o agente pode fazer com esta instrução', hidden: true });
+  const accessHint = el('p', { class: 'ag-access-hint', hidden: true });
+  const route = el('p', { class: 'ag-route', hidden: true });
+  const why = el('p', { class: 'ag-why' });
+  const problem = el('p', { class: 'ag-problem', role: 'alert', hidden: true });
+  const receipts = el('div', { class: 'ag-receipts', 'aria-live': 'polite' });
+  const composer = el('footer', { class: 'ag-composer' }, refBox, chips, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    const agent = find(current);
+    const first = agent ? sendOptions(agent)[0] : undefined;
+    if (first) void sendText(first.mode);
+  });
+  const sessView = el('section', { class: 'ag-view', hidden: true },
+    el('header', { class: 'ag-head' }, el('button', { type: 'button', class: 'ag-back', 'aria-label': 'Voltar para a lista de agentes', onclick: () => showList() }, '‹'), sessTitle, closeBtn()),
+    sessInfo,
+    sessPlace,
+    el('div', { class: 'ag-tools' }, filterRow, search, counter),
+    el('div', { class: 'ag-scroll' }, empty, feed),
+    approvalBox,
+    composer);
+
+  const drawer = el('aside', { class: 'ag-drawer', role: 'dialog', 'aria-label': 'Agentes', hidden: true }, listView, sessView);
+  drawer.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (current) showList();
+    else api.close();
+  });
+  document.body.append(drawer);
+  const scroller = feed.parentElement as HTMLElement;
+
+  function renderLauncher(): void {
+    const active = source.list().filter((a) => a.status !== 'offline');
+    const waiting = active.filter((a) => a.status === 'waiting_user').length;
+    badge.textContent = String(active.length);
+    launcher.classList.toggle('ag-attn', waiting > 0);
+    launcher.setAttribute('aria-expanded', String(isOpen));
+    launcher.setAttribute('aria-label', `Agentes: ${active.length} no escritório${waiting ? `, ${waiting} ${waiting === 1 ? 'precisa' : 'precisam'} de você` : ''}`);
+  }
+
+  function renderList(): void {
+    const agents = [...source.list()].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name));
+    linkLine.textContent = source.link === 'local'
+      ? 'Central desligada. Estes agentes são de demonstração e não recebem instruções.'
+      : source.stale() ? 'A central parou de responder. Mostrando a última lista.' : 'Ligado à central nesta máquina.';
+    linkLine.classList.toggle('ag-warn', source.link === 'local' || source.stale());
+    if (!agents.length) {
+      listBody.replaceChildren(el('p', { class: 'ag-empty' }, 'Nenhum agente ativo agora. Abra uma sessão do Claude Code ou do Codex nesta máquina e ela aparece aqui.'));
+      return;
+    }
+    const groups = new Map<string, AgentSnapshot[]>();
+    for (const agent of agents) {
+      const key = agent.projectName ?? 'Sem projeto';
+      groups.set(key, [...(groups.get(key) ?? []), agent]);
+    }
+    const y = listBody.scrollTop;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset?.agent;
+    listBody.replaceChildren(...[...groups].flatMap(([project, list]) => [
+      el('h3', { class: 'ag-group' }, project),
+      ...list.map((agent) => el('button', { type: 'button', class: 'ag-row', 'data-agent': agent.id, onclick: () => openSession(agent.id) },
+        face(agent),
+        el('span', { class: 'ag-row-main' },
+          el('span', { class: 'ag-row-top' }, el('strong', {}, agent.name), chip(agent)),
+          el('span', { class: 'ag-row-sub' }, cut(agent.status === 'waiting_user' ? agent.waitingFor ?? 'Espera uma resposta sua.' : agent.activity ?? `${providerName(agent.provider)} · ${since(agent.statusSince)}`, 140)),
+          options.place?.of(agent.id) ? el('span', { class: 'ag-row-where' }, options.place.of(agent.id)?.label) : null))),
+    ]));
+    listBody.scrollTop = y;
+    if (focused) listBody.querySelector<HTMLElement>(`[data-agent="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** Onde o agente está, com ir até lá e mandar para outro lugar. Só refaz quando muda, para não fechar a lista aberta. */
+  function renderPlace(): void {
+    const places = options.place;
+    const agentId = current;
+    const at = places && agentId && find(agentId) ? places.of(agentId) : null;
+    const choices = at && places ? places.choices() : [];
+    const key = JSON.stringify([agentId, at, choices]);
+    if (key === placeKey) return;
+    placeKey = key;
+    sessPlace.hidden = !at;
+    if (!at || !places || !agentId) {
+      sessPlace.replaceChildren();
+      return;
+    }
+    const move = el('select', { class: 'ag-move', 'aria-label': 'Mandar este agente para outro lugar', onchange: () => {
+      if (move.value === '-') places.pin(agentId, null);
+      else if (move.value) places.pin(agentId, move.value);
+    } },
+      el('option', { value: '', selected: true }, 'Mandar para…'),
+      at.pinned ? el('option', { value: '-' }, 'Soltar: voltar para a regra automática') : null,
+      ...choices.map((c) => el('option', { value: c.key }, c.label)));
+    sessPlace.replaceChildren(
+      el('p', { class: 'ag-where' }, el('strong', {}, at.label), ` ${at.why}`),
+      el('div', { class: 'ag-place-row' },
+        at.here ? null : el('button', { type: 'button', class: 'ag-btn', onclick: () => places.goTo(agentId) }, 'Ir até lá'),
+        move));
+  }
+
+  function renderSessionHead(): void {
+    renderPlace();
+    const agent = find(current);
+    if (!agent) {
+      sessTitle.replaceChildren(el('strong', {}, lastName || 'Agente'));
+      sessInfo.replaceChildren(el('p', { class: 'ag-note' }, 'Este agente saiu da lista. A conversa abaixo é o que ficou registrado.'));
+      return;
+    }
+    lastName = agent.name;
+    sessTitle.replaceChildren(face(agent), el('span', { class: 'ag-title-text' }, el('strong', {}, agent.name), el('small', {}, `${providerName(agent.provider)}${agent.projectName ? ` · ${agent.projectName}` : ''} · ${since(agent.statusSince)}`)), chip(agent));
+    const info: HTMLElement[] = [];
+    if (agent.demo) info.push(el('p', { class: 'ag-note' }, 'Agente de demonstração: não há uma sessão real por trás dele.'));
+    // Conversa aberta pela central e o agente de que ela saiu: um aponta para o outro.
+    if (agent.continues) {
+      const origin = find(agent.continues);
+      info.push(el('p', { class: 'ag-note ag-linked' },
+        `Conversa aberta por você pela central${origin ? `, a partir de ${origin.name}` : ''}. O agente original não vê o que é dito aqui.`,
+        origin ? el('button', { type: 'button', class: 'ag-jump', onclick: () => openSession(origin.id) }, 'Ver o agente original') : null));
+    } else {
+      const copy = source.list().find((a) => a.continues === agent.id);
+      if (copy) info.push(el('p', { class: 'ag-note ag-linked' }, 'Você já tem uma conversa aberta com este agente.', el('button', { type: 'button', class: 'ag-jump', onclick: () => openSession(copy.id) }, 'Abrir a conversa')));
+    }
+    // Com cartão de aprovação aberto, é ele que diz o que falta.
+    if (agent.status === 'waiting_user') info.push(...openApproval(agent) ? [] : [el('p', { class: 'ag-wait' }, el('strong', {}, 'Precisa de você: '), cut(agent.waitingFor ?? 'espera uma resposta sua.', 400))]);
+    else if (agent.activity) info.push(el('p', { class: 'ag-now' }, cut(agent.activity, 240)));
+    sessInfo.replaceChildren(...info);
+  }
+
+  /** O pedido de aprovação que este agente tem aberto e que dá para responder daqui. */
+  function openApproval(agent: AgentSnapshot | undefined): AgentApproval | undefined {
+    const approval = agent?.approval;
+    return approval && agent.capabilities.includes('decide') && !decided.has(approval.requestId) ? approval : undefined;
+  }
+
+  /** O cartão de aprovação: o que o agente quer fazer, por inteiro, e os dois botões. */
+  function renderApproval(): void {
+    const agent = find(current);
+    const approval = openApproval(agent);
+    const key = agent && approval ? `${agent.id}|${approval.requestId}|${approval.actionHash}` : '';
+    if (key === approvalKey) {
+      if (approvalDue) approvalDue.node.textContent = approvalDeadline(approvalDue.approval);
+      return;
+    }
+    approvalKey = key;
+    approvalDue = null;
+    approvalBox.hidden = !key;
+    if (!agent || !approval) {
+      approvalBox.replaceChildren();
+      return;
+    }
+    const due = el('p', { class: 'ag-ap-due' }, approvalDeadline(approval));
+    const failed = el('p', { class: 'ag-problem', role: 'alert', hidden: true });
+    const yes = el('button', { type: 'button', class: 'ag-btn ag-approve', disabled: true, onclick: () => void decide('approve') }, 'Aprovar esta ação');
+    const no = el('button', { type: 'button', class: 'ag-btn', disabled: true, onclick: () => void decide('deny') }, 'Recusar');
+    // O que não aparece inteiro não pode ser aprovado (a central também recusa). Recusar continua valendo.
+    const partial = !!(approval.redacted || approval.clipped);
+    const arm = (on: boolean): void => { yes.disabled = !on || partial; no.disabled = !on; };
+    window.setTimeout(() => { if (approvalKey === key) arm(true); }, APPROVAL_ARM_MS);
+    async function decide(decision: 'approve' | 'deny'): Promise<void> {
+      if (!approval || approvalKey !== key) return;
+      arm(false);
+      failed.hidden = true;
+      let reason = '';
+      try {
+        const receipt = await source.send({ id: newId(), type: 'approval.decide', agentId: agent!.id, bind: { requestId: approval.requestId, actionHash: approval.actionHash, decision } });
+        if (receipt.state === 'applied') {
+          decided.add(approval.requestId);
+          renderApproval();
+          renderSessionHead();
+          renderComposer();
+          void pull();
+          return;
+        }
+        reason = receipt.reason ?? 'A central não aplicou a decisão.';
+      } catch (err) {
+        reason = err instanceof Error && err.message && !/abort|fetch/i.test(err.message) ? err.message : 'A central não respondeu.';
+      }
+      if (approvalKey !== key) return;
+      failed.hidden = false;
+      failed.textContent = `Sua decisão não valeu. ${reason} Nada foi aprovado.`;
+      arm(true);
+    }
+    approvalDue = { node: due, approval };
+    const card: (HTMLElement | null)[] = [
+      el('h3', { class: 'ag-ap-title' }, approvalTitle(approval)),
+      el('pre', { class: 'ag-ap-what', tabindex: 0, 'aria-label': 'A ação, por inteiro' }, approval.text),
+      approval.note ? el('p', { class: 'ag-ap-note' }, `O agente explica: ${approval.note}`) : null,
+      approval.preview ? el('details', { class: 'ag-ap-more' }, el('summary', {}, approval.kind === 'file' ? 'Ver o que entra no arquivo' : 'Ver os detalhes'), el('pre', { class: 'ag-ap-what' }, approval.preview)) : null,
+      approval.redacted ? el('p', { class: 'ag-hidden-note' }, 'Uma parte foi ocultada por segurança. Por isso só dá para recusar.') : null,
+      approval.clipped ? el('p', { class: 'ag-hidden-note' }, 'O texto é longo e foi cortado aqui. Por isso só dá para recusar.') : null,
+      el('div', { class: 'ag-ap-row' }, yes, no),
+      failed,
+      el('p', { class: 'ag-ap-foot' }, 'Vale só para esta ação. A próxima pede de novo.'),
+      due,
+    ];
+    approvalBox.replaceChildren(...card.filter((node): node is HTMLElement => !!node));
+  }
+
+  /** O nível escolhido, no seletor e na frase que explica o que ele permite. */
+  function renderAccess(agent: AgentSnapshot | undefined, levels: InstructionAccess[]): void {
+    const many = !!agent && levels.length > 1;
+    accessRow.hidden = !many;
+    accessHint.hidden = !many;
+    accessRow.replaceChildren(...(many ? levels.map((level) => el('label', { class: 'ag-level' },
+      el('input', { type: 'radio', name: 'ag-access', value: level, checked: level === access, onchange: () => { access = level; accessHint.textContent = accessWords(level, agent.provider).hint; } }),
+      el('span', {}, accessWords(level, agent.provider).short))) : []));
+    accessHint.textContent = many ? accessWords(access, agent.provider).hint : '';
+  }
+
+  /** Pedido pronto: preenche a caixa (e sobe o nível, se o pedido exigir). Você ainda confere antes de enviar. */
+  function useQuick(order: QuickOrder): void {
+    const agent = find(current);
+    const levels = agent?.delivery?.access ?? [];
+    input.value = input.value.trim() ? `${input.value.replace(/\s+$/, '')}\n${order.text}`.slice(0, TEXT_MAX) : order.text;
+    if (order.needs && levels.includes(order.needs) && access !== order.needs) {
+      access = order.needs;
+      renderAccess(agent, levels);
+    }
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function renderComposer(force = false): void {
+    const agent = find(current);
+    const opts: SendOption[] = agent ? sendOptions(agent) : [];
+    const canStop = !!agent && canInterrupt(agent);
+    const levels: InstructionAccess[] = opts.length && agent?.delivery ? agent.delivery.access : [];
+    const quick = opts.length && agent ? quickOrders(agent) : [];
+    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canStop}#${agent ? `${agent.status}#${agent.provider}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}`;
+    if (key === optionsKey && !force) return;
+    optionsKey = key;
+    sessView.classList.toggle('ag-can-send', opts.length > 0);
+    input.hidden = opts.length === 0;
+    chips.hidden = quick.length === 0;
+    chips.replaceChildren(...quick.map((order) => el('button', { type: 'button', class: 'ag-pill', title: order.text, onclick: () => useQuick(order) }, order.label)));
+    // Nível de acesso: só para agente real. O padrão é sempre o mais contido que o agente aceita.
+    if (levels.length && !levels.includes(access)) access = levels[0] as InstructionAccess;
+    renderAccess(agent, levels);
+    const note = opts.length && agent ? routeNote(agent) : '';
+    const brief = note && agent ? routeBrief(agent) : '';
+    route.hidden = !note;
+    // Aviso longo cabe em uma linha; o botão "?" abre o texto inteiro.
+    if (!brief) route.textContent = note;
+    else route.replaceChildren(routeOpen ? note : brief, ' ', el('button', {
+      type: 'button', class: 'ag-more', 'aria-expanded': String(routeOpen), 'aria-label': routeOpen ? 'Mostrar menos' : 'Saber mais sobre a cópia da conversa',
+      onclick: () => { routeOpen = !routeOpen; renderComposer(true); },
+    }, routeOpen ? 'menos' : '?'));
+    const buttons: HTMLElement[] = opts.map((o, i) => el('button', { type: 'button', class: i === 0 ? 'ag-btn ag-primary' : 'ag-btn', onclick: () => void sendText(o.mode) }, o.label));
+    if (canStop) buttons.push(el('button', { type: 'button', class: 'ag-btn ag-danger', onclick: (event) => stop(event.currentTarget as HTMLButtonElement) }, 'Interromper'));
+    sendRow.replaceChildren(...buttons);
+    why.hidden = opts.length > 0;
+    why.textContent = opts.length ? '' : agent ? whyNoSend(agent) : 'Este agente não está mais ativo.';
+    if (!opts.length) setRef(undefined);
+  }
+
+  function setRef(seq: number | undefined, text = ''): void {
+    refSeq = seq;
+    refBox.hidden = seq === undefined;
+    if (seq === undefined) return;
+    refBox.replaceChildren(el('span', {}, `Sobre esta etapa: ${cut(text.replace(/\s+/g, ' '), 90) || `nº ${seq}`}`), el('button', { type: 'button', class: 'ag-x', 'aria-label': 'Tirar a referência à etapa', onclick: () => setRef(undefined) }, '×'));
+    input.focus();
+  }
+
+  function renderReceipts(): void {
+    receipts.replaceChildren(...sent.slice(0, 4).map((s) => {
+      const final = FINAL_RECEIPT_STATES.includes(s.receipt.state);
+      return el('p', { class: `ag-receipt ag-r-${s.receipt.state}${final ? '' : ' ag-r-open'}` },
+        el('span', { class: 'ag-r-what' }, s.label), el('strong', {}, RECEIPT_WORDS[s.receipt.state] ?? s.receipt.state), s.receipt.reason ? el('span', { class: 'ag-r-why' }, cut(s.receipt.reason, 300)) : null);
+    }));
+  }
+
+  /** Vai para a conversa que responde, assim que ela aparece na lista. Os recibos em aberto vão junto. */
+  function tryFollow(): void {
+    if (!follow || !current || follow === current) return;
+    if (!find(follow)) return;
+    const target = follow;
+    follow = null;
+    openSession(target, { sent, access });
+  }
+
+  function track(entry: Sent): void {
+    let tries = 0;
+    const step = async (): Promise<void> => {
+      if (current !== entry.home || FINAL_RECEIPT_STATES.includes(entry.receipt.state) || ++tries > RECEIPT_MAX_TRIES) return;
+      try {
+        entry.receipt = await source.receipt(entry.command.id);
+        if (current === entry.home) {
+          renderReceipts();
+          const answers = entry.receipt.continuedAs;
+          if (answers && answers !== current) {
+            follow = answers;
+            tryFollow();
+          }
+        }
+      } catch {
+        // Falha de leitura do recibo: tenta de novo no próximo passo. O comando não é reenviado.
+      }
+      window.setTimeout(() => void step(), tries < RECEIPT_FAST_TRIES ? RECEIPT_POLL_MS : RECEIPT_SLOW_MS);
+    };
+    window.setTimeout(() => void step(), RECEIPT_POLL_MS);
+  }
+
+  async function deliver(command: Command, label: string): Promise<boolean> {
+    const agentId = command.agentId;
+    problem.hidden = true;
+    sendRow.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    try {
+      const receipt = await source.send(command);
+      if (current !== agentId) return true;
+      const entry: Sent = { command, label, receipt, home: agentId };
+      sent.unshift(entry);
+      renderReceipts();
+      track(entry);
+      void pull();
+      return true;
+    } catch (err) {
+      if (current === agentId) {
+        problem.hidden = false;
+        problem.textContent = `Não consegui enviar. ${err instanceof Error && err.message && !/abort|fetch/i.test(err.message) ? err.message : 'A central não respondeu.'} Nada foi repetido: toque de novo para tentar.`;
+      }
+      return false;
+    } finally {
+      if (current === agentId) sendRow.querySelectorAll('button').forEach((b) => (b.disabled = false));
+    }
+  }
+
+  async function sendText(mode: SendOption['mode']): Promise<void> {
+    const text = input.value.trim();
+    const agent = find(current);
+    if (!agent) return;
+    if (!text) {
+      input.focus();
+      return;
+    }
+    // Mesma instrução depois de uma falha: reaproveita o id, para a central nunca aplicar duas vezes.
+    const level = agent.delivery ? access : undefined;
+    const same = retry && retry.text === text && retry.mode === mode && retry.refSeq === refSeq && retry.agentId === agent.id && retry.access === level;
+    const command: Command = same && retry ? retry : { id: newId(), type: 'instruction.send', agentId: agent.id, mode, text, ...(refSeq !== undefined ? { refSeq } : {}), ...(level ? { access: level } : {}) };
+    retry = command;
+    const tag = level ? ACCESS_WORDS[level].tag : '';
+    if (await deliver(command, `“${cut(text.replace(/\s+/g, ' '), 60)}”${tag ? ` (${tag})` : ''}`)) {
+      retry = null;
+      if (current === agent.id) {
+        input.value = '';
+        setRef(undefined);
+      }
+    }
+  }
+
+  function stop(button: HTMLButtonElement): void {
+    const agent = find(current);
+    if (!agent) return;
+    if (Date.now() > stopArmed) {
+      stopArmed = Date.now() + 4000;
+      button.textContent = 'Confirmar: interromper agora';
+      window.setTimeout(() => { if (button.isConnected) button.textContent = 'Interromper'; }, 4000);
+      return;
+    }
+    stopArmed = 0;
+    void deliver({ id: newId(), type: 'session.interrupt', agentId: agent.id }, 'Interromper');
+  }
+
+  // ---------- linha do tempo ----------
+  function eventNode(ev: TimelineEvent): HTMLElement {
+    const name = lastName || 'Agente';
+    let who = '';
+    const parts: Child[] = [];
+    const body = (text: string | undefined, tag: 'p' | 'pre' = 'p'): void => {
+      if (!text) return;
+      if (text.length <= LONG_TEXT) {
+        parts.push(el(tag, { class: 'ag-text' }, text));
+        return;
+      }
+      const node = el(tag, { class: 'ag-text' }, `${text.slice(0, LONG_TEXT)}…`);
+      const more = el('button', { type: 'button', class: 'ag-more', onclick: () => { node.textContent = text; more.remove(); } }, 'Mostrar tudo');
+      parts.push(node, more);
+    };
+    switch (ev.kind) {
+      case 'message.user': who = 'Você pediu'; body(ev.text); break;
+      case 'message.agent': who = `${name} disse`; body(ev.text); break;
+      case 'tool.call': who = `Usou: ${ev.tool?.name ?? 'ferramenta'}`; body(ev.tool?.summary ?? ev.text); break;
+      case 'tool.result':
+        who = `Resultado${ev.tool?.name ? ` de ${ev.tool.name}` : ''}${ev.tool?.ok === false ? ': deu erro' : ev.tool?.ok ? ': deu certo' : ''}`;
+        body(ev.tool?.summary ?? ev.text);
+        break;
+      case 'file.change':
+        who = 'Alterou arquivo';
+        parts.push(el('p', { class: 'ag-text ag-file' }, ev.file?.path ?? ev.text ?? '', ev.file && (ev.file.added !== undefined || ev.file.removed !== undefined) ? el('span', { class: 'ag-diff' }, ` +${ev.file.added ?? 0} −${ev.file.removed ?? 0}`) : null));
+        break;
+      case 'terminal': who = 'Terminal'; body(ev.text, 'pre'); break;
+      case 'approval.requested': who = 'Pediu sua aprovação'; body(ev.text); break;
+      case 'approval.resolved': who = 'Aprovação resolvida'; body(ev.text); break;
+      case 'command.receipt':
+        who = 'Sua instrução';
+        body([ev.receipt ? RECEIPT_WORDS[ev.receipt.state] ?? ev.receipt.state : '', ev.receipt?.reason ?? ev.text ?? ''].filter(Boolean).join('. '));
+        break;
+      case 'status': who = `Estado: ${ev.status ? STATUS_WORDS[ev.status] ?? ev.status : ev.text ?? ''}`; break;
+      case 'error': who = 'Erro'; body(ev.text); break;
+      default: who = String(ev.kind); body(ev.text);
+    }
+    if (ev.tool?.durationMs !== undefined) who += ` (${ev.tool.durationMs < 1000 ? `${ev.tool.durationMs} ms` : `${(ev.tool.durationMs / 1000).toFixed(1)} s`})`;
+    const plain = [who, ev.text, ev.tool?.name, ev.tool?.summary, ev.file?.path].filter(Boolean).join(' ');
+    const quotable = ev.kind !== 'status' && ev.kind !== 'command.receipt';
+    return el('li', { class: `ag-ev ag-k-${ev.kind.replace('.', '-')}`, 'data-find': plain.toLowerCase(), 'data-kind': ev.kind },
+      el('div', { class: 'ag-ev-head' }, el('span', { class: 'ag-who' }, who), el('time', {}, clock(ev.at))),
+      ...parts,
+      ev.redacted ? el('p', { class: 'ag-hidden-note' }, 'Uma parte foi ocultada por segurança.') : null,
+      quotable ? el('button', { type: 'button', class: 'ag-quote', onclick: () => setRef(ev.seq, ev.text ?? ev.tool?.summary ?? ev.file?.path ?? who) }, 'Comentar esta etapa') : null);
+  }
+
+  function applyFilter(): void {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const node of feed.children as HTMLCollectionOf<HTMLElement>) {
+      const hit = (!q || (node.dataset.find ?? '').includes(q)) && inFeedFilter(node.dataset.kind as TimelineEvent['kind'], feedFilter);
+      node.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    counter.textContent = q || feedFilter !== 'all' ? `${shown} de ${feed.children.length}` : '';
+  }
+
+  function setFilter(filter: FeedFilter): void {
+    feedFilter = filter;
+    for (const button of filterRow.children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.filter === filter));
+    applyFilter();
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  async function pull(): Promise<void> {
+    const agentId = current;
+    if (!agentId || pulling || document.hidden) return;
+    pulling = true;
+    try {
+      for (let round = 0; round < 20 && current === agentId; round++) {
+        const res = await source.timeline(agentId, next, 200);
+        if (current !== agentId) return;
+        if (res.reset) {
+          feed.replaceChildren();
+          lastSeq = 0;
+          total = 0;
+        }
+        const fresh = (Array.isArray(res.events) ? res.events : []).filter((ev) => ev.seq > lastSeq);
+        if (fresh.length) {
+          const pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+          feed.append(...fresh.map(eventNode));
+          lastSeq = fresh[fresh.length - 1].seq;
+          total += fresh.length;
+          while (feed.children.length > MAX_NODES) feed.firstElementChild?.remove();
+          if (search.value || feedFilter !== 'all') applyFilter();
+          if (pinned) scroller.scrollTop = scroller.scrollHeight;
+        }
+        next = res.next;
+        empty.hidden = total > 0;
+        empty.textContent = 'Ainda não há nada registrado para este agente.';
+        if (!res.more) break;
+      }
+    } catch {
+      if (current === agentId && total === 0) {
+        empty.hidden = false;
+        empty.textContent = 'Não consegui carregar a conversa. Tentando de novo…';
+      }
+    } finally {
+      pulling = false;
+    }
+  }
+
+  function openSession(agentId: string, carry?: { sent: Sent[]; access: InstructionAccess }): void {
+    current = agentId;
+    next = 0; lastSeq = 0; total = 0; retry = null; optionsKey = ''; stopArmed = 0; follow = null; approvalKey = '';
+    // Abrir um agente à mão começa do zero, no nível mais contido. Seguir a conversa que responde mantém os recibos.
+    sent = carry?.sent ?? [];
+    for (const entry of sent) entry.home = agentId;
+    access = carry?.access ?? 'talk';
+    lastName = find(agentId)?.name ?? '';
+    feed.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = 'Carregando a conversa…';
+    input.value = ''; search.value = ''; counter.textContent = ''; problem.hidden = true;
+    // Seguir a conversa que responde mantém o filtro; abrir à mão volta a mostrar tudo.
+    if (!carry && feedFilter !== 'all') setFilter('all');
+    refSeq = undefined;
+    refBox.hidden = true;
+    renderReceipts(); renderApproval(); renderSessionHead(); renderComposer(true);
+    listView.hidden = true;
+    sessView.hidden = false;
+    options.onFocus(agentId);
+    clearInterval(timer);
+    timer = window.setInterval(() => { void pull(); renderApproval(); }, TIMELINE_POLL_MS);
+    void pull();
+    // Clicou no agente, já sai escrevendo. No toque, não: o teclado taparia a conversa.
+    const typing = !input.hidden && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+    (typing ? input : sessView.querySelector<HTMLElement>('.ag-back'))?.focus();
+  }
+
+  function showList(): void {
+    const from = current;
+    current = null;
+    clearInterval(timer);
+    sessView.hidden = true;
+    listView.hidden = false;
+    renderList();
+    options.onFocus(null);
+    (from ? listBody.querySelector<HTMLElement>(`[data-agent="${CSS.escape(from)}"]`) : null)?.focus();
+  }
+
+  const api: AgentPanel = {
+    open(agentId) {
+      isOpen = true;
+      drawer.hidden = false;
+      document.body.classList.add('ag-open');
+      if (agentId) openSession(agentId);
+      else if (current) sessView.querySelector<HTMLElement>('.ag-back')?.focus();
+      else {
+        renderList();
+        listView.querySelector<HTMLElement>('.ag-x')?.focus();
+      }
+      renderLauncher();
+    },
+    close() {
+      if (!isOpen) return;
+      isOpen = false;
+      drawer.hidden = true;
+      document.body.classList.remove('ag-open');
+      if (current) {
+        current = null;
+        clearInterval(timer);
+        sessView.hidden = true;
+        listView.hidden = false;
+        options.onFocus(null);
+      }
+      renderLauncher();
+      launcher.focus();
+    },
+  };
+
+  source.subscribe(() => {
+    renderLauncher();
+    if (!isOpen) return;
+    if (current) {
+      tryFollow();
+      renderApproval();
+      renderSessionHead();
+      renderComposer();
+    } else renderList();
+  });
+  options.place?.subscribe(() => {
+    if (!isOpen) return;
+    if (current) renderPlace();
+    else renderList();
+  });
+  document.addEventListener('visibilitychange', () => void pull());
+  renderLauncher();
+  return api;
+}

@@ -1,0 +1,433 @@
+// Aplicativo de computador do AIOffice: liga a central local (apps/hub) num processo auxiliar,
+// abre a tela (apps/office) numa janela e cuida das atualizações. Só fala com 127.0.0.1.
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } from 'electron';
+import electronUpdater from 'electron-updater';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, pickHubPort } from './paths.mjs';
+import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
+import { createUpdater } from './updater.mjs';
+
+const PRODUCT = 'AIOffice';
+const SITE_URL = 'https://github.com/IAPro-Community/AIOffice';
+const START_TIMEOUT_MS = 60_000;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const SMOKE = process.env.AIOFFICE_DESKTOP_SMOKE === '1';
+// Teste automático com captura de tela: desenha fora da tela, sem abrir janela no computador de ninguém.
+const SMOKE_SHOT = SMOKE && isAbsolute(process.env.AIOFFICE_DESKTOP_SMOKE_SCREENSHOT || '') ? process.env.AIOFFICE_DESKTOP_SMOKE_SCREENSHOT : undefined;
+// A tela só carrega o que vem da própria central local.
+const CONTENT_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const { autoUpdater } = electronUpdater;
+
+let mainWindow;
+let hub;
+let hubExit;
+let hubUrl;
+let hubLog = [];
+let isStopping = false;
+let quitAllowed = false;
+let quitPromise;
+let updater;
+const logFile = join(app.getPath('userData'), 'aioffice.log');
+
+function readReleaseMetadata() {
+  try {
+    const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'));
+    return pkg.aiofficeRelease && typeof pkg.aiofficeRelease === 'object' ? pkg.aiofficeRelease : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLog(level, message) {
+  const line = `${new Date().toISOString()} ${level.toUpperCase()} ${String(message).replace(/[\r\n\u0000-\u001f]+/g, ' ').slice(0, 2000)}\n`;
+  hubLog.push(line.trimEnd());
+  if (hubLog.length > 80) hubLog.shift();
+  try {
+    if (existsSync(logFile) && statSync(logFile).size > LOG_MAX_BYTES) {
+      const previous = `${logFile}.1`;
+      try { renameSync(previous, `${previous}.old`); } catch { /* o log mais antigo é opcional */ }
+      try { renameSync(logFile, previous); } catch { /* mantém o log atual se a troca for barrada */ }
+    }
+    appendFileSync(logFile, line, { encoding: 'utf8', mode: 0o600 });
+    try { chmodSync(logFile, 0o600); } catch { /* no Windows as permissões vêm da pasta */ }
+  } catch (error) {
+    console.error('AIOffice could not write its local diagnostic log.', error);
+  }
+}
+
+/** Arquivos que precisam existir fora do pacote compactado ficam em app.asar.unpacked. */
+function appFile(relativePath) {
+  const appPath = app.getAppPath();
+  const unpacked = join(`${appPath}.unpacked`, relativePath);
+  return existsSync(unpacked) ? unpacked : join(appPath, relativePath);
+}
+
+function failSmoke() {
+  process.exitCode = 1;
+  app.quit();
+}
+
+function openLogsFolder() {
+  void shell.openPath(dirname(logFile));
+}
+
+async function waitForHub(child, port) {
+  const url = `http://${HUB_HOST}:${port}`;
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (hubExit) throw new Error(`A central local parou durante a inicialização${hubExit.code === undefined ? '' : ` (código ${hubExit.code})`}.`);
+    try {
+      const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1500) });
+      if (response.ok && isHubHealth(await response.json())) return url;
+    } catch { /* a central ainda está subindo */ }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  child.kill();
+  throw new Error('A central local não respondeu a tempo.');
+}
+
+async function startHub() {
+  const entry = appFile(join('apps', 'hub', 'dist', 'server.mjs'));
+  if (!existsSync(entry)) throw new Error('A central do AIOffice não foi encontrada no aplicativo. Monte o projeto com npm run build.');
+  if (!existsSync(appFile(join('apps', 'office', 'dist', 'index.html')))) throw new Error('A tela do AIOffice não foi encontrada no aplicativo. Monte o projeto com npm run build.');
+  hubExit = undefined;
+  const port = await pickHubPort(process.env);
+  const env = hubEnvironment({ userDataDir: app.getPath('userData'), port, env: process.env });
+  mkdirSync(env.AIOFFICE_V3_DATA, { recursive: true, mode: 0o700 });
+  hub = utilityProcess.fork(appFile(join('apps', 'desktop', 'hub-service.mjs')), [entry], {
+    env,
+    serviceName: 'AIOffice Central',
+    stdio: 'pipe',
+  });
+  hub.stdout?.on('data', (chunk) => writeLog('info', `[central] ${chunk.toString('utf8')}`));
+  hub.stderr?.on('data', (chunk) => writeLog('warn', `[central] ${chunk.toString('utf8')}`));
+  hub.on('error', (type, location) => {
+    writeLog('error', `Hub process error: ${String(type || 'unknown')}${location ? ` at ${location}` : ''}`);
+  });
+  hub.on('exit', (code) => {
+    hubExit = { code };
+    writeLog(code === 0 ? 'info' : 'error', `Hub process exited with code ${code}.`);
+    if (!isStopping && hubUrl) {
+      isStopping = true;
+      if (SMOKE) { failSmoke(); return; }
+      dialog.showErrorBox(PRODUCT, `A central local foi encerrada sem aviso. Abra o AIOffice de novo.\n\nO diagnóstico fica em:\n${logFile}`);
+      app.quit();
+    }
+  });
+  hubUrl = await waitForHub(hub, port);
+  writeLog('info', `Hub ready at ${hubUrl}; data in ${env.AIOFFICE_V3_DATA}.`);
+  return hubUrl;
+}
+
+async function stopHub() {
+  if (!hub || hubExit) {
+    hubUrl = undefined;
+    return;
+  }
+  isStopping = true;
+  const child = hub;
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      writeLog('warn', 'Hub did not finish shutdown in time; terminating its process.');
+      child.kill();
+    }, SHUTDOWN_TIMEOUT_MS);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.postMessage({ type: 'shutdown' });
+  });
+  hub = undefined;
+  hubUrl = undefined;
+}
+
+function showStartupError(error) {
+  writeLog('error', `Application startup failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  if (SMOKE) { failSmoke(); return; }
+  const detail = hubLog.slice(-15).join('\n');
+  void dialog.showMessageBox({
+    type: 'error',
+    title: `${PRODUCT} não iniciou`,
+    message: error instanceof Error ? error.message : 'Não foi possível ligar a central local.',
+    detail: `O arquivo de diagnóstico fica em:\n${logFile}${detail ? `\n\nÚltimas linhas:\n${detail}` : ''}`,
+    buttons: ['Abrir pasta de logs', 'Fechar'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  }).then(({ response }) => {
+    if (response === 0) openLogsFolder();
+    app.quit();
+  });
+}
+
+function installWindowGuards(window) {
+  const contents = window.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    if (!isAllowedAppNavigation(url, hubUrl)) {
+      const safeUrl = externalUrl(url);
+      if (safeUrl) void shell.openExternal(safeUrl);
+    }
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (!isAllowedAppNavigation(url, hubUrl)) event.preventDefault();
+  });
+  contents.on('will-redirect', (event, url) => {
+    if (!isAllowedAppNavigation(url, hubUrl)) event.preventDefault();
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  contents.session.webRequest.onHeadersReceived((details, callback) => {
+    const headers = { ...details.responseHeaders };
+    if (details.resourceType === 'mainFrame' && isAllowedAppNavigation(details.url, hubUrl)) {
+      for (const name of Object.keys(headers)) if (name.toLowerCase() === 'content-security-policy') delete headers[name];
+      headers['Content-Security-Policy'] = [CONTENT_POLICY];
+    }
+    callback({ responseHeaders: headers });
+  });
+}
+
+function windowTrouble(window, message) {
+  if (window.isDestroyed()) return;
+  if (SMOKE) { failSmoke(); return; }
+  window.show();
+  void dialog.showMessageBox(window, {
+    type: 'error',
+    title: `${PRODUCT} não carregou`,
+    message,
+    detail: `O arquivo de diagnóstico fica em:\n${logFile}`,
+    buttons: ['Abrir pasta de logs', 'Fechar'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  }).then(({ response }) => {
+    if (response === 0) openLogsFolder();
+    app.quit();
+  });
+}
+
+/** Teste automático: a tela precisa abrir de verdade (aviso de carregamento sumir), não só carregar a página. */
+async function finishSmoke(window) {
+  try {
+    const deadline = Date.now() + 45_000;
+    let page;
+    for (;;) {
+      page = await window.webContents.executeJavaScript(`({
+        bridge: typeof window.aiofficeDesktop?.getStatus === 'function',
+        opened: document.getElementById('boot')?.hidden === true,
+        boot: document.getElementById('boot')?.textContent ?? '',
+        fallback: !!document.querySelector('.fallback-editor, [data-fallback-editor]'),
+        canvas: !!document.querySelector('canvas'),
+        shown: getComputedStyle(document.getElementById('boot') ?? document.body).display,
+        size: [innerWidth, innerHeight, document.visibilityState],
+        title: document.title,
+      })`);
+      if (page.opened || Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (!page.bridge) throw new Error('The desktop bridge is missing in the page.');
+    if (!page.opened) throw new Error(`The office screen did not open: "${page.boot}".`);
+    const status = await window.webContents.executeJavaScript('window.aiofficeDesktop.getStatus()');
+    if (status?.version !== app.getVersion() || status?.hub !== true) throw new Error(`Unexpected desktop status: ${JSON.stringify(status)}`);
+    const health = await (await fetch(`${hubUrl}/api/health`, { signal: AbortSignal.timeout(3000) })).json();
+    if (!isHubHealth(health)) throw new Error('The hub stopped answering during the smoke run.');
+    if (SMOKE_SHOT) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      writeFileSync(SMOKE_SHOT, (await window.webContents.capturePage()).toPNG());
+    }
+    writeLog('info', `Desktop smoke page: ${JSON.stringify(page)}`);
+    writeLog('info', `Desktop smoke passed: page "${page.title}", 3D canvas ${page.canvas ? 'present' : 'absent'}, hub ${health.version}, adapters ${JSON.stringify(health.adapters ?? [])}.`);
+    process.exitCode = 0;
+    app.quit();
+  } catch (error) {
+    writeLog('error', `Desktop smoke failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+    failSmoke();
+  }
+}
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 900,
+    minWidth: 800,
+    minHeight: 620,
+    show: false,
+    title: PRODUCT,
+    icon: appFile(join('packages', 'pixel-art', 'client', 'public', 'assets', 'brand', 'icon-512.png')),
+    backgroundColor: '#17182b',
+    webPreferences: {
+      preload: appFile(join('apps', 'desktop', 'preload.cjs')),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      webviewTag: false,
+      devTools: !app.isPackaged && process.env.AIOFFICE_DEVTOOLS === '1',
+      // No teste automático a janela fica escondida; sem isto a tela pararia de desenhar.
+      ...(SMOKE ? { backgroundThrottling: false } : {}),
+      ...(SMOKE_SHOT ? { offscreen: true } : {}),
+    },
+  });
+  const window = mainWindow;
+  installWindowGuards(window);
+  window.once('ready-to-show', () => {
+    writeLog('info', 'Desktop window is ready to show.');
+    // No teste automático a janela não aparece.
+    if (!SMOKE) window.show();
+  });
+  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    writeLog('error', `Could not load the local interface (code ${errorCode}): ${errorDescription}`);
+    windowTrouble(window, 'A central local ligou, mas a tela não pôde ser aberta.');
+  });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    writeLog('error', `Desktop renderer exited: ${details.reason} (code ${details.exitCode}).`);
+    windowTrouble(window, 'A janela do AIOffice perdeu o processo que mostra a tela.');
+  });
+  window.webContents.on('console-message', (details) => {
+    if (details.level === 'error' || details.level === 'warning') writeLog(details.level === 'error' ? 'error' : 'warn', `[tela] ${details.message}`);
+  });
+  window.on('closed', () => { mainWindow = undefined; });
+  void window.loadURL(`${hubUrl}/`).catch((error) => {
+    writeLog('error', `Could not load the local interface: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  if (SMOKE) window.webContents.once('did-finish-load', () => { setTimeout(() => { void finishSmoke(window); }, 500); });
+  return window;
+}
+
+function openMainWindow() {
+  if (!hubUrl) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function desktopStatus() {
+  return {
+    version: app.getVersion(),
+    platform: process.platform,
+    packaged: app.isPackaged,
+    hub: !!hubUrl && !hubExit,
+    update: updater?.state() ?? { state: 'idle', currentVersion: app.getVersion(), progress: 0 },
+  };
+}
+
+function setupIpc() {
+  const trusted = (event) => {
+    if (!hubUrl || !mainWindow || mainWindow.isDestroyed() || !validateDesktopRequest(event, hubUrl, mainWindow.webContents.mainFrame)) {
+      throw new Error('Pedido recusado: ele não veio da tela do AIOffice.');
+    }
+  };
+  ipcMain.handle('desktop:get-status', (event) => { trusted(event); return desktopStatus(); });
+  ipcMain.handle('desktop:get-update-state', (event) => { trusted(event); return desktopStatus().update; });
+  ipcMain.handle('desktop:check-updates', (event) => {
+    trusted(event);
+    return updater ? updater.check(true) : { ok: false, reason: 'updates-unavailable' };
+  });
+}
+
+async function showDiagnostics() {
+  let health;
+  try {
+    health = hubUrl ? await (await fetch(`${hubUrl}/api/health`, { signal: AbortSignal.timeout(2000) })).json() : undefined;
+  } catch { /* mostrado como indisponível */ }
+  const lines = [
+    `Central local: ${isHubHealth(health) ? `ligada em ${hubUrl} (só neste computador)` : 'indisponível'}`,
+    `Agentes que a central sabe ler: ${Array.isArray(health?.adapters) && health.adapters.length ? health.adapters.join(', ') : 'nenhum encontrado'}`,
+    `Escritórios e prédio: ${hubDataDir(app.getPath('userData'), process.env)}`,
+    `Log: ${logFile}`,
+    '',
+    'Claude Code e Codex são instalados e conectados à parte. O AIOffice só lê as sessões que eles deixam neste computador.',
+  ];
+  const options = {
+    type: 'info',
+    title: 'Diagnóstico do AIOffice',
+    message: `AIOffice ${app.getVersion()}`,
+    detail: lines.join('\n'),
+    buttons: ['Abrir pasta de logs', 'Fechar'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = mainWindow && !mainWindow.isDestroyed() ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+  if (response === 0) openLogsFolder();
+}
+
+function installApplicationMenu() {
+  const mac = process.platform === 'darwin';
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ label: PRODUCT, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
+    { label: 'Arquivo', submenu: [{ role: 'close', label: 'Fechar janela' }, ...(mac ? [] : [{ role: 'quit', label: 'Sair' }])] },
+    { label: 'Editar', submenu: [{ role: 'undo', label: 'Desfazer' }, { role: 'redo', label: 'Refazer' }, { type: 'separator' }, { role: 'cut', label: 'Recortar' }, { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Colar' }, { role: 'selectAll', label: 'Selecionar tudo' }] },
+    { label: 'Exibir', submenu: [{ role: 'reload', label: 'Recarregar' }, { type: 'separator' }, { role: 'resetZoom', label: 'Tamanho normal' }, { role: 'zoomIn', label: 'Aumentar' }, { role: 'zoomOut', label: 'Diminuir' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Tela cheia' }] },
+    { label: 'Ajuda', submenu: [
+      { label: 'Verificar atualizações…', click: () => { void updater?.check(true); } },
+      { label: 'Diagnóstico…', click: () => { void showDiagnostics(); } },
+      { label: 'Abrir pasta de logs', click: openLogsFolder },
+      { label: 'Abrir pasta dos escritórios', click: () => { void shell.openPath(hubDataDir(app.getPath('userData'), process.env)); } },
+      { type: 'separator' },
+      { label: 'Site do AIOffice', click: () => { void shell.openExternal(SITE_URL); } },
+    ] },
+  ]));
+}
+
+function broadcastUpdateState(state) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('desktop:update-state', state);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setProgressBar(state.state === 'downloading' ? Math.max(0.01, (state.progress ?? 0) / 100) : -1);
+  }
+}
+
+const hasSingleInstance = app.requestSingleInstanceLock();
+if (!hasSingleInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', () => openMainWindow());
+  app.on('before-quit', (event) => {
+    if (quitAllowed) return;
+    event.preventDefault();
+    if (quitPromise) return;
+    quitPromise = (async () => {
+      updater?.stop();
+      await stopHub();
+    })().catch((error) => {
+      writeLog('error', `Shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
+    }).finally(() => {
+      quitAllowed = true;
+      app.quit();
+    });
+  });
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+  app.whenReady().then(async () => {
+    app.setAppUserModelId('community.iapro.aioffice');
+    writeLog('info', `Starting ${PRODUCT} ${app.getVersion()} (${app.isPackaged ? 'installed' : 'development'}).`);
+    installApplicationMenu();
+    setupIpc();
+    await startHub();
+    createMainWindow();
+    updater = createUpdater({
+      app,
+      dialog,
+      shell,
+      autoUpdater,
+      getWindow: () => mainWindow,
+      writeLog,
+      onState: broadcastUpdateState,
+      stopServices: stopHub,
+      allowQuit: () => { quitAllowed = true; },
+      release: readReleaseMetadata(),
+    });
+    if (!SMOKE) updater.start();
+    app.on('activate', () => openMainWindow());
+  }).catch((error) => showStartupError(error));
+}

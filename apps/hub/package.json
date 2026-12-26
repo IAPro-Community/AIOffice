@@ -1,0 +1,16 @@
+{
+  "name": "@aioffice3/hub",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types --watch src/server.ts",
+    "start": "node --experimental-strip-types src/server.ts",
+    "build": "rolldown src/server.ts --platform node --format esm --file dist/server.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --experimental-strip-types --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@aioffice3/protocol": "*"
+  }
+}

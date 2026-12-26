@@ -1,159 +1,253 @@
-<p align="center">
-  <img src="apps/office-web/client/public/assets/brand/aioffice-pixel-art.png" width="320" alt="Ilustração em pixel art do AIOffice, com agentes trabalhando em um escritório neon." />
-</p>
-
 # AIOffice
 
-<p align="center"><strong>Seu escritório virtual para Claude Code, Codex e oh-my-pi.</strong><br />Projetos, agentes, tarefas e atividade recente em uma interface pixel art, com governança e segurança no mesmo monorepo.</p>
+Escritório 3D que você monta, mobília e pinta, com os seus agentes de IA trabalhando dentro
+e uma sala de controle para acompanhar e falar com eles. Tudo roda no seu computador.
 
-<p align="center">
-  <img alt="Última release" src="https://img.shields.io/github/v/release/IAPro-Community/AIOffice?label=release&color=7357d5" />
-  <img alt="Node.js 22.12+" src="https://img.shields.io/badge/Node.js-22.12%2B-339933?logo=node.js&logoColor=white" />
-  <img alt="Licença MIT" src="https://img.shields.io/github/license/IAPro-Community/AIOffice?color=blue" />
-</p>
+Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D) está preservada na branch
+[`v2`](https://github.com/IAPro-Community/AIOffice/tree/v2).
 
-<p align="center">
-  <a href="https://github.com/IAPro-Community/AIOffice/releases/latest">📦 Releases</a> ·
-  <a href="CHANGELOG.md">📝 Changelog</a> ·
-  <a href="DEV/DESKTOP.md">🖥️ Desktop e distribuição</a> ·
-  <a href="apps/office-web/README.pt-BR.md">🎮 Guia do escritório</a>
-</p>
+## O que já existe e o que ainda não
 
-![Visão da sala virtual do AIOffice com projetos e agentes de demonstração](apps/office-web/docs/screenshots/readme-office.png)
+| Parte | Situação |
+|---|---|
+| Escritório 3D: planta, salas, móveis, paredes, estilos visuais, logo | pronto |
+| Prédio com andares e regra de quem fica em qual sala | pronto |
+| Agentes reais do Claude Code e do Codex aparecendo como bonecos, com a conversa de cada um | pronto |
+| Falar com os agentes (instrução com recibo, níveis de permissão, aprovação por ação) | pronto para Claude Code e Codex |
+| Cotas das IAs na parede e no painel | pronto |
+| Aplicativo de computador com atualização | pronto (Windows e Linux; macOS depende de assinatura Apple) |
+| Controle pelo celular e acesso remoto seguro | ainda não |
+| Terminal ao vivo dentro do escritório | ainda não |
+| Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
+| Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
 
-> As telas do aplicativo foram capturadas no simulador local. A prévia da extensão é ilustrativa. Projetos, agentes e atividades mostrados aqui são fictícios.
+Quem vem da 2.x: a 3.x é um programa novo. Ela **não tem** o terminal interativo, a linha de comando, a extensão
+do Chrome nem o acesso por rede da 2.x. Os escritórios 2D antigos não são convertidos; os arquivos deles ficam
+intactos na pasta de dados, e a 3.x grava os dela numa subpasta separada (`office3`).
 
-## Downloads
+## Rodar a partir do código
 
-Estes links sempre apontam para a **última release publicada**. Uma mudança no código só aparece aqui depois que os builds correspondentes passam e os arquivos são publicados. Consulte também a página de [releases](https://github.com/IAPro-Community/AIOffice/releases/latest) para notas, checksums e arquivos da versão.
+Precisa de Node 22.6 ou mais novo.
 
-| Sistema | Pacote | Download |
+```bash
+npm install
+npm run dev        # central em http://127.0.0.1:4850 e tela em http://127.0.0.1:4851
+```
+
+- Só a tela, sem central: `npm run dev:office`. A tela grava no navegador e mostra agentes de demonstração (marcados como demo).
+- Tudo numa porta só: `npm run build` e depois `npm run start`. A central serve a tela pronta em `http://127.0.0.1:4850`.
+- Conferir: `npm run verify` (tipos, testes e montagem).
+- Dados da central: pasta `.data` na raiz (mude com `AIOFFICE_V3_DATA`). Fica fora do git.
+- Na primeira vez que a tela encontra a central, os andares que estavam só no navegador são copiados para ela (uma vez; nada é apagado do navegador).
+
+## Aplicativo de computador (`apps/desktop`)
+
+Uma janela que liga a central num processo auxiliar e abre a tela. Não precisa de Node instalado.
+
+```bash
+npm run desktop:dev            # abre o aplicativo a partir do código
+npm run desktop:build          # monta o aplicativo sem instalador (dist/installers)
+npm run desktop:package:linux  # AppImage e DEB
+npm run desktop:package:win    # instalador do Windows
+npm run desktop:verify         # tudo acima conferido: tipos, testes, montagem e testes do aplicativo
+node scripts/desktop-smoke.mjs linux   # abre o aplicativo montado numa pasta temporária e confere que o escritório abriu
+```
+
+- A central do aplicativo usa a porta 4850; se estiver ocupada (por exemplo pela central de desenvolvimento), usa outra livre.
+- Dados: subpasta `office3` da pasta de dados do AIOffice (`~/.config/AIOffice` no Linux, `%APPDATA%\AIOffice` no Windows).
+  O diagnóstico fica em `aioffice.log` na mesma pasta. Menu Ajuda abre as duas.
+- A janela só navega dentro da central local, não abre outras janelas, recusa pedidos de câmera, microfone e afins,
+  e só carrega o que vem da própria central.
+
+### Atualização
+
+O aplicativo 3.x usa o mesmo identificador, o mesmo nome e os mesmos arquivos de release da 2.x. Por isso quem tem a 2.4.x
+instalada recebe a 3.x pelo atualizador que já tem, sem reinstalar nada à mão.
+
+| Instalação | Como atualiza |
+|---|---|
+| Windows | Baixa o `AIOffice-Setup.exe` da release oficial, confere tamanho e SHA-256 e abre o instalador |
+| Linux AppImage | Atualização embutida, pelo `latest-linux.yml` da release |
+| Linux DEB | Manual: baixar o DEB novo e instalar pelo gerenciador de pacotes |
+| macOS | Desligada enquanto não houver assinatura Apple |
+
+Nada é baixado nem instalado sem a pessoa confirmar. `AIOFFICE_DISABLE_UPDATES=1` desliga a consulta.
+
+Publicar uma versão: `npm run release` mostra o que sairia; `npm run release -- --publish` envia a tag `v<versão>` e a
+automação monta, confere e publica os instaladores. Só o Fernando autoriza. Uma release de manutenção da 2.x, feita a partir
+da branch `v2`, não pode ser marcada como "latest": isso esconderia a 3.x de quem está atualizando.
+
+## Central (`apps/hub`)
+
+Escuta só em `127.0.0.1`. Guarda os andares e o prédio em arquivos, lê as sessões do Claude Code e do Codex
+desta máquina (só leitura) e mostra cada uma como um agente. Não faz chamadas para fora da máquina.
+
+| Variável | Padrão | Para quê |
 |---|---|---|
-| Windows x64 | Instalador `.exe` | [Baixar AIOffice-Setup.exe](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Setup.exe) |
-| Windows x64 | Extensão do Chrome `.zip` (modo desenvolvedor) | [Baixar AIOffice-Chrome-Extension.zip](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Chrome-Extension.zip) |
-| macOS Apple silicon (M1/M2/M3/M4) | Temporariamente indisponível; build assinado pendente | — |
-| macOS Intel | Temporariamente indisponível; build assinado pendente | — |
-| Linux x64 | AppImage portátil | [Baixar AIOffice-Setup-Linux-x64.AppImage](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Setup-Linux-x64.AppImage) |
-| Linux x64 | Pacote Debian/Ubuntu `.deb` | [Baixar AIOffice-Setup-Linux-x64.deb](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Setup-Linux-x64.deb) |
+| `AIOFFICE_V3_PORT` | `4850` | Porta da central |
+| `AIOFFICE_V3_DATA` | `.data` na raiz (no aplicativo instalado: `office3` na pasta de dados do AIOffice) | Pasta dos andares e do prédio |
+| `AIOFFICE_V3_DEMO` | `auto` | `auto`: agentes de demonstração só quando não há nenhum real. `1`: sempre. `0`: nunca |
+| `AIOFFICE_V3_MAX_AGENTS` | `12` | Quantos agentes reais aparecem (os mais recentes) |
+| `AIOFFICE_V3_RECENT_HOURS` | `6` | Sessão parada há mais tempo que isso não aparece |
+| `AIOFFICE_V3_CLAUDE_DIR` | `~/.claude/projects` | Sessões do Claude Code. `off` desliga |
+| `AIOFFICE_V3_CODEX_DIR` | `~/.codex/sessions` | Sessões do Codex. `off` desliga |
+| `AIOFFICE_V3_CLAUDE_JSON` | `~/.claude.json` | De onde sai a cota do Claude Code (cache de uso). `off` desliga |
+| `AIOFFICE_V3_QUOTA_LIVE` | `~/.habblaud/usage` | Números de cota ao vivo gravados por um AIOffice 2.x instalado, quando existem. `off` desliga |
+| `AIOFFICE_V3_AGY` | `~/.local/bin/agy` | Executável do Antigravity. `off` desliga a consulta |
+| `AIOFFICE_V3_OPENBOT` | `~/.config/OpenBot` | Perfis registrados do Claude e Codex. `off` desliga |
+| `AIOFFICE_V3_OMP_DB` | `~/.omp/agent/agent.db` | Histórico de uso OMP. `off` desliga |
+| `AIOFFICE_V3_OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | Consumo agregado do OpenCode. `off` desliga |
+| `AIOFFICE_V3_GO_KEY_FILE` | desativado | Caminho do arquivo protegido com a chave do OpenCode Go, fora do projeto |
+| `AIOFFICE_V3_QUOTA_DIR` | `quotas` na pasta de dados | Relatórios JSON locais. `off` desliga |
+| `AIOFFICE_V3_STATIC` | ligado | `0` para não servir a tela pronta de `apps/office/dist` |
+| `AIOFFICE_V3_TALK` | ligado | `off` desliga a entrega de instruções a agentes reais |
+| `AIOFFICE_V3_CLAUDE_BIN` | procura no `PATH` | Caminho do programa `claude` usado para entregar instruções. `off` desliga só o Claude Code |
+| `AIOFFICE_V3_TALK_MODEL` | o da conta | Modelo dos turnos do Claude Code abertos pela central (ex.: `sonnet`, `haiku`) |
+| `AIOFFICE_V3_CODEX_BIN` | procura no `PATH` | Caminho do programa `codex` usado para entregar instruções. `off` desliga só o Codex |
+| `AIOFFICE_V3_CODEX_MODEL` | o da conta | Modelo dos turnos do Codex abertos pela central |
 
-Os pacotes macOS continuam temporariamente indisponíveis até que uma compilação assinada com Developer ID e notarizada passe pela validação de assinatura, Gatekeeper e ticket da Apple. O atualizador automático do macOS só é habilitado em builds assinadas e notarizadas. No Linux, a atualização em segundo plano é compatível com o AppImage; o `.deb` é atualizado pelo gerenciador de pacotes. No Windows, o app consulta releases em background, sem recarregar a página, e valida o instalador pelo SHA-256 publicado pelo GitHub antes de pedir confirmação para instalá-lo. Reenviar instaladores à mesma tag mantém o número da versão e não aciona o atualizador interno; ele só oferece uma versão superior. O instalador Windows ainda pode exibir SmartScreen enquanto não houver certificado Authenticode.
+Limites de hoje, de propósito:
 
-O desktop inclui o runtime Node e inicia o servidor e a interface local. Em **Sobre → Ferramentas de IA**, você pode instalar ou atualizar Codex, Claude Code e OMP dentro do perfil privado do AIOffice; isso não muda o `PATH` global. A autenticação abre o CLI oficial em um terminal interativo, e você entra na conta diretamente com o fornecedor. O AIOffice não recebe nem armazena essas credenciais. Uma confirmação permite reiniciar o aplicativo para ativar um CLI recém-instalado. Ao abrir o desktop, o AIOffice instala ou atualiza automaticamente suas pontes de mensagens do Claude Code e OMP; Codex usa a CLI instalada ou uma cópia oficial já encontrada. Não é preciso manter comandos `npm run` abertos no desktop. Sessões Claude/OMP já abertas podem precisar ser recarregadas ou reabertas. No Docker, o envio ao Codex ainda exige o auxiliar executado no host.
+- Instrução a agente real: sessões do Claude Code e do Codex, sempre por uma cópia da conversa (ver "Falar com os agentes").
+  Os outros provedores continuam só para observar; o pedido volta recusado, com o motivo.
+  Agentes de demonstração simulam a entrega e dizem que é simulação.
+- O texto das sessões passa por um filtro que esconde chaves e senhas antes de ir para a tela, e fica só na memória
+  (até 1.500 eventos por agente). Nada das sessões é gravado em disco pela central.
+- Pedido de permissão do Claude Code não aparece no arquivo da sessão, então a central não sabe quando ele espera um "sim".
+- Recibos de comando ficam só na memória e somem quando a central reinicia.
 
-## Extensão do Chrome
+## Pastas e donos
 
-A extensão coloca a atividade do AIOffice no painel lateral do Chrome no Windows. Ela agrupa eventos por projeto, filtra por projeto e tipo, mostra os personagens pixel art e permite abrir a sessão do agente ou enviar uma instrução para a fila local do AIOffice.
-
-![Prévia ilustrativa do painel lateral do AIOffice com agentes e atividades fictícias](apps/office-chrome-extension/docs/readme-preview.svg)
-
-Para instalar, primeiro instale o AIOffice Desktop: o instalador registra o conector Native Messaging usado pela extensão. Depois baixe e extraia o ZIP, abra `chrome://extensions`, ative **Modo do desenvolvedor** e escolha **Carregar sem compactação** na pasta extraída que contém `manifest.json`. Fixe o AIOffice na barra para abrir o painel. O tutorial também fica em **Configurações → Extensão para Chrome** e no [guia da extensão](apps/office-chrome-extension/README.md).
-
-Se o AIOffice já estiver aberto, a extensão reutiliza o serviço. Se estiver fechado, pode iniciá-lo em segundo plano; o ícone na bandeja do Windows permite voltar ao aplicativo. As notificações chegam enquanto o Chrome está aberto, e cada tipo de atividade pode ser configurado. A extensão requer o AIOffice Desktop no Windows e não é distribuída pela Chrome Web Store.
-
-## O que você encontra no AIOffice
-
-- **Escritório visual:** salas por projeto, agentes em pixel art, subagentes, tarefas, esperas por shell e feed de atividade.
-- **Acompanhamento de sessões:** lê sessões locais de Claude Code, Codex e OMP; integrações e capacidades variam por ferramenta.
-- **Controles pelo escritório:** acompanha pedidos de permissão e permite enviar mensagens conforme a bridge de cada provedor esteja instalada e ativa.
-- **Orquestrador-Maestro:** roteamento de intenções, limites e registro de decisões operacionais em `DEV/`.
-- **OpenOrq:** mediação de escritas, controle de subprocessos e armazenamento local de credenciais BYOK.
-- **Aplicativo desktop:** janela nativa Electron com servidor local integrado, diagnóstico e fluxo de atualização próprio.
-
-![Detalhes de um agente, tarefas, shells e atividade recente](apps/office-web/docs/screenshots/readme-agent.png)
-
-### Configurações e temas
-
-Escolha paleta, cenário, calendário de datas comemorativas, horários e idioma.
-
-![Configurações do AIOffice com paletas, cenários e programação por horário](apps/office-web/docs/screenshots/readme-settings.png)
-
-## Começar
-
-### Usar o aplicativo desktop
-
-Baixe o pacote correspondente ao seu sistema na tabela acima e abra **AIOffice**. O aplicativo sobe a interface local em `http://127.0.0.1:4747` automaticamente. O instalador inclui o runtime necessário; não precisa instalar Node.js para executar o desktop. Os instaladores macOS estão temporariamente indisponíveis. No Linux, marque o AppImage como executável (`chmod +x AIOffice-Setup-Linux-x64.AppImage`) e abra-o; o `.deb` pode ser instalado por um gerenciador de pacotes Debian/Ubuntu.
-
-### Executar pelo código-fonte
-
-**Requisitos:** Node.js `>=22.12` e npm `>=10`.
-
-```bash
-git clone https://github.com/IAPro-Community/AIOffice.git
-cd AIOffice
-npm run setup
-npm run start:office
-```
-
-Abra [http://localhost:4747](http://localhost:4747). Para subir pelo Docker, use `npm --prefix apps/office-web run docker:up`.
-
-O setup instala dependências, prepara os pacotes e verifica a camada do Orquestrador-Maestro. Em **Configurações → Orquestrador-Maestro**, a busca por atualização acontece em segundo plano; aplicar uma atualização exige clicar no botão. O atualizador **Sobre** acompanha as releases do AIOffice.
-
-Para preparar uma tarefa no terminal, o padrão mostra apenas o roteamento:
-
-```bash
-npm start -- "Extrair design tokens e cores do aplicativo"
-```
-
-O executor de fallback do Maestro exige a opção explícita `--maestro-fallback`; esse fluxo é demonstrativo e aprova automaticamente escritas de artefatos no workspace.
-
-## Acesso pelo celular
-
-O painel local pode criar um Cloudflare Quick Tunnel a pedido do usuário em **Configurações → Acesso pelo celular**. Instale [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) e deixe-o disponível no `PATH` do AIOffice. O túnel não inicia automaticamente. Depois de iniciar, abra no telefone o link HTTPS ou o QR atual e digite o código de seis caracteres gerado no painel. O código vale por cinco minutos e um único login; não é incluído no link nem no QR.
-
-O acesso passa pela infraestrutura Cloudflare e fica disponível pela internet enquanto o computador, o AIOffice e o túnel estiverem ativos. Compartilhe link e código com cuidado. Se o Chrome exibir um aviso de site perigoso, não prossiga nem informe o código. A sessão remota tem controles por dispositivo e expira em até 12 horas; parar ou reiniciar o servidor encerra as sessões.
-
-## Compilar e verificar
-
-```bash
-npm run desktop:dev
-npm run desktop:build
-npm run desktop:package:win
-npm run desktop:package:mac:x64
-npm run desktop:package:mac:arm64
-npm run desktop:package:linux
-npm run desktop:verify
-```
-
-Cada instalador deve ser criado no sistema operacional correspondente. O workflow atual verifica e empacota Windows x64 e Linux x64; os builds macOS não são agendados até que a assinatura e a notarização Apple possam ser validadas. A publicação mantém a release em rascunho até conferir nomes, tamanhos e SHA-256 dos cinco assets, incluindo o ZIP da extensão. Authenticode é opcional. Consulte [DEV/DESKTOP.md](DEV/DESKTOP.md) para detalhes, requisitos e limites atuais.
-
-## Integrações
-
-| Ferramenta | O que aparece no escritório | Observações |
+| Pasta | O que é | Dono |
 |---|---|---|
-| Claude Code | Sessões, atividade, histórico, uso e recursos de mensagem/permissão | O desktop instala/verifica o plugin e pode instalar/atualizar o CLI oficial. Login feito no terminal do fornecedor. Sessões abertas podem precisar de `/reload-plugins`. |
-| Codex CLI / app | Sessões, histórico, atividade, uso e mensagens locais | O desktop pode instalar/atualizar o CLI oficial e usa `codex queue`; aprove os hooks em `/hooks` para eventos e aprovações. No Docker, mantenha `npm run codex:bridge` no host. |
-| oh-my-pi (OMP) | Sessões, histórico, atividade e mensagens | O desktop pode instalar/atualizar o CLI oficial e instala/atualiza a extensão do AIOffice; em sessões antigas, feche e abra de novo. `omp:install` continua disponível no modo Node. |
-| Google Antigravity | Sessões, atividade e envio de mensagens pela integração local | O desktop instala o hook do AIOffice se encontrar o perfil Gemini; enviar mensagem exige um hook validado e ativo. |
+| `packages/protocol` | Formatos combinados: agentes, linha do tempo, comandos, API da central | Arquiteto |
+| `apps/hub` | Central local: grava escritórios, lê agentes reais, recibos de comando | Agentes (primeira versão feita pelo Arquiteto) |
+| `apps/office/src/editor` | Editor 3D: cena, catálogo, estilos, pintura, logo, bonecos | 3D |
+| `apps/office/src/app` | Casca: conversa com a central, gravação, prédio (andares, quem fica onde), costuras | Arquiteto |
+| `apps/office/src/agents` | Painel de agentes: lista, sessão, instrução com recibo | Arquiteto |
+| `apps/office` (resto) | `index.html`, `main.ts`, `package.json`, `vite.config.ts` | Arquiteto |
+| `apps/desktop` | Aplicativo de computador: liga a central, abre a tela, atualiza | Arquiteto |
+| `packages/pixel-art` | Gerador de bonecos em pixel art, marca e quadros herdados da linha 2.x (MIT) | Arquiteto |
 
-Devin, OpenCode, Freebuf e Gemini CLI não têm integração de sessões e mensagens de ponta a ponta. Uma conexão MCP também não equivale à leitura de uma sessão de CLI.
+Cada um mexe só na sua pasta. Mudança de contrato (`packages/protocol`,
+`apps/office/src/app/contracts.ts`) passa pelo Arquiteto.
 
-## Estrutura
+## Como as partes conversam
 
-```text
-apps/
-  office-web/       Habblaud: interface React/Vite e servidor HTTP/SSE
-  office-desktop/   Shell Electron e ciclo de atualização
-  office-cli/       CLI e host de orquestração
-packages/
-  maestro-contract/ Contratos e roteamento de intenções
-  policy-broker/    Mediação de escritas e diffs
-  rpc-proxy/        Controle de subprocessos
-  credential-store/ Cofre local de credenciais
-  runtime/          Adaptadores de runtime e subagentes
-DEV/                Contexto, especificações, decisões e verificações
+```
+ tela (janela do aplicativo ou navegador)        central (127.0.0.1:4850)
++-------------------------------+               +---------------------------+
+| editor 3D   <-- costura -->   |   /api/...    | escritórios (JSON+revisão)|
+| casca  (grava, busca agentes) | <-----------> | agentes, linha do tempo   |
+| painel de agentes             |               | comandos com recibo       |
++-------------------------------+               +------------+--------------+
+                                                             | só leitura
+                                                 sessões do Claude Code, Codex...
 ```
 
-O escritório visual é baseado no [Habblaud](https://github.com/marmottajr/habblaud) (MIT). Outros projetos-base e licenças estão documentados em [`apps/office-web/README.md`](apps/office-web/README.md) e nos avisos de terceiros que acompanham o aplicativo.
+## Falar com os agentes
 
-## Segurança e privacidade
+Clicar num boneco (ou no nome dele) abre a conversa, já com o cursor na caixa de instrução (no computador).
+Vale para sessões do Claude Code e do Codex, com a central ligada e o programa de cada um instalado.
 
-- O servidor local aceita conexões de loopback por padrão; não exponha a porta HTTP diretamente à rede.
-- O acesso remoto é opcional e usa um túnel Cloudflare, com autenticação por código temporário de uso único.
-- A integração de cada ferramenta lê dados locais conforme suas capacidades; não confunda disponibilidade no `PATH` com conta autenticada.
-- Chaves BYOK ficam armazenadas localmente no cofre do AIOffice. O túnel móvel encaminha tráfego pela infraestrutura Cloudflare.
+```
+ você escreve --> central --> claude -p --resume <sessão> [--fork-session]   (um processo por turno)
+                     |        codex exec <fork|resume> <sessão>
+                     | recibo             +--> grava a resposta no arquivo da conversa (é o programa do provedor que grava)
+                     v                                   |
+                   tela  <------ leitura de sempre ------+
 
-Veja também [`DEV/CONTEXT.md`](DEV/CONTEXT.md), [`DEV/VERIFY.md`](DEV/VERIFY.md) e [`DEV/DESKTOP.md`](DEV/DESKTOP.md).
+ nível "rodar comandos" (só Claude Code):
+ agente quer agir --> central segura --> cartão na tela --> você aprova ou recusa --> central responde ao agente
+                                            (sem resposta em 15 min: negado)
+```
 
-## Changelog e licença
+- A central nunca escreve numa sessão que não abriu. A primeira instrução a um agente abre uma **cópia** da conversa dele
+  (mesma memória, mesma pasta); as seguintes continuam nessa cópia. O agente original segue o trabalho e não vê a instrução.
+  A cópia aparece na lista como `Conversa: <nome>` e o painel vai para ela sozinho.
+  A cópia usa o mesmo boneco do agente original.
+- Níveis por instrução, escolhidos na tela. O padrão é sempre o mais contido.
 
-Veja as notas em [`CHANGELOG.md`](CHANGELOG.md). O projeto é distribuído sob licença [MIT](LICENSE); projetos-base podem manter licenças próprias.
+  | Nível | Claude Code | Codex |
+  | --- | --- | --- |
+  | **Só conversar** | Lê arquivos do projeto, não altera nada | Área isolada só de leitura; lê arquivos com comandos de leitura |
+  | **Editar arquivos** | Cria e edita só dentro da pasta do projeto, sem terminal | Cria, edita e roda comandos só dentro da pasta, em área isolada e sem internet; sem aprovação por ação |
+  | **Rodar comandos** | Terminal e arquivos; cada ação que muda algo espera a sua decisão na tela | Não existe (o Codex não tem como pedir aprovação neste modo) |
+
+- Rodar comandos (Claude Code): o agente pede, a central segura o pedido e a tela mostra um cartão com o comando ou o arquivo
+  por inteiro. Aprovar vale só para aquela ação: a decisão vai presa ao pedido e ao conteúdo exato dele, e a central recusa se
+  não for o mesmo. Sem resposta em 15 minutos, a central nega. Leitura dentro da pasta do projeto (ex.: `ls`) passa sem pedir.
+  Segredos no texto do pedido são ocultados e textos longos são cortados; a tela avisa nos dois casos.
+- Fixo em todos os níveis: sem conectores, sem abrir páginas, nada aprovado sozinho, nenhuma opção que pule permissões.
+  Fora do nível de comandos, o que pediria aprovação é negado e o recibo conta quantas ações ficaram de fora.
+  O texto vai pela entrada padrão, nunca pela linha de comando.
+- Um turno por vez em cada conversa, no máximo dois ao mesmo tempo no total. O resto espera na fila (vence em 60 minutos).
+  Antes de existir a cópia, a central espera o agente original parar. Um turno é encerrado depois de 30 minutos.
+  A central verifica a fila mesmo com a aba fechada. Reiniciar a central descarta a fila e os recibos.
+  Se a cópia desaparecer, a central cancela as mensagens que aguardavam nela. Confira o destino antes de reenviar.
+- O histórico registra a tentativa de edição e só indica arquivo alterado quando chega o resultado correspondente com sucesso.
+- "Interromper" só existe na conversa aberta pela central e encerra só o turno dela. O que estava na fila continua.
+  Também aparece enquanto um pedido de aprovação está aberto.
+- Painel: pedidos prontos (preenchem a caixa, você confere antes de enviar), filtro da conversa (tudo, conversa, ferramentas)
+  e busca. O balão em cima do boneco acompanha o envio.
+- A central guarda apenas quais conversas ela abriu (`talks.json` na pasta de dados: identificadores, sem texto e sem pasta).
+- Código: `apps/hub/src/talk.ts` (chamadas do Claude Code e do Codex), `apps/hub/src/deliver.ts` (cópia, fila, recibos,
+  pedidos de aprovação), `apps/office/src/agents/panel.ts` (caixa de instrução e cartão de aprovação).
+
+Limites conhecidos:
+
+- Sessão de agente do OpenBot: quem responde é uma cópia rodando no Claude Code puro, sem as ferramentas do OpenBot.
+  O agente vivo do OpenBot não recebe a ordem. Isso pede um adaptador próprio do OpenBot.
+- Cada instrução relê a conversa inteira: em conversa longa, gasta cota na mesma proporção.
+- Codex: sem aprovação por ação. No nível de edição ele roda comandos dentro da pasta sem perguntar, e em qualquer nível
+  consegue ler arquivos fora da pasta do projeto.
+- Pedido de aprovação vive na memória da central: reiniciar a central nega o que estava aberto.
+- Antigravity, OpenCode, OMP e os demais: só observar.
+
+- O editor não fala com a central. Ele recebe o documento, avisa quando muda e recebe a lista de agentes.
+  Contrato: `apps/office/src/app/contracts.ts`.
+- A central guarda o documento do escritório sem interpretar o conteúdo. Contrato: `packages/protocol/src/api.ts`.
+- Agentes, eventos, comandos e recibos: `packages/protocol/src/agents.ts`.
+
+## Prédio
+
+- Um documento do editor é um andar. As salas são áreas com nome dentro do andar (`rooms` no documento).
+- O prédio é a ordem dos andares mais as regras de quem fica onde. É da casca e fica em `/api/building`
+  (ou no navegador, sem a central).
+- Onde cada agente fica: fixado por você > esperando resposta vai para a recepção > livre vai para copa ou lounge >
+  sala do projeto dele > sala de projeto livre > uso geral. Agente desligado não aparece.
+- A casca manda para o editor só os agentes do andar aberto, cada um com a sala (`roomId`). O editor obedece.
+
+## Cotas das IAs
+
+Quanto resta do plano de cada IA, dentro do escritório: nos tubos e no quadro de cota da parede (peças do editor),
+no botão "Cotas" da barra de cima e no painel que abre ao tocar em qualquer um deles.
+
+- A tela pede `/api/quotas` a cada 30 segundos. As setas no painel trocam as leituras na parede, quatro por página.
+- Claude Code e Codex usam os registros de uso locais, incluindo os perfis cadastrados no OpenBot. OMP usa seu histórico de limites. As leituras podem representar a mesma assinatura e não são somadas.
+- O Antigravity usa a sessão da própria ferramenta para consultar `/usage`. A central só aceita resultados com zero turnos e separa Gemini de Claude + GPT. A ferramenta pode se atualizar automaticamente.
+- O OpenCode informa localmente o total de sessões e tokens de todos os provedores. O [OpenCode Go](https://opencode.ai/docs/console/go/#usage) aceita consulta autenticada dos limites de 5 horas, semana e ciclo mensal. A central só consulta o Go se houver arquivo de chave configurado.
+- As duas consultas externas rodam em segundo plano, no máximo uma vez a cada cinco minutos por fonte. Uma falha marca a leitura anterior como antiga.
+- Outras ferramentas podem fornecer relatórios em arquivos `.json` de até 64 KiB na pasta de cotas. Cada arquivo representa uma conta. Exemplo fictício com horários em milissegundos desde 1970 e percentual **usado**.
+
+```json
+{"provider":"hermes","readAt":1800000000000,"windows":[{"kind":"week","usedPercent":35,"resetsAt":1800604800000}]}
+```
+
+- Provedores aceitos em `apps/hub/src/quota-local.ts` e períodos em `packages/protocol/src/api.ts`. A leitura precisa estar no passado e a renovação no futuro. Sem relatório, esses provedores não têm consulta automática.
+- Da conta só saem os números, o nome do plano e um identificador embaralhado. E-mail e identificador real ficam de fora.
+- A tela mostra o que resta: até 25% é "Atenção", até 10% é "Quase no fim", 0 é "Acabou"
+  (`QUOTA_LOW_LEFT` e `QUOTA_CRITICAL_LEFT` em `packages/protocol/src/api.ts`, usados pela parede e pelo painel).
+- Janela que já renovou some em vez de virar 0%. Leitura com mais de 30 min aparece como antiga, escrita "resta até X%":
+  dentro da mesma janela o uso só sobe, então o número velho é o teto.
+- Sem nenhuma leitura real, aparecem contas de exemplo marcadas como demo (segue `AIOFFICE_V3_DEMO`).
+- Costura com o editor: `setQuotas(contas, agora)` e `onQuotaPick()` em `apps/office/src/app/contracts.ts`.
+
+## Regras do projeto
+
+- A central escuta só em `127.0.0.1`. Acesso remoto ainda não existe; quando existir, passa por pareamento e permissões próprias, nunca abrindo a central para a rede.
+- A tela só oferece o que o adaptador do agente declara em `capabilities`. Nada de botão que finge.
+- Texto vindo de agente é dado: vai para a tela como texto puro, nunca como HTML nem como ordem.
+- Código TypeScript sem `enum` nem atalhos de construtor; imports com `.ts` no fim. O Node roda os arquivos direto.
+- Sem dependência nova sem combinar com o Arquiteto.
+- Sem commit, push, release ou deploy sem autorização do Fernando.

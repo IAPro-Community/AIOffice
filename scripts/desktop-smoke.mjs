@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -47,18 +47,15 @@ async function freePort() {
 
 const app = executable();
 if (!app) throw new Error(`Unpacked AIOffice executable not found for ${target} under ${root}.`);
+// Tudo numa pasta temporária: o teste nunca toca nos dados de um AIOffice instalado nesta máquina.
 const tempRoot = mkdtempSync(join(tmpdir(), 'aioffice-desktop-smoke-'));
 const home = join(tempRoot, 'home');
 const appData = join(tempRoot, 'appdata');
 const userData = join(appData, 'AIOffice');
 const localAppData = join(tempRoot, 'localappdata');
 const xdgConfig = join(tempRoot, 'config');
-mkdirSync(home, { recursive: true });
-mkdirSync(appData, { recursive: true });
-mkdirSync(userData, { recursive: true });
-mkdirSync(localAppData, { recursive: true });
-mkdirSync(xdgConfig, { recursive: true });
-mkdirSync(join(home, '.gemini'), { recursive: true });
+for (const dir of [home, appData, userData, localAppData, xdgConfig]) mkdirSync(dir, { recursive: true });
+const port = await freePort();
 const env = {
   ...process.env,
   HOME: home,
@@ -68,11 +65,13 @@ const env = {
   XDG_CONFIG_HOME: xdgConfig,
   AIOFFICE_DESKTOP_SMOKE: '1',
   AIOFFICE_DESKTOP_SMOKE_USERDATA: userData,
-  ORQUESTRADOR_ALLOW_ROOT_INSTALL: '1',
-  HABBLAUD_PORT: String(await freePort()),
-  HABBLAUD_UPDATE_CHECK: '0',
+  AIOFFICE_DISABLE_UPDATES: '1',
+  AIOFFICE_V3_PORT: String(port),
+  AIOFFICE_V3_TALK: 'off',
+  AIOFFICE_V3_QUOTA_LIVE: 'off',
   ELECTRON_NO_UPDATER: '1',
 };
+delete env.AIOFFICE_V3_DATA;
 const args = ['--enable-logging=stderr'];
 if (target === 'linux') args.push('--no-sandbox');
 if (target === 'darwin' || target === 'macos') args.push('--disable-gpu');
@@ -86,7 +85,7 @@ const append = (chunk, stream) => {
 };
 child.stdout?.on('data', (chunk) => append(chunk, process.stdout));
 child.stderr?.on('data', (chunk) => append(chunk, process.stderr));
-const timeoutMs = 240_000;
+const timeoutMs = 120_000;
 const timer = setTimeout(() => child.kill(), timeoutMs);
 const code = await new Promise((resolve, reject) => {
   child.once('error', (error) => { clearTimeout(timer); reject(error); });
@@ -94,8 +93,11 @@ const code = await new Promise((resolve, reject) => {
 });
 const logFile = join(userData, 'aioffice.log');
 const log = existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
-if (code !== 0 || !log.includes('Local AIOffice services are ready') || !log.includes('Desktop window is ready to show.')
-  || !log.includes('Hook de mensagens do Antigravity instalado/atualizado')) {
-  throw new Error(`Packaged desktop smoke failed (exit ${code ?? 'unknown'}).\n${output}\n--- aioffice.log ---\n${log.slice(-24_000)}`);
+const expected = [`Hub ready at http://127.0.0.1:${port}`, 'Desktop window is ready to show.', 'Desktop smoke passed'];
+const missing = expected.filter((line) => !log.includes(line));
+const wroteOfficeData = existsSync(join(userData, 'office3'));
+if (code !== 0 || missing.length || !wroteOfficeData) {
+  throw new Error(`Packaged desktop smoke failed (exit ${code ?? 'unknown'}; missing: ${missing.join(' | ') || 'nothing'}; data folder: ${wroteOfficeData}).\n${output}\n--- aioffice.log ---\n${log.slice(-24_000)}`);
 }
-console.log(`Packaged ${target} app started its local services and loaded the UI successfully.`);
+if (process.env.AIOFFICE_DESKTOP_SMOKE_KEEP !== '1') rmSync(tempRoot, { recursive: true, force: true });
+console.log(`Packaged ${target} app started its local hub and loaded the screen successfully.`);

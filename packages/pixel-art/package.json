@@ -1,0 +1,8 @@
+{
+  "name": "@aioffice3/pixel-art",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Gerador de bonecos em pixel art e imagens da marca, herdados da linha 2.x (base Habblaud, MIT). A tela usa pelo atalho @aioffice."
+}

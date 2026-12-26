@@ -1,35 +1,30 @@
 # DEV — Índice: AIOffice
 
-Hierarquia de documentação operacional do projeto AIOffice.
+Documentação de trabalho do AIOffice. A `main` é a linha 3.x (escritório 3D). A linha 2.x e a documentação dela
+estão na branch `v2`.
 
-## Ordem de Leitura Obrigatória
+## Ordem de leitura
 1. `DEV/INDEX.md` — este mapa
-2. `DEV/HANDOFF.md` — estado operacional e próximo passo
-3. `DEV/CONTEXT.md` — contexto do produto, arquitetura e decisões vigentes
-4. `DEV/SPECS/ACTIVE.md` — contrato vivo da fase ativa
-5. `DEV/VERIFY.md` — matriz e evidências de verificação
-6. `DEV/WORKLOG.md` — log cronológico de trabalho
+2. `DEV/HANDOFF.md` — estado atual e próximo passo
+3. `DEV/CONTEXT.md` — o que é o produto, como as partes se encaixam, decisões que valem
+4. `DEV/SPECS/ACTIVE.md` — o que está sendo construído agora e o que falta
+5. `DEV/VERIFY.md` — o que foi conferido, com evidência
+6. `DEV/WORKLOG.md` — registro do que mudou
 
-## Mapa de Documentação
-| Caminho | Papel | Status |
+## Mapa
+| Caminho | Papel | Situação |
 |---|---|---|
-| `DEV/INDEX.md` | Índice geral e mapa da pasta `DEV/` | Ativo |
-| `DEV/CONTEXT.md` | Arquitetura dos 5 pilares, decisões vigentes e restrições | Ativo |
-| `DEV/SPECS/ACTIVE.md` | Especificação técnica, roadmap e critérios ativos, incluindo logos de provedores e temas V1/V2 do mapa | Ativo |
-| `DEV/ADR/ADR-0001-omp-message-delivery.md` | Decisão sobre polling, envio e ACK da extensão OMP | Atual |
-| `DEV/ADR/ADR-0002-habblaud-update-policy.md` | Política para integrar Habblaud upstream, atualizar releases AIOffice e oferecer acesso remoto HTTPS | Atual |
-| `DEV/ADR/ADR-0003-antigravity-native-permissions.md` | Integração do Antigravity por hooks oficiais, mantendo as decisões de permissões no próprio produto | Atual |
-| `DEV/DESKTOP.md` | Execução, persistência, CLI NPM empacotada, instaladores, atualizações, assinatura e publicação do app Electron | Ativo |
-| `DEV/HANDOFF.md` | Estado operacional, evidências recentes e próxima ação segura | Ativo |
-| `DEV/UI-AUDIT-2026-10-13.md` | Auditoria da interface Habblaud, cobertura de provedores e roadmap de melhorias | Atual |
-| `DEV/VERIFY.md` | Critérios de aceitação, gates e evidências de validação, incluindo QA visual | Ativo |
-| `DEV/WORKLOG.md` | Registro conciso de mudanças, motivos e evidências | Ativo |
-| `README.md` | Apresentação pública, capturas, início rápido e downloads por sistema | Ativo |
-| `apps/office-web/README*.md` | Guias Habblaud em inglês, português, espanhol e francês | Ativo |
-| `apps/office-web/client/public/assets/providers/` | Logos SVG locais e notas de origem/licença dos provedores | Ativo |
+| `README.md` | Apresentação, como rodar, central, falar com agentes, cotas, aplicativo e atualização | Ativo |
+| `DEV/CONTEXT.md` | Produto 3.x, partes, donos, decisões vigentes | Ativo |
+| `DEV/SPECS/ACTIVE.md` | Fase ativa e roteiro | Ativo |
+| `DEV/DESKTOP.md` | Aplicativo de computador: como funciona, empacotar, atualizar, publicar | Ativo |
+| `DEV/ADR/ADR-0004-linha-3-na-main.md` | 3.x na `main`, 2.x na `v2`, mesmo canal de atualização | Vigente |
+| `DEV/HANDOFF.md`, `DEV/VERIFY.md`, `DEV/WORKLOG.md` | Estado, evidências e registro | Ativos |
+| `DEV/ADR/ADR-0001` a `ADR-0003`, `DEV/UI-AUDIT-2026-10-13.md` | Decisões e auditoria da linha 2.x | Histórico (vale para a branch `v2`) |
+
+Entradas antigas de HANDOFF, VERIFY e WORKLOG falam de caminhos `v3/...`: hoje é a raiz do repositório.
+Entradas anteriores a 25/12/2026 são da linha 2.x.
 
 ## Estado da release
-- Release latest v2.4.7: commit 1e1b18e5809460c23b536bd2b25fac473a9c7598; workflow 40627113405 passou e publicou cinco assets Windows/Linux e extensão. Hashes em DEV/VERIFY.md.
-- QA visual do painel de cotas no Chrome ainda pendente.
-- Release anterior v2.4.6: https://github.com/IAPro-Community/AIOffice/releases/tag/v2.4.6 no commit d04d4b1c9d825a8dde5d55a533bc756e107a339a.
-- A tentativa de tag `v2.4.5` não gerou release porque o workflow [40507831663](https://github.com/IAPro-Community/AIOffice/actions/runs/40507831663) falhou no gate de testes; a tag permanece sem assets. A v2.4.4 continua como release anterior publicada.
+- Última release pública: `v2.4.7` (linha 2.x, commit `1e1b18e`).
+- `v3.0.0`: preparada na `main`, **não publicada**. A tag depende do Fernando.

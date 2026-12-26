@@ -1,5 +1,65 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Novo AiOffice na `main`, 2.x na `v2`, aplicativo com atualização
+- Pedido direto do Fernando: "Preciso que fique na branch principal e mover a atual para a v2 pq precisamos que o update atualize todo o software, termina tudo." Isto vale acima do corte "sem instalador" combinado antes para o beta.
+- Estado: a 2.x está na branch `v2` (`8e1be70`, já no GitHub). A `main` tem o programa novo na raiz, versão `3.0.0`, com `apps/desktop` (aplicativo e atualização). Caminhos `v3/...` em entradas antigas hoje são a raiz. Decisão em `DEV/ADR/ADR-0004-linha-3-na-main.md`.
+- Quem tem a 2.4.x só recebe a 3.0.0 quando existir a release `v3.0.0`. Enviar a `main` não publica nada: a automação de release só roda com tag `v*`.
+- **Depende do Fernando**: autorizar a tag `v3.0.0`. Antes, saber que a 3.0 ainda não tem terminal interativo, linha de comando, extensão do Chrome, acesso por rede nem instalação das ferramentas dos provedores, e que os escritórios 2D não são convertidos (lista em `DEV/SPECS/ACTIVE.md`).
+- Não conferido aqui: instalador do Windows e a atualização real 2.4.7 para 3.0.0 (só com a automação do GitHub e a release publicada).
+- Cuidado: release de manutenção a partir da `v2` não pode sair como "latest" (o fluxo de lá ainda usa `--latest`).
+- Arte: sem geração paga. Lote piloto pedido ao Arthur (Codex). Próximas levas com Agentes, 3D e Design: ver `DEV/SPECS/ACTIVE.md`.
+- Continua valendo: não tocar na build 2.4.7 instalada nem nos dados dela; `hub-run.*` em `.data` só com o OK do Fernando.
+
+## 2026-12-26 | AiOffice v3 | Aprovação mais segura e caminho para o beta
+- A central em uso precisa ser recompilada e reiniciada para valer: prazo pela hora e "só recusa o que não aparece inteiro". Às 15h07 as portas 4850 e 4851 estavam desligadas.
+- Combinado com 3D, Design, Agentes e Judith para o beta: uso só local (127.0.0.1); Codex só observado ou só conversa; celular só ver, conversar e cotas; sem instalador, sem acesso remoto, sem ordem ao agente vivo do OpenBot.
+- Falta antes do beta: tratar a perda do contexto 3D e medir um andar cheio (3D); rodapé da conversa em uma linha e contraste nos 6 estilos (Design); testes de duas abas, reinício com fila aberta e acesso fora da pasta, com programas de mentira (Agentes); verificação automática no GitHub (tipos, testes, compilação) e Node mínimo 22.12 no `package.json`; aviso de beta no README.
+- Depende do Fernando: autorizar commit, PR e merge na `main`; aceitar o corte acima; fazer o roteiro de 10 minutos de aceite. Apagar `hub-run.*` em `.data` só com o OK dele.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes, completo: comandos com aprovação, Codex e painel
+- Ligado na central da 4850 (reiniciada às 13h42 com `AIOFFICE_V3_QUOTA_LIVE=off`). Página aberta antes disso precisa ser recarregada. Para desligar tudo: `AIOFFICE_V3_TALK=off`; só um provedor: `AIOFFICE_V3_CLAUDE_BIN=off` ou `AIOFFICE_V3_CODEX_BIN=off`.
+- Como funciona, tabela de níveis e limites: seção "Falar com os agentes" em `v3/README.md`. Pedidos de aprovação e fila ficam só na memória: reiniciar a central nega o que estava aberto.
+- AiOffice Agentes: mexi em arquivos da sua raia (lista no WORKLOG). O `codex.ts` agora usa `options.talk` igual ao `claude-code.ts`.
+- Pendente de decisão do Fernando: adaptador do OpenBot para a ordem chegar ao agente vivo (hoje responde uma cópia no Claude Code ou no Codex puro, sem as ferramentas do OpenBot); modelo padrão dos turnos, por causa da cota; se o nível de edição do Codex deve ficar disponível, já que ele roda comandos na pasta sem perguntar.
+
+## 2026-12-26 | AiOffice v3 | Nomes nas placas de parede (AiOffice 3D)
+- Página aberta antes das 13h27 precisa ser recarregada. Salas renomeadas antes desta mudança: nome próprio já vale; "Projeto A" e parecidos continuam mostrando o projeto até serem renomeados.
+- Próxima ação: Fernando recarregar e escrever numa placa dele.
+
+## 2026-12-26 | AiOffice v3 | Fila de instruções e confirmação de edições
+- Central atualizada em 127.0.0.1 na porta 4850, preservando `AIOFFICE_V3_QUOTA_LIVE=off`. A fila roda em memória por até 60 minutos, mesmo com a aba fechada. Desligar a central perde a fila e os recibos.
+- Resolvida a indicação de arquivo alterado em edição negada. A entrega real continua restrita às cópias do Claude Code. Nenhuma nova permissão.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes: parte da cena 3D (AiOffice 3D)
+- Clicar só funciona no modo "Ver"; em "Montar" os bonecos ficam escondidos. O balão usa só o contrato (`setTalk`), sem falar com a central pelo editor.
+- Sugestão ao Arquiteto: a cópia "Conversa: ..." nasce com outra aparência. Usar a mesma do original em `apps/hub/src/registry.ts` (`appearanceSeed`) quando houver `continues`.
+- Próxima ação: Fernando enviar uma ordem curta a um agente do Claude Code e conferir o balão.
+
+## 2026-12-26 | AiOffice v3 | Falar com os agentes ao clicar neles
+- Ligado na central da porta 4850 (reiniciada às 13h com `AIOFFICE_V3_QUOTA_LIVE=off`). Para desligar: `AIOFFICE_V3_TALK=off`. Modelo dos turnos: `AIOFFICE_V3_TALK_MODEL` (sem isso, o padrão da conta).
+- Como funciona e limites: seção "Falar com os agentes" em `v3/README.md`. A central só escreve nas cópias que abriu; `talks.json` na pasta de dados guarda a lista.
+- Pendente de decisão do Fernando: nível com terminal e aprovação pela tela; adaptador do OpenBot para a ordem chegar ao agente vivo (hoje responde uma cópia no Claude Code puro); entrega para o Codex; modelo padrão dos turnos, por causa do gasto de cota em conversas longas.
+
+## 2026-12-26 | AiOffice v3 | Cotas de várias ferramentas
+- A central da porta 4850 foi reiniciada com `AIOFFICE_V3_QUOTA_LIVE=off`. O Antigravity consulta o serviço pela CLI instalada. A primeira leitura pode demorar alguns segundos. Para desativar essa consulta, usar `AIOFFICE_V3_AGY=off`.
+- O painel mostra o consumo local do OpenCode. A chave de Go não foi fornecida, por isso a consulta de limites do Go permanece desligada. O caminho opcional é `AIOFFICE_V3_GO_KEY_FILE`. Fontes sem integração direta precisam de relatórios, conforme `v3/README.md`.
+- As leituras podem compartilhar assinatura. Não somar saldos. Conferir o Go com uma conta autorizada quando disponível.
+
+## 2026-12-25 | Cotas na parede do AiOffice v3
+- A correção de cotas por modelo e renovação está nos fontes. A central local iniciada às 22h52 e a compilação que ela serve são anteriores à correção. Na próxima integração, recompilar a tela e reiniciar a central quando for seguro perder os recibos em memória.
+- Conferir visualmente com dados de exemplo. Com 40% de uso semanal e 100% do Opus, o tubo deve mostrar 60% restantes. Sem leitura geral, o tubo fica neutro e o modelo continua nos detalhes.
+- **Atualização das 22:57 (AiOffice Arquiteto)**: tela recompilada e central de `127.0.0.1:4850` reiniciada já com esta correção. Conferido com dados de exemplo e com a leitura real (ver `DEV/VERIFY.md`). O caso "40% de uso semanal e 100% do Opus" continua só nos testes.
+
+## AiOffice v3 em construção — 2026-12-25
+- **Onde**: `v3/` (não rastreada, sem commit). Contratos em `v3/packages/protocol/src` e `v3/apps/office/src/app/contracts.ts`. `apps/office/src/editor` é do AiOffice 3D; o resto, incluindo `apps/hub`, foi feito pelo AiOffice Arquiteto. Guia de uso em `v3/README.md`.
+- **Rodar**: em `v3/`, `npm run build` e `npm run start` (tudo em `http://127.0.0.1:4850`). Para desenvolver: `npm run dev` (central em 4850, tela em 4851). Dados em `v3/.data`. Sem a central, a tela grava no navegador e mostra agentes e cotas de demonstração.
+- **Processos ligados em 26/12**: central em `127.0.0.1:4850` (reiniciada por último às 08:46 pelo AiOffice Agentes com `AIOFFICE_V3_QUOTA_LIVE=off`; a pasta `~/.habblaud/usage` está vazia hoje, então o resultado é o mesmo do padrão) e servidor de desenvolvimento em `127.0.0.1:4851`. Nada sobe sozinho: depois de reiniciar o computador, em `v3/`, `npm run start` (porta única) ou `npm run dev`. Parar: `ss -ltnp | grep -E ':485[01]'` e `kill` nos dois PIDs.
+- **Pronto e conferido**: editor 3D integrado, painel de agentes, central com agentes reais do Claude Code e do Codex em leitura, prédio com andares e salas (Etapas 1, 2 e 3), exportar e importar o prédio, cotas das IAs (central, botão e painel da casca, tubos de cota na parede). Evidências em `DEV/VERIFY.md`.
+- **Cotas, como funciona**: a central lê `~/.claude.json` (cache de uso do Claude Code), `~/.habblaud/usage` (somente leitura) e as sessões do Codex; responde em `/api/quotas`; a casca busca a cada 30 s e repassa ao editor por `setQuotas`. Desligar uma fonte: `AIOFFICE_V3_CLAUDE_JSON=off`, `AIOFFICE_V3_QUOTA_LIVE=off`, `AIOFFICE_V3_CODEX_DIR=off`. O número só renova quando a própria ferramenta roda e grava: Codex parado aparece como leitura antiga ("resta até X%").
+- **Limites conhecidos**: agentes reais são só observados (sem instrução, sem interromper); linha do tempo e recibos ficam só em memória; pedidos de permissão do Claude Code não são detectáveis pelos arquivos; `v3/.data` guarda três andares de teste; a sessão de 5 h do Claude só aparece quando o Claude Code grava esse número.
+- **Não fazer sem autorização do Fernando**: commit, push, release, deploy, acesso remoto, geração paga de imagem, tocar na build instalada 2.4.7 ou nos dados dela.
+- **Próxima ação**: decidir com o Fernando a próxima leva das cotas (ícone de bateria fraca no boneco cuja IA está no fim, linha de cota no painel de cada agente, histórico do dia, e a fase 2 do Design: display de mesa, totem, canal na TV). Conferir o que ficou em "Não verificado".
+
 ## Cotas de uso no companion Chrome — v2.4.7 publicada em 2026-10-28
 - O painel lateral exibe cotas individuais Claude Code e Codex, com janelas de sessão e semana, limites por modelo quando fornecidos, idade da leitura e previsão de renovação. Janelas renovadas mostram uso desconhecido.
 - O snapshot Native Messaging permite somente campos validados de contas e uso; caminhos, e-mails e credenciais ficam fora da extensão.
