@@ -1,7 +1,8 @@
 // Logo e letreiro: importar imagem, tirar fundo, tingir e montar em quatro acabamentos.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { signAspect, type Asset, type OfficeScene, type SignProps } from '../model/scene.ts';
+import { inkOn, neonGain, signBase, wallBehind } from '../model/ink.ts';
+import { signAspect, type Asset, type OfficeScene, type SignProps, type WallItem } from '../model/scene.ts';
 import type { BoardLine, SignRow } from '../model/wayfind.ts';
 import { smoothTexture } from './kit.ts';
 import { mixHex } from './textures.ts';
@@ -122,8 +123,8 @@ function halo(c: HTMLCanvasElement): HTMLCanvasElement {
   return o;
 }
 
-export function buildSign(scene: OfficeScene, s: SignProps, ready: () => void): THREE.Group {
-  const group = new THREE.Group(), aspect = signAspect(scene, s), w = s.width, h = w * aspect;
+export function buildSign(scene: OfficeScene, it: WallItem, ready: () => void): THREE.Group {
+  const s = it.sign!, group = new THREE.Group(), aspect = signAspect(scene, s), w = s.width, h = w * aspect;
   const art = artCanvas(s.assetId ? scene.assets[s.assetId] : undefined, s, aspect, ready);
   // Área de clique mesmo onde o desenho é vazado.
   const hit = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ visible: false }));
@@ -131,19 +132,28 @@ export function buildSign(scene: OfficeScene, s: SignProps, ready: () => void): 
   group.add(hit);
   if (!art) return group;
   const map = smoothTexture(art);
-  const inner = s.finish === 'placa' ? 0.84 : 1;
+  // Logo com as próprias cores fica como veio; letra e logo de uma cor só ganham base quando sumiriam na parede.
+  const ink = s.tint ?? (s.assetId ? undefined : '#ffffff'), base = signBase(ink, s.finish, wallBehind(scene, it), mixHex(scene.style.palette.metal, 0.03));
+  const inner = s.finish === 'placa' ? 0.84 : base ? 0.9 : 1, thick = s.finish === 'placa' ? 0.07 : 0.03, lift = base && s.finish !== 'placa' ? thick : 0;
   const plane = new THREE.PlaneGeometry(w * inner, h * inner);
-  const add = (m: THREE.Material, z: number, g: THREE.BufferGeometry = plane): THREE.Mesh => { const x = new THREE.Mesh(g, m); x.position.z = z; group.add(x); return x; };
+  const add = (m: THREE.Material, z: number, g: THREE.BufferGeometry = plane): THREE.Mesh => { const x = new THREE.Mesh(g, m); x.position.z = z + lift; group.add(x); return x; };
+  if (base) {
+    const board = add(new THREE.MeshStandardMaterial({ color: base, roughness: 0.5, metalness: 0.15 }), s.finish === 'placa' ? 0.05 : -thick / 2, new RoundedBoxGeometry(w, h, thick, 3, thick * 0.43));
+    board.castShadow = board.receiveShadow = true;
+  }
   if (s.finish === 'neon') {
-    const big = new THREE.PlaneGeometry(w * (384 / 256), h * ((halo(art).height) / (halo(art).height - 128)));
-    add(new THREE.MeshBasicMaterial({ map: smoothTexture(halo(art)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), 0.012, big).userData.halo = true;
+    const glow = halo(art), big = new THREE.PlaneGeometry(w * inner * (384 / 256), h * inner * (glow.height / (glow.height - 128)));
+    if (base) {
+      // Com base, o brilho fica dentro dela: em parede clara ele só lavaria a letra.
+      const { width, height } = big.parameters, u = w / width, v = h / height, at = big.attributes.position, uv = big.attributes.uv;
+      for (let i = 0; i < uv.count; i++) { at.setXY(i, at.getX(i) * u, at.getY(i) * v); uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * u, 0.5 + (uv.getY(i) - 0.5) * v); }
+    }
+    add(new THREE.MeshBasicMaterial({ map: smoothTexture(glow), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: base ? 0.2 : 0.4 }), 0.012, big).userData.halo = true;
     add(new THREE.MeshStandardMaterial({ map, color: '#14151c', transparent: true, alphaTest: 0.4, roughness: 0.6 }), 0.03);
-    add(new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.05, color: new THREE.Color(2.3, 2.3, 2.3) }), 0.07);
+    add(new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.05, color: new THREE.Color().setScalar(neonGain(ink)) }), 0.07);
     return group;
   }
   if (s.finish === 'placa') {
-    const board = add(new THREE.MeshStandardMaterial({ color: mixHex(scene.style.palette.metal, 0.03), roughness: 0.5, metalness: 0.15 }), 0.05, new RoundedBoxGeometry(w, h, 0.07, 3, 0.03));
-    board.castShadow = board.receiveShadow = true;
     add(new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.6 }), 0.088);
     return group;
   }
@@ -221,11 +231,6 @@ function board(w: number, h: number, metal: string, c: HTMLCanvasElement): THREE
   const front = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.05, h - 0.05), new THREE.MeshBasicMaterial({ map, toneMapped: false }));
   front.position.z = 0.042; out.add(base, front);
   return out;
-}
-/** Texto escuro ou claro, o que se ler melhor em cima da cor. */
-function inkOn(hex: string): string {
-  const n = parseInt(hex.slice(1, 7), 16), l = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return l > 150 ? '#14171f' : '#ffffff';
 }
 
 /** Quadro de andares: rótulo, nome e gente em cada um; o aberto fica pintado. */

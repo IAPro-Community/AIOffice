@@ -9,6 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { DirectoryLine, RoomTag } from '../../app/contracts.ts';
 import type { QuotaAccount } from '@aioffice3/protocol';
 import { CATALOG } from '../model/catalog.ts';
+import { wallBehind } from '../model/ink.ts';
 import { quotaMood, quotaViews, STATE_COLOR, type QuotaView } from '../model/quota.ts';
 import { roomColor } from '../model/rooms.ts';
 import {
@@ -609,7 +610,7 @@ export class Stage {
     g.rotation.y = Math.atan2(f.nx * it.side, f.nz * it.side);
   }
   private hangModel(it: WallItem): THREE.Group {
-    if (it.sign) return buildSign(this.doc, it.sign, () => { const v = this.hangViews.get(it.id); if (v) v.key = ''; this.syncHangs(); this.applyWalls(); this.invalidate(true); });
+    if (it.sign) return buildSign(this.doc, it, () => { const v = this.hangViews.get(it.id); if (v) v.key = ''; this.syncHangs(); this.applyWalls(); this.invalidate(true); });
     if (it.catalogId === 'room_nameplate') return buildPlate(this.plateOf(it), this.paletteFor(it.catalogId, it.color));
     if (it.catalogId === 'floor_directory') return buildDirectory(boardLines(this.lines, this.doc.name), this.paletteFor(it.catalogId, it.color));
     if (it.catalogId === 'corridor_sign') return buildWaySign(signRows(this.doc, it), this.paletteFor(it.catalogId, it.color));
@@ -638,7 +639,7 @@ export class Stage {
     const seen = new Set<string>();
     for (const it of this.doc.wallItems) {
       seen.add(it.id);
-      const key = JSON.stringify([it.catalogId, it.variant, it.sign ?? this.paletteFor(it.catalogId, it.color), it.sign ? this.doc.style.palette.metal : 0, this.passIn(it), this.writtenOf(it)]);
+      const key = JSON.stringify([it.catalogId, it.variant, it.sign ?? this.paletteFor(it.catalogId, it.color), it.sign ? [this.doc.style.palette.metal, wallBehind(this.doc, it)] : 0, this.passIn(it), this.writtenOf(it)]);
       const own = !!it.sign || WRITTEN.has(it.catalogId);
       let v = this.hangViews.get(it.id);
       if (v?.key !== key) {
@@ -666,7 +667,7 @@ export class Stage {
     }
     for (const it of doc.wallItems) {
       const l = CATALOG[it.catalogId].light, g = this.hangViews.get(it.id)!.group;
-      const spec = it.sign?.finish === 'neon' ? { x: 0, y: 0, z: 0.55, power: 0.9 } : l;
+      const spec = it.sign?.finish === 'neon' ? { x: 0, y: 0, z: 0.55, power: 0.4 } : l;
       if (!spec) continue;
       const p = new THREE.Vector3(spec.x, spec.y, Math.max(0.35, spec.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
       const color = it.sign ? signColor(it.sign, doc.style.palette.accent) : it.catalogId === 'neon_tube' ? it.color ?? doc.style.palette.accent : it.catalogId === 'quota_wall' ? this.quotaLight() : '#ffc27a';
@@ -695,7 +696,7 @@ export class Stage {
   setGhost(g: Ghost | null): void {
     clear(this.selG);
     if (!g) { this.ghostG.clear(); this.ghostModel = null; this.invalidate(true); return; }
-    const key = JSON.stringify(g.kind === 'floor' ? [g.item.catalogId, g.item.variant, g.item.color, g.ok, g.extra?.length] : [g.item.catalogId, g.item.variant, g.item.color, g.item.sign, g.ok, this.passIn(g.item), this.writtenOf(g.item)]);
+    const key = JSON.stringify(g.kind === 'floor' ? [g.item.catalogId, g.item.variant, g.item.color, g.ok, g.extra?.length] : [g.item.catalogId, g.item.variant, g.item.color, g.item.sign && [g.item.sign, wallBehind(this.doc, g.item)], g.ok, this.passIn(g.item), this.writtenOf(g.item)]);
     if (this.ghostModel?.key !== key) {
       this.ghostG.clear();
       const group = new THREE.Group();
