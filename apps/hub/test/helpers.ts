@@ -33,17 +33,17 @@ export interface TestHub {
 
 export const tempDir = (): string => mkdtempSync(join(tmpdir(), 'aioffice3-hub-'));
 
-export async function startHub(options: { live?: import('../src/live.ts').Live; remote?: boolean; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
+export async function startHub(options: { terminals?: import('../src/pty/manager.ts').Terminals; live?: import('../src/live.ts').Live; remote?: boolean; tunnel?: import('../src/tunnel.ts').TunnelOptions; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
   const dir = options.dataDir ?? tempDir();
   const clock = { now: 1_800_000_000_000 };
   const registry = createRegistry({ adapters: options.adapters ?? [], demo: demoAdapter(), demoMode: options.demoMode ?? 'always', maxAgents: 12, minPollMs: 0 });
   const delivery = options.delivery?.(registry);
   const commands = createCommands(registry, delivery, options.dataDir ? join(dir, 'receipts.sqlite') : undefined);
   const store = openStore(dir);
-  const remote = options.remote ? createRemote(dir, registry, commands, () => clock.now) : undefined;
+  const remote = options.remote ? createRemote(dir, registry, commands, () => clock.now, options.tunnel) : undefined;
   if (remote) await new Promise<void>(resolve => remote.server.listen(0, '127.0.0.1', resolve));
   const server = createHub({
-    store, remote, live: options.live, registry, commands, version: 'teste', now: () => clock.now,
+    store, remote, terminals: options.terminals, live: options.live, registry, commands, version: 'teste', now: () => clock.now,
     ...(delivery ? { talk: () => delivery.ready('claude-code') } : {}),
     ...(options.staticDir ? { staticDir: options.staticDir } : {}),
     ...(options.trustedOrigins ? { trustedOrigins: options.trustedOrigins } : {}),
@@ -82,6 +82,7 @@ export async function startHub(options: { live?: import('../src/live.ts').Live; 
     port, dir, registry, clock, call, remotePort: (remote?.server.address() as AddressInfo | undefined)?.port,
     close: () =>
       new Promise<void>((resolve) => {
+        remote?.shutdown();
         remote?.server.closeAllConnections();
         remote?.server.close();
         server.close(() => {

@@ -3,7 +3,9 @@
  *
  * Ajustes (todos opcionais):
  *   AIOFFICE_V3_EXTENSION_ORIGINS  origens de extensões separadas por vírgula (padrão: oficial, off desliga)
- *   AIOFFICE_V3_REMOTE_PORT  porta opcional e distinta para aparelhos, só em 127.0.0.1
+ *   AIOFFICE_V3_PTY          1 habilita o terminal local do Claude Code (padrão: desligado)
+ *   AIOFFICE_V3_REMOTE_PORT  porta de aparelhos em 127.0.0.1, auto para porta livre (padrão: desligada)
+ *   AIOFFICE_V3_CLOUDFLARED_BIN  caminho absoluto para cloudflared (padrão: procurar no PATH)
  *   AIOFFICE_V3_OPENBOT_CLI  caminho absoluto da CLI do OpenBot (desligada por padrão)
  *   AIOFFICE_V3_PORT          porta (padrão 4850)
  *   AIOFFICE_V3_DATA          pasta dos escritórios e do prédio (padrão .data na raiz do projeto)
@@ -24,7 +26,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HUB_DEFAULT_PORT, OFFICE_DEV_PORT } from '@aioffice3/protocol';
 import { claudeAgentId, claudeCodeAdapter } from './agents/claude-code.ts';
@@ -32,6 +34,7 @@ import { codexAdapter, codexAgentId } from './agents/codex.ts';
 import { openBotAdapter, openBotCli } from './agents/openbot.ts';
 import { demoAdapter } from './agents/demo.ts';
 import type { Adapter } from './agents/types.ts';
+import { createTerminals } from './pty/manager.ts';
 import { createLive } from './live.ts';
 import { createHub, extensionOrigins } from './app.ts';
 import { createCommands } from './commands.ts';
@@ -40,6 +43,7 @@ import { goSource } from './quota-go.ts';
 import { antigravitySource, usageCommand } from './quota-antigravity.ts';
 import { createQuotas } from './quotas.ts';
 import { createRegistry, type DemoMode } from './registry.ts';
+import { findCloudflared } from './tunnel.ts';
 import { createRemote, remotePort } from './remote.ts';
 import { openStore } from './store.ts';
 import { claudeTalker, codexTalker, findClaude, findCodex } from './talk.ts';
@@ -133,11 +137,28 @@ if (talkOn && cli && cli !== 'off') {
 const store = openStore(dataDir);
 const devicePort = remotePort(env.AIOFFICE_V3_REMOTE_PORT);
 let remote: ReturnType<typeof createRemote> | undefined;
-if (devicePort && devicePort !== port) {
-  try { remote = createRemote(dataDir, registry, commands); }
+if (devicePort !== undefined && devicePort !== port) {
+  try {
+    remote = createRemote(dataDir, registry, commands, Date.now, {
+      bin: findCloudflared(env),
+      mobileDir: join(v3Root, 'apps', 'office', 'dist', 'mobile'),
+    });
+  }
   catch { console.error('[hub] Não consegui abrir o cadastro de aparelhos. Acesso remoto desligado.'); }
 }
+const terminals = await createTerminals({
+  enabled: env.AIOFFICE_V3_PTY === '1',
+  bin: env.AIOFFICE_V3_PTY !== '1' || env.AIOFFICE_V3_CLAUDE_BIN === 'off' ? undefined :
+    claudeBin || env.AIOFFICE_V3_CLAUDE_BIN || findClaude(env, homedir()),
+  account: claudeDir === 'off' ? join(homedir(), '.claude') : dirname(resolve(claudeDir)),
+  locate: id => {
+    if (registry.get(id)?.provider !== 'claude-code') return;
+    const at = adapters.find(a => a.name === 'claude-code')?.locate?.(id);
+    if (at && !delivery.running('claude-code', at.sessionId)) return at;
+  },
+});
 const hub = createHub({
+  terminals,
   live,
   remote,
   openbot: native,
@@ -162,7 +183,7 @@ hub.listen(port, HOST, () => {
   const now = Date.now();
   registry.refresh(now);
   commands.advance(now);
-  if (remote && devicePort) {
+  if (remote && devicePort !== undefined) {
     remote.server.on('error', () => console.error('[hub] Entrada de aparelhos indisponível.'));
     remote.server.listen(devicePort, HOST);
   }
@@ -185,11 +206,19 @@ const queueTimer = setInterval(() => {
 }, 2000);
 queueTimer.unref();
 
+// O auxiliar do desktop também pode encerrar por process.exit, sem receber SIGTERM.
+process.once('exit', () => {
+  remote?.shutdown();
+  terminals.close();
+});
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     clearInterval(queueTimer);
+    terminals.close();
     commands.close();
     native?.close();
+    remote?.shutdown();
     remote?.server.close();
     remote?.server.closeAllConnections();
     hub.close(() => process.exit(0));
