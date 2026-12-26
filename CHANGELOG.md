@@ -4,7 +4,7 @@ All notable changes to AIOffice will be documented in this file.
 
 ## [Não lançado]
 
-## [v3.0.0] - em preparação
+## [v3.0.0] - 2026-12-26
 
 Programa novo. A linha 2.x continua disponível na branch `v2` e nas releases antigas.
 
