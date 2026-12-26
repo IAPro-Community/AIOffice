@@ -13,7 +13,7 @@ Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D
 | Escritório 3D: planta, salas, móveis, paredes, estilos visuais, logo | pronto |
 | Prédio com andares e regra de quem fica em qual sala | pronto |
 | Agentes reais do Claude Code e do Codex aparecendo como bonecos, com a conversa de cada um | pronto |
-| Falar com os agentes (instrução com recibo, níveis de permissão, aprovação por ação) | pronto para Claude Code e Codex |
+| Falar com os agentes (instrução com recibo, níveis de permissão, aprovação por ação) | pronto para Claude Code; Codex só conversa |
 | Cotas das IAs na parede e no painel | pronto |
 | Aplicativo de computador com atualização | pronto (Windows e Linux; macOS depende de assinatura Apple) |
 | Controle pelo celular e acesso remoto seguro | ainda não |
@@ -171,7 +171,7 @@ Vale para sessões do Claude Code e do Codex, com a central ligada e o programa 
   | Nível | Claude Code | Codex |
   | --- | --- | --- |
   | **Só conversar** | Lê arquivos do projeto, não altera nada | Área isolada só de leitura; lê arquivos com comandos de leitura |
-  | **Editar arquivos** | Cria e edita só dentro da pasta do projeto, sem terminal | Cria, edita e roda comandos só dentro da pasta, em área isolada e sem internet; sem aprovação por ação |
+  | **Editar arquivos** | Cria e edita só dentro da pasta do projeto, sem terminal | Não existe (no Codex este nível rodaria comandos sem pedir aprovação) |
   | **Rodar comandos** | Terminal e arquivos; cada ação que muda algo espera a sua decisão na tela | Não existe (o Codex não tem como pedir aprovação neste modo) |
 
 - Rodar comandos (Claude Code): o agente pede, a central segura o pedido e a tela mostra um cartão com o comando ou o arquivo
@@ -199,8 +199,8 @@ Limites conhecidos:
 - Sessão de agente do OpenBot: quem responde é uma cópia rodando no Claude Code puro, sem as ferramentas do OpenBot.
   O agente vivo do OpenBot não recebe a ordem. Isso pede um adaptador próprio do OpenBot.
 - Cada instrução relê a conversa inteira: em conversa longa, gasta cota na mesma proporção.
-- Codex: sem aprovação por ação. No nível de edição ele roda comandos dentro da pasta sem perguntar, e em qualquer nível
-  consegue ler arquivos fora da pasta do projeto.
+- Codex: só conversa. Ele não tem aprovação por ação, por isso editar e rodar comandos ficaram de fora. Mesmo só
+  conversando, ele consegue ler arquivos fora da pasta do projeto, e a tela avisa.
 - Pedido de aprovação vive na memória da central: reiniciar a central nega o que estava aberto.
 - Antigravity, OpenCode, OMP e os demais: só observar.
 

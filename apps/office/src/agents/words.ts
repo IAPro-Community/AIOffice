@@ -91,15 +91,9 @@ export const ACCESS_WORDS: Record<InstructionAccess, AccessWords> = {
   },
 };
 
-/** O Codex roda numa área isolada própria: os mesmos níveis querem dizer coisas um pouco diferentes. */
+/** O Codex só conversa (a central não oferece editar: ele rodaria comandos sem pedir). A leitura dele alcança mais longe. */
 const CODEX_WORDS: Partial<Record<InstructionAccess, Partial<AccessWords>>> = {
   talk: { hint: 'O agente responde e pode ler arquivos, inclusive fora da pasta do projeto, com comandos de leitura numa área isolada. Não altera nada.' },
-  edit: {
-    // O nome diz o que acontece: no Codex este nível também roda comandos, sem perguntar.
-    short: 'Editar e rodar, sem perguntar', label: 'Pode editar arquivos e rodar comandos na pasta, sem perguntar',
-    hint: 'Cria e edita arquivos e roda comandos, mas só dentro da pasta do projeto, numa área isolada e sem internet. Não pede aprovação a cada ação.',
-    tag: 'pode editar e rodar comandos na pasta',
-  },
 };
 
 export function accessWords(level: InstructionAccess, provider?: string): AccessWords {

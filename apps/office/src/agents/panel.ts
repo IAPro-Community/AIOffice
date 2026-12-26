@@ -352,12 +352,14 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   /** O nível escolhido, no seletor e na frase que explica o que ele permite. */
   function renderAccess(agent: AgentSnapshot | undefined, levels: InstructionAccess[]): void {
     const many = !!agent && levels.length > 1;
+    // Com um nível só não há o que escolher, mas a explicação continua: ela diz até onde o agente alcança.
+    const some = !!agent && levels.length > 0;
     accessRow.hidden = !many;
-    accessHint.hidden = !many;
+    accessHint.hidden = !some;
     accessRow.replaceChildren(...(many ? levels.map((level) => el('label', { class: 'ag-level' },
       el('input', { type: 'radio', name: 'ag-access', value: level, checked: level === access, onchange: () => { access = level; accessHint.textContent = accessWords(level, agent.provider).hint; } }),
       el('span', {}, accessWords(level, agent.provider).short))) : []));
-    accessHint.textContent = many ? accessWords(access, agent.provider).hint : '';
+    accessHint.textContent = some ? accessWords(access, agent.provider).hint : '';
   }
 
   /** Pedido pronto: preenche a caixa (e sobe o nível, se o pedido exigir). Você ainda confere antes de enviar. */

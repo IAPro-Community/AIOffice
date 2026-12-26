@@ -77,11 +77,11 @@ describe('rodar comandos com aprovação', () => {
     expect(ACCESS_WORDS.run.tag).toContain('aprovação');
     expect(ACCESS_WORDS.talk.tag).toBe('');
   });
-  it('no Codex, editar avisa que não pede aprovação a cada ação; no Claude, não muda', () => {
-    expect(accessWords('edit', 'codex').hint).toContain('Não pede aprovação');
-    expect(accessWords('edit', 'codex').short).toBe('Editar e rodar, sem perguntar');
-    expect(accessWords('edit', 'claude-code').short).toBe('Editar arquivos');
+  it('no Codex, conversar avisa que a leitura alcança fora da pasta; no Claude, não muda', () => {
     expect(accessWords('talk', 'codex').hint).toContain('fora da pasta');
+    expect(accessWords('talk', 'codex').hint).toContain('Não altera nada');
+    expect(accessWords('talk', 'claude-code')).toBe(ACCESS_WORDS.talk);
+    expect(accessWords('edit', 'claude-code').short).toBe('Editar arquivos');
     expect(accessWords('edit', 'claude-code')).toBe(ACCESS_WORDS.edit);
     expect(accessWords('run', 'codex')).toBe(ACCESS_WORDS.run);
   });
