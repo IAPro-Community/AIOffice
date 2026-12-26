@@ -66,8 +66,7 @@
 .qt-toast strong { color: var(--qt-level); }
 
 /* Janela média: a barra de cima fica só com o desenho e o número, para caber o nome do escritório. */
-@media (max-width: 1440px) { .qt-word { display: none; } }
-@media (max-width: 1200px) { .qt-rest { display: none; } }
+@media (max-width: 1440px) { .qt-word, .qt-rest { display: none; } }
 @media (max-width: 1000px) { .qt-launch { padding: 0 9px; } }
 @media (max-width: 760px) { .qt-launch { padding: 0 9px; } }
 @media (prefers-reduced-motion: reduce) { .qt-fill { transition: none; } }

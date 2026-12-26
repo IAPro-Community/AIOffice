@@ -16,7 +16,12 @@ import { FINAL_RECEIPT_STATES, type AgentApproval, type AgentSnapshot, type Comm
 import type { AgentsSource, QueuedInstruction } from '../app/contracts.ts';
 import { advanceTrail, emptyTrail, liveStepTitle, liveView, type LiveTrail } from './live.ts';
 import {
-  ACCESS_WORDS, FEED_FILTERS, FEED_FILTER_WORDS, RECEIPT_WORDS, STATUS_ORDER, STATUS_WORDS,
+  availableProviders, groupAndFilterAgents, loadAgentOrder, loadRoomOrder, moveInOrder, saveAgentOrder, saveRoomOrder,
+  type StatusFilter,
+} from './list-model.ts';
+import { loadTemplates, removeTemplate, resetTemplates, saveTemplates, upsertTemplate, type WorkflowTemplate } from './templates.ts';
+import {
+  ACCESS_WORDS, FEED_FILTERS, FEED_FILTER_WORDS, RECEIPT_WORDS, STATUS_WORDS,
   accessWords, approvalDeadline, approvalTitle, canInterrupt, clock, inFeedFilter, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend,
   type FeedFilter, type QuickOrder, type SendOption,
 } from './words.ts';
@@ -27,7 +32,7 @@ export interface AgentPanelOptions {
   slot: HTMLElement;
   /** Destacar o boneco na cena; `null` tira o destaque. */
   onFocus(agentId: string | null): void;
-  portrait?(seed: number): HTMLCanvasElement | null;
+  portrait?(seed: number, character?: string): HTMLCanvasElement | null;
   /** Onde cada agente está no prédio. Ausente: o painel não fala de lugar. */
   place?: AgentPlaces;
   /** Terminal interativo. Ausente ou desligado: o painel não oferece. */
@@ -57,6 +62,8 @@ export interface AgentPlaces {
 export interface AgentPanel {
   /** Abre a lista; com `agentId`, abre direto a sessão desse agente. */
   open(agentId?: string): void;
+  /** Abre a lista de agentes com o foco na busca global. */
+  openSearch(): void;
   close(): void;
 }
 
@@ -135,10 +142,23 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   let stuckBusy = false;
   let stuckNote = '';
   let stuckTimer = 0;
+  /** Filtros, busca e ordem manual da lista de agentes (chaves compatíveis com a 2.4.7). */
+  const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+  let listQuery = '';
+  let listProvider = 'all';
+  let listStatus: StatusFilter = 'all';
+  let roomOrder: string[] = loadRoomOrder(storage);
+  let agentOrder: Record<string, string[]> = loadAgentOrder(storage);
+  /** Biblioteca local de modelos de fluxo (nunca envia sozinha). */
+  let templates: WorkflowTemplate[] = loadTemplates(storage);
+  let templatesOpen = false;
+  let editingTemplateId: string | null = null;
+  let tplNotice = '';
 
   const find = (id: string | null): AgentSnapshot | undefined => source.list().find((a) => a.id === id);
   const face = (agent: AgentSnapshot): HTMLElement => {
-    const canvas = options.portrait?.(agent.appearanceSeed);
+    const character = (agent as AgentSnapshot & { character?: string }).character;
+    const canvas = options.portrait?.(agent.appearanceSeed, character);
     if (canvas) {
       canvas.classList.add('ag-face');
       return canvas;
@@ -154,10 +174,19 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
 
   // ---------- lista ----------
   const linkLine = el('p', { class: 'ag-link' });
+  const listSearch = el('input', {
+    type: 'search',
+    class: 'ag-search ag-list-search',
+    placeholder: 'Buscar agente, projeto ou ferramenta (/)',
+    'aria-label': 'Buscar agente, projeto ou ferramenta',
+    oninput: () => { listQuery = listSearch.value; renderList(); },
+  });
+  const listFiltersBar = el('div', { class: 'ag-list-filters' });
+  const listTools = el('div', { class: 'ag-list-tools' }, listSearch, listFiltersBar);
   const listBody = el('div', { class: 'ag-list' });
   const stuckBox = el('section', { class: 'ag-stuck', 'aria-label': 'Instruções paradas', 'aria-live': 'polite', hidden: true });
   const closeBtn = (): HTMLElement => el('button', { type: 'button', class: 'ag-x', 'aria-label': 'Fechar painel de agentes', onclick: () => api.close() }, '×');
-  const listView = el('section', { class: 'ag-view' }, el('header', { class: 'ag-head' }, el('h2', {}, 'Agentes'), closeBtn()), linkLine, stuckBox, listBody);
+  const listView = el('section', { class: 'ag-view' }, el('header', { class: 'ag-head' }, el('h2', {}, 'Agentes'), closeBtn()), linkLine, listTools, stuckBox, listBody);
 
   // ---------- sessão ----------
   const sessTitle = el('div', { class: 'ag-title' });
@@ -173,6 +202,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const liveBox = el('section', { class: 'ag-live', 'aria-label': 'O que o agente está fazendo agora', hidden: true });
   const refBox = el('div', { class: 'ag-ref', hidden: true });
   const chips = el('div', { class: 'ag-chips', role: 'group', 'aria-label': 'Pedidos prontos', hidden: true });
+  const tplBox = el('section', { class: 'ag-tpl-box', 'aria-label': 'Modelos de fluxo', hidden: true });
   const input = el('textarea', { class: 'ag-input', rows: 2, maxlength: TEXT_MAX, placeholder: 'Escreva o que você quer deste agente (Ctrl+Enter envia)', 'aria-label': 'Instrução para o agente' });
   const sendRow = el('div', { class: 'ag-send' });
   const accessRow = el('div', { class: 'ag-access', role: 'radiogroup', 'aria-label': 'O que o agente pode fazer com esta instrução', hidden: true });
@@ -181,7 +211,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const why = el('p', { class: 'ag-why' });
   const problem = el('p', { class: 'ag-problem', role: 'alert', hidden: true });
   const receipts = el('div', { class: 'ag-receipts', 'aria-live': 'polite' });
-  const composer = el('footer', { class: 'ag-composer' }, refBox, chips, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
+  const composer = el('footer', { class: 'ag-composer' }, refBox, chips, tplBox, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
@@ -217,32 +247,104 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     launcher.setAttribute('aria-label', `Agentes: ${active.length} no escritório${waiting ? `, ${waiting} ${waiting === 1 ? 'precisa' : 'precisam'} de você` : ''}`);
   }
 
+  function renderListFilters(allAgents: readonly AgentSnapshot[]): void {
+    const providers = availableProviders(allAgents);
+    if (listProvider !== 'all' && !providers.includes(listProvider)) listProvider = 'all';
+    const statusChoices: { key: StatusFilter; label: string }[] = [
+      { key: 'all', label: 'Todos' },
+      { key: 'attention', label: 'Precisam' },
+      { key: 'active', label: 'Ativos' },
+      { key: 'idle', label: 'Livres' },
+    ];
+    const buttons: HTMLElement[] = [
+      ...statusChoices.map((s) => el('button', {
+        type: 'button',
+        class: 'ag-pill',
+        'aria-pressed': String(listStatus === s.key),
+        onclick: () => { listStatus = s.key; renderList(); },
+      }, s.label)),
+      ...(providers.length > 1 ? providers.map((p) => el('button', {
+        type: 'button',
+        class: 'ag-pill ag-pill-prov',
+        'aria-pressed': String(listProvider === p),
+        onclick: () => { listProvider = listProvider === p ? 'all' : p; renderList(); },
+      }, providerName(p))) : []),
+    ];
+    listFiltersBar.replaceChildren(...buttons);
+  }
+
   function renderList(): void {
-    const agents = [...source.list()].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name));
+    const allAgents = source.list();
     linkLine.textContent = source.link === 'local'
       ? 'Central desligada. Estes agentes são de demonstração e não recebem instruções.'
       : source.stale() ? 'A central parou de responder. Mostrando a última lista.' : 'Ligado à central nesta máquina.';
     linkLine.classList.toggle('ag-warn', source.link === 'local' || source.stale());
-    if (!agents.length) {
+    renderListFilters(allAgents);
+    if (!allAgents.length) {
       listBody.replaceChildren(el('p', { class: 'ag-empty' }, 'Nenhum agente ativo agora. Abra uma sessão do Claude Code ou do Codex nesta máquina e ela aparece aqui.'));
       return;
     }
-    const groups = new Map<string, AgentSnapshot[]>();
-    for (const agent of agents) {
-      const key = agent.projectName ?? 'Sem projeto';
-      groups.set(key, [...(groups.get(key) ?? []), agent]);
+    const groups = groupAndFilterAgents(
+      allAgents,
+      { query: listQuery, provider: listProvider, status: listStatus },
+      {
+        placeLabelOf: (id) => options.place?.of(id)?.label,
+        roomOrder,
+        agentOrder,
+      },
+    );
+    if (!groups.length) {
+      listBody.replaceChildren(
+        el('div', { class: 'ag-empty' },
+          el('p', {}, 'Nenhum agente encontrado com este filtro.'),
+          el('button', {
+            type: 'button',
+            class: 'ag-pill',
+            onclick: () => { listQuery = ''; listSearch.value = ''; listProvider = 'all'; listStatus = 'all'; renderList(); },
+          }, 'Limpar filtros'),
+        ),
+      );
+      return;
     }
+    const groupKeys = groups.map((g) => g.key);
     const y = listBody.scrollTop;
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.agent;
-    listBody.replaceChildren(...[...groups].flatMap(([project, list]) => [
-      el('h3', { class: 'ag-group' }, project),
-      ...list.map((agent) => el('button', { type: 'button', class: 'ag-row', 'data-agent': agent.id, onclick: () => openSession(agent.id) },
-        face(agent),
-        el('span', { class: 'ag-row-main' },
-          el('span', { class: 'ag-row-top' }, el('strong', {}, agent.name), chip(agent)),
-          el('span', { class: 'ag-row-sub' }, cut(agent.status === 'waiting_user' ? agent.waitingFor ?? 'Espera uma resposta sua.' : agent.activity ?? `${providerName(agent.provider)} · ${since(agent.statusSince)}`, 140)),
-          options.place?.of(agent.id) ? el('span', { class: 'ag-row-where' }, options.place.of(agent.id)?.label) : null))),
-    ]));
+    const moveProject = (key: string, delta: -1 | 1): void => {
+      roomOrder = moveInOrder(roomOrder, key, delta, groupKeys);
+      saveRoomOrder(storage, roomOrder);
+      renderList();
+    };
+    const moveAgentInProject = (groupKey: string, agentId: string, delta: -1 | 1, ids: readonly string[]): void => {
+      const nextIds = moveInOrder(agentOrder[groupKey] ?? [], agentId, delta, ids);
+      agentOrder = { ...agentOrder, [groupKey]: nextIds };
+      saveAgentOrder(storage, agentOrder);
+      renderList();
+    };
+
+    listBody.replaceChildren(...groups.flatMap((group, gIdx) => {
+      const agentIds = group.agents.map((a) => a.id);
+      return [
+        el('div', { class: 'ag-group-head' },
+          el('h3', { class: 'ag-group' }, group.name, el('span', { class: 'ag-group-count' }, String(group.agents.length))),
+          groups.length > 1 ? el('span', { class: 'ag-order-btns' },
+            el('button', { type: 'button', class: 'ag-ord', disabled: gIdx === 0, 'aria-label': `Subir projeto ${group.name}`, title: 'Subir projeto', onclick: () => moveProject(group.key, -1) }, '↑'),
+            el('button', { type: 'button', class: 'ag-ord', disabled: gIdx === groups.length - 1, 'aria-label': `Descer projeto ${group.name}`, title: 'Descer projeto', onclick: () => moveProject(group.key, 1) }, '↓'),
+          ) : null,
+        ),
+        ...group.agents.map((agent, aIdx) => el('div', { class: 'ag-row-wrap' },
+          el('button', { type: 'button', class: 'ag-row', 'data-agent': agent.id, onclick: () => openSession(agent.id) },
+            face(agent),
+            el('span', { class: 'ag-row-main' },
+              el('span', { class: 'ag-row-top' }, el('strong', {}, agent.name), chip(agent)),
+              el('span', { class: 'ag-row-sub' }, cut(agent.status === 'waiting_user' ? agent.waitingFor ?? 'Espera uma resposta sua.' : agent.activity ?? `${providerName(agent.provider)} · ${since(agent.statusSince)}`, 140)),
+              options.place?.of(agent.id) ? el('span', { class: 'ag-row-where' }, options.place.of(agent.id)?.label) : null)),
+          group.agents.length > 1 ? el('span', { class: 'ag-row-ord' },
+            el('button', { type: 'button', class: 'ag-ord', disabled: aIdx === 0, 'aria-label': `Subir ${agent.name}`, title: 'Subir na sala', onclick: () => moveAgentInProject(group.key, agent.id, -1, agentIds) }, '↑'),
+            el('button', { type: 'button', class: 'ag-ord', disabled: aIdx === group.agents.length - 1, 'aria-label': `Descer ${agent.name}`, title: 'Descer na sala', onclick: () => moveAgentInProject(group.key, agent.id, 1, agentIds) }, '↓'),
+          ) : null,
+        )),
+      ];
+    }));
     listBody.scrollTop = y;
     if (focused) listBody.querySelector<HTMLElement>(`[data-agent="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
@@ -404,19 +506,128 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
+  /** Biblioteca editável de modelos de fluxo: preencher ou copiar nunca envia sozinho. */
+  function renderTemplates(): void {
+    tplBox.hidden = !templatesOpen || input.hidden;
+    if (tplBox.hidden) {
+      tplBox.replaceChildren();
+      return;
+    }
+    const insertPrompt = (text: string): void => {
+      input.value = input.value.trim() ? `${input.value.replace(/\s+$/, '')}\n\n${text}`.slice(0, TEXT_MAX) : text.slice(0, TEXT_MAX);
+      templatesOpen = false;
+      tplNotice = '';
+      renderTemplates();
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    };
+    const copyPrompt = async (text: string): Promise<void> => {
+      try {
+        await navigator.clipboard?.writeText(text);
+        tplNotice = 'Modelo copiado. Nada foi enviado ao agente.';
+      } catch {
+        tplNotice = 'Não consegui copiar; use "Preencher" para colocar na caixa.';
+      }
+      renderTemplates();
+    };
+
+    const editing = editingTemplateId ? templates.find((t) => t.id === editingTemplateId) ?? null : null;
+    if (editingTemplateId !== null) {
+      const titleIn = el('input', { type: 'text', class: 'ag-search', value: editing?.title ?? '', placeholder: 'Título do modelo (ex.: Revisão)', 'aria-label': 'Título do modelo' });
+      const promptIn = el('textarea', { class: 'ag-input ag-tpl-ta', rows: 3, placeholder: 'Texto pronto que entra na caixa de mensagem', 'aria-label': 'Texto do modelo' });
+      promptIn.value = editing?.prompt ?? '';
+      tplBox.replaceChildren(
+        el('div', { class: 'ag-tpl-head' },
+          el('strong', {}, editing ? 'Editar modelo' : 'Novo modelo'),
+          el('button', { type: 'button', class: 'ag-pill', onclick: () => { editingTemplateId = null; renderTemplates(); } }, 'Voltar'),
+        ),
+        titleIn,
+        promptIn,
+        el('div', { class: 'ag-tpl-actions' },
+          el('button', {
+            type: 'button',
+            class: 'ag-btn ag-primary',
+            onclick: () => {
+              const title = titleIn.value.trim();
+              const prompt = promptIn.value.trim();
+              if (!title || !prompt) { tplNotice = 'Preencha título e texto do modelo.'; renderTemplates(); return; }
+              templates = upsertTemplate(templates, { id: editing?.id, title, prompt });
+              saveTemplates(storage, templates);
+              editingTemplateId = null;
+              tplNotice = 'Modelo salvo.';
+              renderTemplates();
+            },
+          }, 'Salvar'),
+          editing ? el('button', {
+            type: 'button',
+            class: 'ag-btn ag-danger',
+            onclick: () => {
+              templates = removeTemplate(templates, editing.id);
+              saveTemplates(storage, templates);
+              editingTemplateId = null;
+              tplNotice = 'Modelo removido.';
+              renderTemplates();
+            },
+          }, 'Remover') : null,
+        ),
+        ...(tplNotice ? [el('p', { class: 'ag-note', role: 'status' }, tplNotice)] : []),
+      );
+      return;
+    }
+
+    tplBox.replaceChildren(
+      el('div', { class: 'ag-tpl-head' },
+        el('strong', {}, 'Modelos de fluxo'),
+        el('div', { class: 'ag-tpl-head-btns' },
+          el('button', { type: 'button', class: 'ag-pill', onclick: () => { editingTemplateId = ''; tplNotice = ''; renderTemplates(); } }, '+ Novo'),
+          el('button', {
+            type: 'button',
+            class: 'ag-pill',
+            onclick: () => { templates = resetTemplates(); saveTemplates(storage, templates); tplNotice = 'Modelos padrão restaurados.'; renderTemplates(); },
+          }, 'Restaurar'),
+          el('button', { type: 'button', class: 'ag-pill', onclick: () => { templatesOpen = false; renderTemplates(); } }, 'Fechar'),
+        ),
+      ),
+      el('p', { class: 'ag-note' }, 'Preencher ou copiar nunca envia a mensagem sozinho.'),
+      ...(tplNotice ? [el('p', { class: 'ag-note', role: 'status' }, tplNotice)] : []),
+      el('div', { class: 'ag-tpl-list' }, ...templates.map((tpl) =>
+        el('div', { class: 'ag-tpl-item' },
+          el('div', { class: 'ag-tpl-meta' },
+            el('strong', {}, tpl.title),
+            tpl.summary ? el('span', {}, tpl.summary) : null,
+          ),
+          el('div', { class: 'ag-tpl-row' },
+            el('button', { type: 'button', class: 'ag-pill', onclick: () => insertPrompt(tpl.prompt) }, 'Preencher'),
+            el('button', { type: 'button', class: 'ag-pill', onclick: () => void copyPrompt(tpl.prompt) }, 'Copiar'),
+            el('button', { type: 'button', class: 'ag-pill', onclick: () => { editingTemplateId = tpl.id; tplNotice = ''; renderTemplates(); } }, 'Editar'),
+          ),
+        ),
+      )),
+    );
+  }
+
   function renderComposer(force = false): void {
     const agent = find(current);
     const opts: SendOption[] = agent ? sendOptions(agent) : [];
     const canStop = !!agent && canInterrupt(agent);
     const levels: InstructionAccess[] = opts.length && agent?.delivery ? agent.delivery.access : [];
     const quick = opts.length && agent ? quickOrders(agent) : [];
-    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canStop}#${agent ? `${agent.status}#${agent.provider}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}`;
+    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canStop}#${agent ? `${agent.status}#${agent.provider}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}#${templatesOpen}`;
     if (key === optionsKey && !force) return;
     optionsKey = key;
     sessView.classList.toggle('ag-can-send', opts.length > 0);
     input.hidden = opts.length === 0;
-    chips.hidden = quick.length === 0;
-    chips.replaceChildren(...quick.map((order) => el('button', { type: 'button', class: 'ag-pill', title: order.text, onclick: () => useQuick(order) }, order.label)));
+    chips.hidden = opts.length === 0;
+    chips.replaceChildren(
+      ...quick.map((order) => el('button', { type: 'button', class: 'ag-pill', title: order.text, onclick: () => useQuick(order) }, order.label)),
+      ...(opts.length ? [el('button', {
+        type: 'button',
+        class: 'ag-pill ag-pill-tpl',
+        'aria-expanded': String(templatesOpen),
+        onclick: () => { templatesOpen = !templatesOpen; editingTemplateId = null; tplNotice = ''; renderTemplates(); renderComposer(true); },
+      }, templatesOpen ? 'Modelos ▴' : 'Modelos ▾')] : []),
+    );
+    renderTemplates();
     // Nível de acesso: só para agente real. O padrão é sempre o mais contido que o agente aceita.
     if (levels.length && !levels.includes(access)) access = levels[0] as InstructionAccess;
     renderAccess(agent, levels);
@@ -805,6 +1016,19 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
       clearInterval(stuckTimer);
       stuckTimer = window.setInterval(() => void pullStuck(), QUEUE_POLL_MS);
       void pullStuck();
+    },
+    openSearch() {
+      isOpen = true;
+      drawer.hidden = false;
+      document.body.classList.add('ag-open');
+      if (current) showList();
+      else renderList();
+      renderLauncher();
+      clearInterval(stuckTimer);
+      stuckTimer = window.setInterval(() => void pullStuck(), QUEUE_POLL_MS);
+      void pullStuck();
+      listSearch.focus();
+      listSearch.select();
     },
     close() {
       if (!isOpen) return;

@@ -13,6 +13,7 @@ import { createQuotasSource } from './app/quotas.ts';
 import { withSceneTalk } from './app/scene-talk.ts';
 import { desktopBridge } from './app/desktop.ts';
 import { openOfficeSession, type OfficeSession } from './app/session.ts';
+import { mountWorkspaceUi } from './app/workspace-ui.ts';
 import { createRemoteClient } from './remote/client.ts';
 import { mountRemoteUi } from './remote/ui.ts';
 import { createTerminalClient } from './terminal/client.ts';
@@ -86,6 +87,8 @@ async function boot(): Promise<void> {
   conflictBanner(session);
   const tower = building = await openBuilding(api, session, editor);
   const here = editor;
+  // Em janela estreita os botões de fora rolam de lado, em vez de empurrar o menu para fora da tela.
+  editor.topSlot.classList.add('shell-slot');
 
   // Terminal interativo: só existe com a central ligada. Desligado, o botão explica como ligar.
   const terminal: TerminalDock | null = api.link === 'hub'
@@ -132,6 +135,16 @@ async function boot(): Promise<void> {
   // Bloco "Sobre": versão em uso e, no aplicativo, a situação da atualização com o botão de verificar.
   // O botão da barra também avisa quando há versão nova. No navegador ele mostra só a versão.
   mountAbout({ slot: editor.topSlot, link: api.link, hubVersion: api.hubVersion });
+
+  // Operação diária da tela: fila de atenção, contadores no topo, Atividade ao vivo, avisos e Ajuda (?).
+  mountWorkspaceUi({
+    source,
+    slot: editor.topSlot,
+    link: api.link,
+    onOpenAgent: (id) => panel?.open(id),
+    onFocusAgent: (id) => here.focusAgent(id),
+    onOpenSearch: () => panel?.openSearch(),
+  });
 
   // Cada andar só recebe os agentes que estão nele, já com a sala de cada um.
   let tagsKey = '';

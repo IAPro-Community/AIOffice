@@ -134,3 +134,79 @@ test('falha, prazo e cancelamento durante abertura deixam o endereço público i
     } finally { await hub.close(); rmSync(f.dir, { recursive: true, force: true }); }
   }
 });
+
+for (const end of ['fechamento', 'queda', 'reinício']) {
+  test('pareamento temporário exige novo código após ' + end, { skip: process.platform === 'win32' }, async () => {
+    // Repetir até o mesmo endereço: a autorização deve valer só durante a abertura atual.
+    const f = fixture(`
+      const fs = require('node:fs');
+      if (!fs.existsSync(__filename+'.again')) {
+        fs.writeFileSync(__filename+'.again','1');
+        setInterval(() => { if (fs.existsSync(__filename+'.drop')) process.exit(1) }, 10);
+      }
+      console.error('${address}');
+      setInterval(()=>{},500);
+    `);
+    const boot = () => startHub({ dataDir: f.dir, remote: true, tunnel: f });
+    let hub = await boot();
+    const open = async () => {
+      await local(hub, 'start');
+      assert.equal((await until(hub, 'on')).url, address);
+    };
+    const invite = async () => (await local(hub, 'invite', { level: 'view' })).body;
+    const pair = async () => {
+      const paired = await mobile(hub, '/api/pair', await invite());
+      assert.equal(paired.status, 201);
+      return JSON.parse(paired.text).token as string;
+    };
+    try {
+      await open();
+      const token = await pair();
+      assert.equal((await mobile(hub, '/api/agents', undefined, token)).status, 200);
+      const pending = await invite();
+      if (end === 'queda') {
+        writeFileSync(f.bin + '.drop', '1');
+        await until(hub, 'error');
+      } else if (end === 'reinício') {
+        await hub.close();
+        hub = await boot();
+      } else {
+        await local(hub, 'stop');
+      }
+      assert.equal((await mobile(hub, '/')).status, 403);
+      await open();
+      assert.equal((await mobile(hub, '/api/pair', pending)).status, 403);
+      assert.equal((await mobile(hub, '/api/agents', undefined, token)).status, 403);
+      assert.equal((await hub.call('GET', '/api/remote/devices')).body.devices.length, 0);
+      assert.equal((await mobile(hub, '/api/agents', undefined, await pair())).status, 200);
+    } finally { await hub.close(); rmSync(f.dir, { recursive: true, force: true }); }
+  });
+}
+
+test('códigos e autorizações locais ficam separados do túnel', { skip: process.platform === 'win32' }, async () => {
+  const f = fixture(`console.error('${address}'); setInterval(() => {}, 500)`);
+  const hub = await startHub({ remote: true, tunnel: f });
+  const host = '127.0.0.1:' + hub.remotePort;
+  const direct = (path: string, body?: unknown, token?: string) => mobile(hub, path, body, token, host, 'http://' + host);
+  const invite = async () => (await local(hub, 'invite', { level: 'view' })).body;
+  try {
+    const first = await invite();
+    await local(hub, 'start');
+    await until(hub, 'on');
+    assert.equal((await mobile(hub, '/api/pair', first)).status, 403);
+    const personal = await direct('/api/pair', first);
+    assert.equal(personal.status, 201);
+    const { token } = JSON.parse(personal.text);
+    assert.equal((await mobile(hub, '/api/agents', undefined, token)).status, 403);
+    const second = await invite();
+    assert.equal((await direct('/api/pair', second)).status, 403);
+    const paired = await mobile(hub, '/api/pair', second);
+    assert.equal(paired.status, 201);
+    assert.equal((await direct('/api/agents', undefined, JSON.parse(paired.text).token)).status, 403);
+    await local(hub, 'stop');
+    assert.equal((await direct('/api/agents', undefined, token)).status, 200);
+    const list = (await hub.call('GET', '/api/remote/devices')).body.devices;
+    assert.equal(list.length, 1);
+    assert.equal(list[0].id, JSON.parse(personal.text).id);
+  } finally { await hub.close(); rmSync(f.dir, { recursive: true, force: true }); }
+});

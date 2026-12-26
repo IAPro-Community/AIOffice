@@ -36,18 +36,24 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
       level TEXT NOT NULL CHECK(level IN ('view','chat','command')), created INTEGER NOT NULL)`);
   const actors = new WeakMap<IncomingMessage, string>();
   const challenges = new Map<string, Challenge>();
-  let invite: { code: string; level: Level; expiresAt: number; tries: number } | undefined;
+  // Um endereço temporário exige pareamento próprio, mesmo que o próximo tenha o mesmo nome.
+  // Só os aparelhos pareados diretamente na porta local persistem entre aberturas.
+  const temporary = new Map<string, { id: string; level: Level; created: number }>();
+  let invite: { code: string; level: Level; expiresAt: number; tries: number; viaTunnel: boolean } | undefined;
   const mobileDir = mobileRoot(options.mobileDir);
   const tunnel = quickTunnel({ ...options, mobileDir }, () => {
     invite = undefined;
     challenges.clear();
+    temporary.clear();
     server.closeAllConnections();
   });
   const audit = (actor: string, action: string, detail?: Record<string, unknown>) => {
     appendFileSync(join(dir, 'remote.jsonl'), JSON.stringify({ at: clock(), actor, action, ...detail }) + '\n',
       { flag: 'a', mode: 0o600, flush: true });
   };
-  const devices = () => db.prepare('SELECT id,level,created FROM devices ORDER BY created').all();
+  const devices = () => [
+    ...db.prepare('SELECT id,level,created FROM devices').all(), ...temporary.values(),
+  ].sort((a, b) => Number(a.created) - Number(b.created));
   const prune = () => {
     for (const [id, request] of challenges) {
       if (clock() >= request.expiresAt) challenges.delete(id);
@@ -84,13 +90,15 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
       const { level } = body;
       if (level !== 'view' && level !== 'chat' && level !== 'command') throw denied();
       audit('local', 'invite', { level });
-      invite = { code: String(randomInt(100_000_000)).padStart(8, '0'), level, expiresAt: clock() + 120_000, tries: 5 };
+      invite = { code: String(randomInt(100_000_000)).padStart(8, '0'), level,
+        expiresAt: clock() + 120_000, tries: 5, viaTunnel: tunnel.status().state === 'on' };
       return { code: invite.code, expiresAt: invite.expiresAt };
     }
     if (typeof body.id !== 'string') throw denied();
     if (action === 'revoke' && devices().some(d => d.id === body.id)) {
       audit('local', 'revoke', { device: body.id });
       db.prepare('DELETE FROM devices WHERE id=?').run(body.id);
+      for (const [key, device] of temporary) if (device.id === body.id) temporary.delete(key);
       for (const [id, c] of challenges) if (c.device === body.id) challenges.delete(id);
       return { ok: true };
     }
@@ -108,8 +116,8 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
     throw denied();
   }
 
-  const pair = (body: unknown) => {
-    if (!invite || clock() >= invite.expiresAt || invite.tries <= 0) throw denied();
+  const pair = (body: unknown, viaTunnel: boolean) => {
+    if (!invite || invite.viaTunnel !== viaTunnel || clock() >= invite.expiresAt || invite.tries <= 0) throw denied();
     invite.tries--;
     if (!isObject(body) || body.code !== invite.code) throw denied();
     const { level } = invite;
@@ -117,7 +125,8 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
     const id = randomUUID();
     const token = randomBytes(32).toString('base64url');
     audit('local', 'pair', { device: id, level });
-    db.prepare('INSERT INTO devices VALUES (?,?,?,?)').run(id, hash(token), level, clock());
+    if (viaTunnel) temporary.set(hash(token), { id, level, created: clock() });
+    else db.prepare('INSERT INTO devices VALUES (?,?,?,?)').run(id, hash(token), level, clock());
     return { id, token, level };
   };
 
@@ -142,11 +151,13 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
     const body = post ? parseJson(await readBody(req, res, COMMAND_MAX_BYTES)) : undefined;
     if (req.destroyed && res.destroyed) throw denied();
     if (host !== localHost && publicUrl !== tunnel.status().url) throw denied();
-    if (post && url.pathname === '/api/pair') return sendJson(res, 201, pair(body));
+    if (post && url.pathname === '/api/pair') return sendJson(res, 201, pair(body, host !== localHost));
     // Autenticar após a leitura: o aparelho pode ter sido revogado durante o envio.
     const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token || req.headersDistinct.authorization?.length !== 1) throw denied();
-    const device = db.prepare('SELECT id, level FROM devices WHERE digest=?').get(hash(token));
+    const device = host === localHost
+      ? db.prepare('SELECT id, level FROM devices WHERE digest=?').get(hash(token))
+      : temporary.get(hash(token));
     if (!device) throw denied();
     const actor = String(device.id);
     actors.set(req, actor);

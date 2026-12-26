@@ -16,3 +16,7 @@ html, body { margin: 0; height: 100%; background: #14181f; color: #e8ecf5; font:
 .fb-agents { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; }
 .fb-agents button { padding: 8px 12px; border: 1px solid rgba(160,176,210,.34); border-radius: 999px; background: #1b202b; color: inherit; font: inherit; cursor: pointer; }
 .fb-agents button.fb-on { border-color: #7cc8ff; }
+/* Barra de cima em janela estreita: o nome do escritório encolhe primeiro; depois os botões de fora rolam de lado e o menu nunca sai da tela. */
+.shell-slot { min-width: 0; flex: 0 0.001 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 4px; margin: -4px; }
+.shell-slot::-webkit-scrollbar { display: none; }
+.shell-slot > * { flex: none; }

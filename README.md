@@ -20,6 +20,7 @@ Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D
 | Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | pronto na `main`, entra na próxima versão (a 3.0.0 publicada não tem); vem desligado, liga no menu Recursos |
 | Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | pronto na `main`, entra na próxima versão; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
 | Linha de comando (`aioffice status`, `agents`, `quotas`, `send`) | pronta na `main`, entra na próxima versão |
+| Operação do dia: fila de atenção, faixa de atividade, ajuda rápida, busca e filtros na lista de agentes, modelos de fluxo | pronta na `main`, entra na próxima versão. Avisos do sistema vêm desligados |
 | Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
 | Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
 
@@ -272,6 +273,22 @@ Limites conhecidos:
 - A central guarda o documento do escritório sem interpretar o conteúdo. Contrato: `packages/protocol/src/api.ts`.
 - Agentes, eventos, comandos e recibos: `packages/protocol/src/agents.ts`.
 
+## Operação do dia
+
+Três botões na barra de cima e duas ferramentas na lista de agentes, para tocar vários agentes sem caçar boneco por boneco.
+
+- **Fila de atenção**: quantos agentes precisam de você, quantos estão trabalhando e quantos terminaram. "Ir ao próximo"
+  leva ao primeiro da fila (o mais urgente; entre iguais, quem espera há mais tempo). Os avisos do sistema vêm desligados e só ligam quando você pede.
+- **Atividade**: faixa embaixo com o que os agentes fizeram, filtrada por Tudo, Atenção, Trabalho e Concluídos.
+- **Ajuda** (`?`): o que cada pose do boneco quer dizer e os atalhos (`/` abre a busca de agentes, `Esc` fecha os cartões).
+- **Lista de agentes**: busca por nome, projeto ou ferramenta, filtros por situação e por ferramenta, e setas para mudar a
+  ordem dos projetos. A ordem fica guardada nesta cópia do programa.
+- **Modelos de fluxo**: textos prontos (investigar bug, nova função, revisão, corrigir teste, preparar release e outros)
+  que você pode editar. "Preencher" e "Copiar" nunca enviam a mensagem sozinhos.
+- Barra de cima: cada botão tem forma curta para janela média. Se ainda faltar espaço, o nome do escritório encolhe
+  primeiro e depois os botões rolam de lado; o menu nunca sai da janela.
+- Código: `apps/office/src/app/workspace-*.ts` e `apps/office/src/agents/{list-model,templates}.ts`.
+
 ## Prédio
 
 - Um documento do editor é um andar. As salas são áreas com nome dentro do andar (`rooms` no documento).
@@ -333,7 +350,8 @@ Vem desligado, e ligar a entrada não põe nada na internet.
 - A tela do escritório, o terminal e os arquivos não passam por esse endereço.
 - Aprovar ou negar pelo celular só vale depois de confirmado no computador, em até 1 minuto.
 - Instrução pelo celular é sempre no nível "só conversar". Agentes de demonstração e os que só podem ser vistos recusam.
-- O endereço muda cada vez que é aberto, e o celular precisa de um código novo. Remova os aparelhos que não usa mais.
+- O endereço muda cada vez que é aberto, e o celular precisa de um código novo. O acesso pareado por um endereço vale só
+  enquanto aquele endereço está aberto e não é gravado; fechou, acabou. Remova os aparelhos que não usa mais.
 - Fechou o endereço (ou o aplicativo), ele deixa de existir.
 - Conferido com túnel e Claude Code de mentira, neste computador. Ainda não testado com celular e túnel de verdade.
 - Código: `apps/hub/src/remote.ts`, `tunnel.ts`, `mobile.ts` (central), `apps/office/src/remote` (tela do computador)

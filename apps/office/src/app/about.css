@@ -3,7 +3,8 @@
 .ab-launch { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; border: 1px solid var(--ab-line2); border-radius: 9px; background: var(--ab-bg2); color: var(--ab-muted); font: 600 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
 .ab-launch:hover, .ab-launch[aria-expanded=true] { background: var(--ab-bg3); border-color: var(--ab-accent); color: var(--ab-text); }
 .ab-mini { display: none; min-width: 8px; text-align: center; }
-@media (max-width: 1000px) { .ab-ver { display: none; } .ab-mini { display: inline; } .ab-launch { padding: 0 8px; } }
+@media (max-width: 1200px) { .ab-ver { display: none; } .ab-mini { display: inline; } }
+@media (max-width: 1000px) { .ab-launch { padding: 0 8px; } }
 .ab-launch:focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 2px; }
 .ab-launch[data-tone=new], .ab-launch[data-tone=busy] { border-color: rgba(124,200,255,.6); background: rgba(124,200,255,.14); color: var(--ab-text); }
 .ab-launch[data-tone=busy] { border-style: dashed; }

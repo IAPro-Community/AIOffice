@@ -19,8 +19,8 @@ const host = '127.0.0.1';
 const publicHost = 'ensaio-local.trycloudflare.com';
 const entry = fileURLToPath(new URL('../dist/server.mjs', import.meta.url));
 
-function call(port, path, { mobile = false, token, body, expected = 200 } = {}) {
-  const headers = mobile ? { Host: publicHost, Origin: 'https://' + publicHost } : { Origin: 'http://' + host + ':' + port };
+function call(port, path, { mobile = false, site = publicHost, token, body, expected = 200 } = {}) {
+  const headers = mobile ? { Host: site, Origin: 'https://' + site } : { Origin: 'http://' + host + ':' + port };
   if (body) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
   return new Promise((resolve, reject) => {
@@ -39,7 +39,7 @@ function call(port, path, { mobile = false, token, body, expected = 200 } = {}) 
   });
 }
 
-test('desktop → central compilada → celular: página, pareamento, bloqueio do terminal, revogação e fechamento',
+test('desktop → central compilada → celular: página, pareamento, bloqueio do terminal, revogação e reabertura',
   { skip: process.platform === 'win32' && 'O processo simulado usa um executável com shebang.', timeout: 15000 }, async t => {
     const dir = mkdtempSync(join(tmpdir(), 'aioffice-mobile-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -47,8 +47,10 @@ test('desktop → central compilada → celular: página, pareamento, bloqueio d
     const fake = join(dir, 'tunel');
     writeFileSync(fake, '#!' + process.execPath + '\n' + `
       const target = process.argv[process.argv.indexOf('--url') + 1];
-      require('node:fs').writeFileSync(__filename + '.target', target);
-      console.error('https://${publicHost}');
+      const fs = require('node:fs');
+      const prefix = fs.existsSync(__filename + '.target') ? 'novo-' : '';
+      fs.writeFileSync(__filename + '.target', target);
+      console.error('https://' + prefix + '${publicHost}');
       setInterval(() => {}, 500);
     `, { mode: 0o700 });
     const probe = createServer().listen(0, host);
@@ -73,13 +75,16 @@ test('desktop → central compilada → celular: página, pareamento, bloqueio d
       const initial = await local('status');
       assert.ok(initial.available, initial.reason);
       assert.equal(initial.state, 'off');
-      await local('start', {});
-      let status = await local('status');
-      for (let i = 0; i < 100 && status.state === 'starting'; i++) {
-        await wait(30);
-        status = await local('status');
-      }
-      assert.equal(status.url, 'https://' + publicHost);
+      const open = async site => {
+        await local('start', {});
+        let status = await local('status');
+        for (let i = 0; i < 100 && status.state === 'starting'; i++) {
+          await wait(30);
+          status = await local('status');
+        }
+        assert.equal(status.url, 'https://' + site);
+      };
+      await open(publicHost);
       const target = new URL(readFileSync(fake + '.target', 'utf8'));
       assert.equal(target.hostname, host);
       assert.notEqual(Number(target.port), port);
@@ -100,8 +105,20 @@ test('desktop → central compilada → celular: página, pareamento, bloqueio d
       await mobile('/api/pty', { token, expected: 403 });
       await local('revoke', { id });
       await mobile('/api/agents', { token, expected: 403 });
+      const second = await local('invite', { level: 'chat' });
+      const active = JSON.parse(await mobile('/api/pair', { body: second, expected: 201 }));
+      await mobile('/api/agents', { token: active.token });
       await local('stop', {});
       await mobile('/', { expected: 403 });
+      const site = 'novo-' + publicHost;
+      await open(site);
+      await mobile('/', { expected: 403 });
+      await mobile('/api/agents', { site, token: active.token, expected: 403 });
+      await mobile('/api/agents', { site, token, expected: 403 });
+      const fresh = await local('invite', { level: 'view' });
+      const current = JSON.parse(await mobile('/api/pair', { site, body: fresh, expected: 201 }));
+      await mobile('/api/agents', { site, token: current.token });
+      await local('stop', {});
     } finally {
       hub.kill();
       await closed;
