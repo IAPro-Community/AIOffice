@@ -6,6 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameS
 import { dirname, isAbsolute, join } from 'node:path';
 import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
 import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
+import { effectiveFeatures, featureEnvironment, featureQuestion, FEATURE_NAMES, readFeatures, settingsFile, writeFeatures } from './settings.mjs';
 import { createUpdater } from './updater.mjs';
 
 const PRODUCT = 'AIOffice';
@@ -29,6 +30,9 @@ let isStopping = false;
 let quitAllowed = false;
 let quitPromise;
 let updater;
+// Partes opcionais (terminal e celular): vêm desligadas e só mudam por escolha da pessoa, no menu ou na tela.
+let features = { terminal: false, phone: false };
+let restarting;
 const logFile = join(app.getPath('userData'), 'aioffice.log');
 
 function readReleaseMetadata() {
@@ -97,7 +101,7 @@ async function startHub() {
   // Programas que o AIOffice 2.x baixou continuam valendo: a central recebe só as pastas, lidas sem alterar nada.
   const toolDirs = legacyToolDirs(app.getPath('userData'));
   if (toolDirs.length) writeLog('info', `Ferramentas herdadas do AIOffice 2.x: ${toolDirs.length} pasta(s).`);
-  const env = hubEnvironment({ userDataDir: app.getPath('userData'), port, env: process.env, toolDirs });
+  const env = hubEnvironment({ userDataDir: app.getPath('userData'), port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs });
   mkdirSync(env.AIOFFICE_V3_DATA, { recursive: true, mode: 0o700 });
   hub = utilityProcess.fork(appFile(join('apps', 'desktop', 'hub-service.mjs')), [entry], {
     env,
@@ -120,7 +124,8 @@ async function startHub() {
     }
   });
   hubUrl = await waitForHub(hub, port);
-  writeLog('info', `Hub ready at ${hubUrl}; data in ${env.AIOFFICE_V3_DATA}.`);
+  const on = effectiveFeatures(features, process.env);
+  writeLog('info', `Hub ready at ${hubUrl}; data in ${env.AIOFFICE_V3_DATA}; terminal ${on.terminal ? 'on' : 'off'}; phone entry ${on.phone ? 'on' : 'off'}.`);
   return hubUrl;
 }
 
@@ -241,7 +246,7 @@ async function finishSmoke(window) {
       writeFileSync(SMOKE_SHOT, (await window.webContents.capturePage()).toPNG());
     }
     writeLog('info', `Desktop smoke page: ${JSON.stringify(page)}`);
-    writeLog('info', `Desktop smoke passed: page "${page.title}", 3D canvas ${page.canvas ? 'present' : 'absent'}, hub ${health.version}, adapters ${JSON.stringify(health.adapters ?? [])}.`);
+    writeLog('info', `Desktop smoke passed: page "${page.title}", 3D canvas ${page.canvas ? 'present' : 'absent'}, hub ${health.version}, adapters ${JSON.stringify(health.adapters ?? [])}, features ${JSON.stringify(health.features ?? [])}.`);
     process.exitCode = 0;
     app.quit();
   } catch (error) {
@@ -311,6 +316,66 @@ function openMainWindow() {
   mainWindow.focus();
 }
 
+/** Reinicia a central com a escolha nova e recarrega a tela. Se a central não voltar, o aplicativo avisa e fecha. */
+async function restartHub() {
+  await stopHub();
+  isStopping = false;
+  try {
+    await startHub();
+  } catch (error) {
+    showStartupError(error);
+    return false;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(`${hubUrl}/`).catch(() => undefined);
+  else createMainWindow();
+  return true;
+}
+
+/** Liga ou desliga uma parte opcional. Sempre pergunta antes: a central reinicia e, ligada, a parte ganha alcance novo. */
+async function setFeature(name, on) {
+  if (!FEATURE_NAMES.includes(name) || typeof on !== 'boolean') return { ok: false, reason: 'invalid' };
+  const now = effectiveFeatures(features, process.env);
+  if (now.fixed[name]) return { ok: false, reason: 'fixed' };
+  if (now[name] === on) return { ok: true, changed: false };
+  if (restarting || quitPromise) return { ok: false, reason: 'busy' };
+  const question = featureQuestion(name, on);
+  const options = {
+    type: on ? 'question' : 'warning',
+    title: PRODUCT,
+    message: question.message,
+    detail: question.detail,
+    buttons: [question.confirm, 'Cancelar'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = mainWindow && !mainWindow.isDestroyed() ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+  if (response !== 0 || restarting || quitPromise) return { ok: false, reason: 'cancelled' };
+  const before = features;
+  try {
+    features = writeFeatures(settingsFile(app.getPath('userData')), { ...features, [name]: on });
+  } catch (error) {
+    writeLog('error', `Could not save the optional features: ${error instanceof Error ? error.message : String(error)}`);
+    dialog.showErrorBox(PRODUCT, 'Não consegui gravar a escolha. Nada mudou.');
+    return { ok: false, reason: 'not-saved' };
+  }
+  writeLog('info', `Optional feature "${name}" turned ${on ? 'on' : 'off'}; restarting the hub.`);
+  installApplicationMenu();
+  restarting = restartHub().catch((error) => {
+    writeLog('error', `Hub restart failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+    features = before;
+    return false;
+  }).finally(() => { restarting = undefined; });
+  return { ok: await restarting, changed: true };
+}
+
+async function pickFolder() {
+  const options = { title: 'Escolher a pasta do projeto', buttonLabel: 'Usar esta pasta', properties: ['openDirectory'] };
+  const { canceled, filePaths } = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+  const folder = canceled ? undefined : filePaths[0];
+  return typeof folder === 'string' && isAbsolute(folder) ? folder : null;
+}
+
 function desktopStatus() {
   return {
     version: app.getVersion(),
@@ -333,6 +398,10 @@ function setupIpc() {
     trusted(event);
     return updater ? updater.check(true) : { ok: false, reason: 'updates-unavailable' };
   });
+  ipcMain.handle('desktop:get-features', (event) => { trusted(event); return effectiveFeatures(features, process.env); });
+  // A tela só pede; quem decide é a pessoa, na pergunta que o aplicativo mostra.
+  ipcMain.handle('desktop:set-feature', (event, name, on) => { trusted(event); return setFeature(name, on); });
+  ipcMain.handle('desktop:pick-folder', (event) => { trusted(event); return pickFolder(); });
 }
 
 async function showDiagnostics() {
@@ -343,6 +412,8 @@ async function showDiagnostics() {
   const lines = [
     `Central local: ${isHubHealth(health) ? `ligada em ${hubUrl} (só neste computador)` : 'indisponível'}`,
     `Agentes que a central sabe ler: ${Array.isArray(health?.adapters) && health.adapters.length ? health.adapters.join(', ') : 'nenhum encontrado'}`,
+    `Terminal interativo: ${effectiveFeatures(features, process.env).terminal ? (Array.isArray(health?.features) && health.features.includes('pty') ? 'ligado' : 'ligado no menu, mas a central não conseguiu abrir') : 'desligado'}`,
+    `Entrada de aparelhos (celular): ${effectiveFeatures(features, process.env).phone ? 'ligada (o endereço só abre quando você pedir na tela)' : 'desligada'}`,
     `Escritórios e prédio: ${hubDataDir(app.getPath('userData'), process.env)}`,
     `Log: ${logFile}`,
     '',
@@ -364,11 +435,24 @@ async function showDiagnostics() {
 
 function installApplicationMenu() {
   const mac = process.platform === 'darwin';
+  const on = effectiveFeatures(features, process.env);
+  // A marca só muda depois da pergunta: até lá o menu volta ao que está valendo.
+  const toggle = (name, label) => ({
+    label,
+    type: 'checkbox',
+    checked: on[name],
+    enabled: !on.fixed[name],
+    click: () => { void setFeature(name, !on[name]).finally(() => installApplicationMenu()); },
+  });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: PRODUCT, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'Arquivo', submenu: [{ role: 'close', label: 'Fechar janela' }, ...(mac ? [] : [{ role: 'quit', label: 'Sair' }])] },
     { label: 'Editar', submenu: [{ role: 'undo', label: 'Desfazer' }, { role: 'redo', label: 'Refazer' }, { type: 'separator' }, { role: 'cut', label: 'Recortar' }, { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Colar' }, { role: 'selectAll', label: 'Selecionar tudo' }] },
     { label: 'Exibir', submenu: [{ role: 'reload', label: 'Recarregar' }, { type: 'separator' }, { role: 'resetZoom', label: 'Tamanho normal' }, { role: 'zoomIn', label: 'Aumentar' }, { role: 'zoomOut', label: 'Diminuir' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Tela cheia' }] },
+    { label: 'Recursos', submenu: [
+      toggle('terminal', 'Terminal interativo (Claude Code)'),
+      toggle('phone', 'Entrada de aparelhos (celular)'),
+    ] },
     { label: 'Ajuda', submenu: [
       { label: 'Verificar atualizações…', click: () => { void updater?.check(true); } },
       { label: 'Diagnóstico…', click: () => { void showDiagnostics(); } },
@@ -414,6 +498,7 @@ if (!hasSingleInstance) {
   app.whenReady().then(async () => {
     app.setAppUserModelId('community.iapro.aioffice');
     writeLog('info', `Starting ${PRODUCT} ${app.getVersion()} (${app.isPackaged ? 'installed' : 'development'}).`);
+    features = readFeatures(settingsFile(app.getPath('userData')));
     installApplicationMenu();
     setupIpc();
     await startHub();

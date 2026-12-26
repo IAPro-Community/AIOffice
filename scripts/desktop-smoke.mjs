@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -56,6 +56,12 @@ const localAppData = join(tempRoot, 'localappdata');
 const xdgConfig = join(tempRoot, 'config');
 for (const dir of [home, appData, userData, localAppData, xdgConfig]) mkdirSync(dir, { recursive: true });
 const port = await freePort();
+// Terminal: liga com um Claude Code de mentira (nunca é executado) só para a central testar o módulo de terminal
+// de verdade dentro do aplicativo montado. Ela abre um processo de prova; se der certo, anuncia `pty`.
+const windows = target === 'win32' || target === 'windows';
+const fakeClaude = join(tempRoot, windows ? 'claude.cmd' : 'claude');
+writeFileSync(fakeClaude, windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+if (!windows) chmodSync(fakeClaude, 0o755);
 const env = {
   ...process.env,
   HOME: home,
@@ -68,6 +74,9 @@ const env = {
   AIOFFICE_DISABLE_UPDATES: '1',
   AIOFFICE_V3_PORT: String(port),
   AIOFFICE_V3_TALK: 'off',
+  AIOFFICE_V3_PTY: '1',
+  AIOFFICE_V3_CLAUDE_BIN: fakeClaude,
+  AIOFFICE_V3_CODEX_BIN: 'off',
   AIOFFICE_V3_QUOTA_LIVE: 'off',
   ELECTRON_NO_UPDATER: '1',
 };
@@ -99,5 +108,14 @@ const wroteOfficeData = existsSync(join(userData, 'office3'));
 if (code !== 0 || missing.length || !wroteOfficeData) {
   throw new Error(`Packaged desktop smoke failed (exit ${code ?? 'unknown'}; missing: ${missing.join(' | ') || 'nothing'}; data folder: ${wroteOfficeData}).\n${output}\n--- aioffice.log ---\n${log.slice(-24_000)}`);
 }
+const features = /Desktop smoke passed:.* features (\[[^\]]*\])/.exec(log)?.[1] ?? '[]';
+const terminal = JSON.parse(features).includes('pty');
 if (process.env.AIOFFICE_DESKTOP_SMOKE_KEEP !== '1') rmSync(tempRoot, { recursive: true, force: true });
-console.log(`Packaged ${target} app started its local hub and loaded the screen successfully.`);
+if (!terminal) {
+  // No Linux o módulo é compilado na montagem e foi conferido: faltar é erro. Nos outros sistemas vem pronto
+  // do pacote; se não subir, o aplicativo funciona e o terminal aparece desligado, com o motivo na tela.
+  const message = `The packaged ${target} app could not start its terminal module (node-pty). Features: ${features}.`;
+  if (target === 'linux') throw new Error(message);
+  console.log(`::warning::${message}`);
+}
+console.log(`Packaged ${target} app started its local hub and loaded the screen successfully. Terminal module: ${terminal ? 'working' : 'not working'}.`);

@@ -17,8 +17,9 @@ Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D
 | Cotas das IAs na parede e no painel | pronto |
 | Aplicativo de computador com atualização | pronto (Windows e Linux; macOS depende de assinatura Apple) |
 | Extensão do Chrome: painel lateral, notificações, cotas e conversa | pronta; quem tinha a da 2.x mantém as preferências |
-| Controle pelo celular e acesso remoto seguro | ainda não |
-| Terminal ao vivo dentro do escritório | ainda não |
+| Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | pronto na `main`, entra na próxima versão (a 3.0.0 publicada não tem); vem desligado, liga no menu Recursos |
+| Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | pronto na `main`, entra na próxima versão; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
+| Linha de comando (`aioffice status`, `agents`, `quotas`, `send`) | pronta na `main`, entra na próxima versão |
 | Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
 | Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
 
@@ -33,7 +34,10 @@ A 3.x é um programa novo que chega pelo atualizador que você já tem.
 | Ferramentas instaladas pela 2.x (Claude Code, Codex) | a 3.x encontra e usa as que já estão na pasta de dados, sem copiar nem alterar |
 | Arquivos e configurações da 2.x | ficam intactos; a 3.x grava só na subpasta `office3` |
 | Escritórios 2D | não são convertidos (o escritório agora é 3D e se monta de novo) |
-| Terminal interativo, linha de comando, acesso por rede, instalação automática das ferramentas | ainda não existem na 3.x |
+| Terminal interativo | não está na 3.0.0; volta na versão seguinte, dentro do escritório, só para o Claude Code. Vem desligado (menu Recursos) |
+| Acesso por rede | não está na 3.0.0; na versão seguinte entra o acesso pelo celular: página própria, pareada por código, sem abrir a central para a rede. Vem desligado |
+| Linha de comando | a da 2.x era a do Maestro e não volta. Depois da 3.0.0 a 3.x ganha a sua, menor: `aioffice status`, `agents`, `quotas` e `send` |
+| Instalação automática das ferramentas (Claude Code, Codex) | ainda não existe na 3.x; ela usa as que já estão instaladas |
 
 ## Rodar a partir do código
 
@@ -70,6 +74,28 @@ node scripts/desktop-smoke.mjs linux   # abre o aplicativo montado numa pasta te
   O diagnóstico fica em `aioffice.log` na mesma pasta. Menu Ajuda abre as duas.
 - A janela só navega dentro da central local, não abre outras janelas, recusa pedidos de câmera, microfone e afins,
   e só carrega o que vem da própria central.
+- Menu **Recursos**: liga e desliga o terminal e a entrada de aparelhos (celular). Os dois vêm desligados; a escolha
+  fica em `settings.json` na pasta de dados e a central reinicia sozinha ao mudar. Se `AIOFFICE_V3_PTY` ou
+  `AIOFFICE_V3_REMOTE_PORT` vierem do ambiente, vale o ambiente e o menu avisa.
+
+### Linha de comando
+
+O mesmo programa responde no terminal quando recebe um comando, sem abrir janela. Fala só com a central deste computador
+(procura entre as portas 4850 e 4859, ou na de `AIOFFICE_V3_PORT`), então o aplicativo precisa estar aberto.
+
+```bash
+aioffice status                      # central ligada? quantos agentes, o que está ligado
+aioffice agents                      # agentes e o que cada um faz agora
+aioffice quotas                      # quanto resta das cotas das IAs
+aioffice send <agente> <texto>       # instrução de conversa; espera e mostra a resposta
+aioffice send <agente> <texto> --no-wait
+aioffice <comando> --json            # resposta em JSON, para scripts
+npm run cli -- status                # o mesmo, a partir do código
+```
+
+`<agente>` é o nome, o começo do nome ou o código da lista. A instrução vai no nível "só conversar": o agente lê os
+arquivos do projeto e não altera nada. Saída: `0` deu certo, `1` não deu, `2` pedido mal escrito, `3` central desligada.
+No Windows, um programa de janela não escreve no console: use `AIOffice.exe status | more` (não conferido em Windows).
 
 ### Atualização
 
@@ -132,7 +158,9 @@ desta máquina (só leitura) e mostra cada uma como um agente. Não faz chamadas
 | `AIOFFICE_V3_TOOL_DIRS` | vazio (o aplicativo preenche com as ferramentas da 2.x) | Pastas extras onde procurar `claude` e `codex`, separadas como o `PATH` |
 | `AIOFFICE_V3_EXTENSION_ORIGINS` | a extensão oficial | Extensões do Chrome aceitas, separadas por vírgula. `off` não aceita nenhuma |
 | `AIOFFICE_V3_OPENBOT_CLI` | desligado | Caminho da linha de comando do OpenBot, para ordem direta a um agente dele. Em teste |
-| `AIOFFICE_V3_REMOTE_PORT` | desligado | Segunda entrada, ainda só em `127.0.0.1`, para aparelhos pareados. Em teste; não abre acesso externo |
+| `AIOFFICE_V3_PTY` | desligado | `1` liga o terminal do Claude Code dentro do escritório. Precisa do módulo `node-pty` e do `claude` instalado |
+| `AIOFFICE_V3_REMOTE_PORT` | desligado | `auto` (ou um número de porta) liga a entrada de aparelhos: uma segunda porta, só em `127.0.0.1`, que serve a página do celular. Sozinha não abre acesso externo |
+| `AIOFFICE_V3_CLOUDFLARED_BIN` | procura no `PATH` | Caminho do `cloudflared`, usado só quando você manda abrir o endereço para o celular |
 
 Limites de hoje, de propósito:
 
@@ -271,9 +299,42 @@ no botão "Cotas" da barra de cima e no painel que abre ao tocar em qualquer um 
 - Sem nenhuma leitura real, aparecem contas de exemplo marcadas como demo (segue `AIOFFICE_V3_DEMO`).
 - Costura com o editor: `setQuotas(contas, agora)` e `onQuotaPick()` em `apps/office/src/app/contracts.ts`.
 
+## Terminal
+
+Um terminal de verdade com o Claude Code, dentro do escritório, em abas. Vem desligado.
+
+- Ligar: menu **Recursos** do aplicativo, ou `AIOFFICE_V3_PTY=1` ao abrir a central.
+- Abre o `claude` na pasta que você escolher, com a sua conta. O uso conta na sua cota como em qualquer terminal.
+- No painel de um agente do Claude Code, **Abrir no terminal** traz a conversa para a tela: a central encerra o programa
+  que está com ela e reabre a mesma conversa aqui. Se não tiver certeza de qual é o programa, não encerra nada.
+- Só atende a tela local da central. Não passa pela extensão do Chrome nem pela entrada do celular.
+- O que ficou na tela de um terminal encerrado some em 10 minutos. Até 12 terminais abertos.
+- Código: `apps/hub/src/pty` (central) e `apps/office/src/terminal` (tela).
+
+## Acesso pelo celular
+
+Uma página pequena para acompanhar os agentes, mandar instrução de conversa e responder pedidos de aprovação pelo celular.
+Vem desligado, e ligar a entrada não põe nada na internet.
+
+1. Ligue a entrada de aparelhos (menu **Recursos**, ou `AIOFFICE_V3_REMOTE_PORT=auto`).
+2. No escritório, **Celular** > **Abrir o endereço para o celular**. A tela explica o que vai acontecer e pede confirmação.
+   O endereço é um Cloudflare Quick Tunnel (precisa do `cloudflared` instalado) e leva só à página do celular.
+3. Escolha a permissão do aparelho (só ver; ver e conversar; ver, conversar e aprovar). Sai um código de 8 dígitos,
+   que vale 2 minutos e serve para um aparelho só.
+4. No celular, abra o endereço (há um QR na tela) e digite o código.
+
+- A tela do escritório, o terminal e os arquivos não passam por esse endereço.
+- Aprovar ou negar pelo celular só vale depois de confirmado no computador, em até 1 minuto.
+- Instrução pelo celular é sempre no nível "só conversar". Agentes de demonstração e os que só podem ser vistos recusam.
+- O endereço muda cada vez que é aberto, e o celular precisa de um código novo. Remova os aparelhos que não usa mais.
+- Fechou o endereço (ou o aplicativo), ele deixa de existir.
+- Conferido com túnel e Claude Code de mentira, neste computador. Ainda não testado com celular e túnel de verdade.
+- Código: `apps/hub/src/remote.ts`, `tunnel.ts`, `mobile.ts` (central), `apps/office/src/remote` (tela do computador)
+  e `apps/office/src/mobile` (página do celular, montada em `apps/office/dist/mobile`).
+
 ## Regras do projeto
 
-- A central escuta só em `127.0.0.1`. Acesso remoto ainda não existe; quando existir, passa por pareamento e permissões próprias, nunca abrindo a central para a rede.
+- A central escuta só em `127.0.0.1`. O acesso pelo celular passa por uma entrada separada, com pareamento e permissões próprias, e nunca abre a central para a rede.
 - A tela só oferece o que o adaptador do agente declara em `capabilities`. Nada de botão que finge.
 - Texto vindo de agente é dado: vai para a tela como texto puro, nunca como HTML nem como ordem.
 - Código TypeScript sem `enum` nem atalhos de construtor; imports com `.ts` no fim. O Node roda os arquivos direto.

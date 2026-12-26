@@ -13,20 +13,25 @@ A especificação da linha 2.x está em `DEV/SPECS/ACTIVE.md` da branch `v2`.
   3. O Fernando autoriza a tag `v3.0.0`.
 
 ## O que a 2.x tinha e a 3.0 ainda não tem
+A `v3.0.0` foi etiquetada em 26/12/2026 (commit `659b4d7`). O que aparece abaixo como pronto e não estava nesse commit
+(terminal, celular, linha de comando) entra na versão seguinte.
+
 | Item | Dono | Situação |
 |---|---|---|
 | Ordem direta ao agente vivo do OpenBot (e Hermes, Muse e outros) | Agentes | a fazer; hoje só observar |
-| Acesso remoto seguro e controle pelo celular | Agentes (central), Arquiteto (tela), Design | a fazer |
-| Terminal ao vivo / sessão bonita dentro do escritório | Agentes, Design | a fazer |
+| Acesso remoto seguro e controle pelo celular | Agentes (central), Arquiteto (tela), Design | pronto, desligado por padrão (Quick Tunnel sob demanda, pareamento, três níveis, confirmação no computador). Conferido só com túnel de mentira; falta celular e túnel de verdade, com OK do Fernando |
+| Terminal ao vivo / sessão bonita dentro do escritório | Agentes (central), Arquiteto (tela) | pronto, desligado por padrão, só Claude Code. Conferido no Linux, inclusive no aplicativo montado; falta Windows e macOS |
 | Recibos, fila e pedidos de aprovação que sobrevivem a reinício | Agentes | a fazer |
 | Bonecos novos HD-2D no lugar do gerador herdado | Arthur (arte), Design (direção), 3D (cena) | piloto encomendado |
 | Painel de atualização dentro da tela (hoje são janelas do sistema) | Design, Arquiteto | a fazer |
 | Extensão do Chrome | Arquiteto | pronta em `apps/chrome-extension` (conferida em Chromium real; falta painel lateral de verdade, Windows e macOS) |
 | Ferramentas que a 2.x instalou (Claude Code, Codex) | Arquiteto, Agentes | a 3.0 usa as que já existem na pasta de dados; não instala novas |
-| Linha de comando, instalação das ferramentas dos provedores | — | fora da 3.0, sem plano |
+| Linha de comando | Arquiteto | pronta, menor que a da 2.x: `aioffice status`, `agents`, `quotas`, `send` (`apps/desktop/cli.mjs`). A do Maestro não volta |
+| Instalação das ferramentas dos provedores | — | fora da 3.0, sem plano |
+| Escritórios 2D da 2.x | — | não são convertidos; fora da 3.0 |
 
 ## Roteiro depois da 3.0
-1. Remoto e celular: pareamento de aparelho, permissões por aparelho, confirmação forte para ações de risco, registro.
+1. Remoto e celular: teste com celular e túnel de verdade; endereço fixo (túnel nomeado com Access) no lugar do temporário.
 2. Adaptadores: OpenBot primeiro, depois Hermes e Muse.
 3. Arte: lote completo depois do piloto aprovado (personagens, texturas, quadros).
 4. Editor: perfil leve para celular, perda de contexto 3D, andar cheio.

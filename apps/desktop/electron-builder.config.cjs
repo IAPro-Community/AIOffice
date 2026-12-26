@@ -35,6 +35,10 @@ module.exports = {
     'apps/hub/package.json',
     'apps/office/dist/**/*',
     'apps/desktop/hub-service.mjs',
+    // Terminal interativo: a central carrega estas três peças do disco, e a node-pty traz um binário.
+    'node_modules/node-pty/**/*',
+    'node_modules/@xterm/headless/**/*',
+    'node_modules/@xterm/addon-serialize/**/*',
     pngIcon,
   ],
   files: [
@@ -46,6 +50,8 @@ module.exports = {
     'apps/desktop/hub-service.mjs',
     'apps/desktop/paths.mjs',
     'apps/desktop/security.mjs',
+    'apps/desktop/settings.mjs',
+    'apps/desktop/cli.mjs',
     'apps/desktop/updater.mjs',
     'apps/desktop/update-policy.mjs',
     'apps/desktop/github-release-updater.mjs',
@@ -54,6 +60,15 @@ module.exports = {
     'apps/office/dist/**/*',
     pngIcon,
     '!**/*.map',
+    // Da node-pty só vai o que roda: o código, o binário desta plataforma e os auxiliares dele.
+    '!node_modules/node-pty/{src,deps,scripts,typings,third_party,node-addon-api}/**/*',
+    '!node_modules/node-pty/{binding.gyp,README.md}',
+    '!node_modules/node-pty/build/{Makefile,binding.Makefile,config.gypi,*.mk}',
+    '!node_modules/node-pty/build/{Release,Debug}/{obj,obj.target,.deps}/**/*',
+    '!node_modules/node-pty/prebuilds/**/*.pdb',
+    '!node_modules/node-pty/lib/**/*.test.js',
+    '!node_modules/node-addon-api/**/*',
+    '!node_modules/@xterm/*/{src,typings}/**/*',
   ],
   extraResources: [{
     from: 'apps/desktop/THIRD-PARTY-NOTICES.md',
@@ -63,7 +78,8 @@ module.exports = {
     buildResources: 'apps/desktop/build',
     output: process.env.AIOFFICE_BUILD_OUTPUT || 'dist/installers',
   },
-  // Não há módulo nativo: a central e a tela vão montadas em arquivos únicos.
+  // O único módulo nativo é a node-pty (terminal interativo). Ela usa a interface estável do Node (N-API),
+  // então o binário montado no `npm ci` serve dentro do aplicativo sem remontar para o Electron.
   npmRebuild: false,
   nodeGypRebuild: false,
   forceCodeSigning: requireSigning,
