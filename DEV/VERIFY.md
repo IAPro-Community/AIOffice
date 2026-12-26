@@ -1,5 +1,20 @@
 # VERIFY — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Tela do terminal, tela do celular, linha de comando e recursos do aplicativo (Arquiteto)
+- `npm run desktop:verify` na raiz com o trabalho de todos, depois da última mudança: saída 0. Extensão 51/51, central 129/129, tela 265/265 (20 arquivos), aplicativo 36/36, tipos e montagem sem erro.
+- Navegador do OpenBot contra uma central de teste na porta 4871 (`HOME` e dados temporários, `claude` e `cloudflared` de mentira, Codex desligado). Nenhum túnel real, nenhuma porta fora de 127.0.0.1, nenhuma chamada ao `claude` de verdade, nada na central de desenvolvimento nem na 2.4.7.
+  - Terminal: abrir por pasta recente, digitar, cores, redimensionar, maximizar, duas abas, encerrar com código de saída, recarregar a página e voltar na aba viva. "Abrir no terminal" mostra a confirmação e a recusa 409 sem encerrar processo.
+  - Celular: abrir o endereço em dois passos, QR, código de 8 dígitos; página do aparelho sem erro de console nem de CSP; código errado recusado; pareamento; linha do tempo; instrução até "Concluída"; pedido de aprovação do começo ao fim (aprovar e negar, com confirmação no computador); pedido sem confirmação vence; aviso com o cartão fechado; remover aparelho derruba o celular na hora; aparelho "só ver" sem caixa de envio; fechar o endereço.
+  - Desligados (central na 4872 sem as variáveis): os dois cartões explicam como ligar.
+- Linha de comando: 8 testes com central de mentira; à mão contra a central de teste (`status`, `agents`, `quotas`, `send` com resposta, agente de demonstração recusado, nome ambíguo, central desligada, `--json`).
+- Aplicativo montado no Linux em pasta temporária (`electron-builder --linux --dir`): o pacote traz `node-pty` com o binário, os dois módulos do xterm, `dist/mobile` e `cli.mjs`. `node scripts/desktop-smoke.mjs linux`: "Terminal module: working." A linha de comando pelo executável montado respondeu `status` (saída 0), `agents --json` e central desligada (saída 3).
+- Não conferido: túnel e celular de verdade (sem autorização); menu Recursos clicado; terminal no Windows e no macOS; saída da linha de comando no console do Windows; página do celular na largura real de um aparelho; "Ao vivo", fila parada e aviso de versão nova no navegador (só testes de unidade); instalador do Windows; atualização real da 2.4.7.
+
+## 2026-12-26 | AiOffice 3.0 | Terminal local e acesso pelo celular (AiOffice Agentes)
+- Em `apps/hub`, `npm run typecheck` sem erros, `npm test` 129/129 e `npm run bundle` concluído. `test/pty.test.ts` cobre reconexão, entrada, tamanho, saída, processo trocado e ausência do módulo. `test/tunnel.test.ts` cobre isolamento, pareamento, revogação, origem da extensão, falha, prazo e desligamento.
+- Linux, Electron em modo Node, pacote isolado com dados temporários, porta livre e página de teste. Confirmados os padrões desligados, funcionamento sem o módulo nativo e abertura e fechamento simulados na porta de aparelhos. O npm local bloqueou o script de instalação de `node-pty`. Terminal simulado, sem validação nativa nem em Windows ou macOS.
+- Sem sessão real, túnel público, celular real ou teste do instalador. O teste de rede real e a publicação aguardam autorização do Fernando.
+
 ## 2026-12-26 | AiOffice 3.0 | Extensão do Chrome na 3.x e ponte de dados com a 2.x (Arquiteto)
 - `npm run desktop:verify` na raiz, com o trabalho de todos na pasta: saída 0. Extensão 51/51, central 122/122, tela 222/222, aplicativo 22/22, tipos e montagem sem erro.
 - Chromium 156 real (o do Playwright, sem janela), perfil temporário, central de teste na porta 4871 com `HOME` e dados temporários, `claude` de mentira e Codex desligado. Nada da instalação 2.4.7 nem da central de desenvolvimento foi tocado. Roteiro e imagens ficam na pasta do Arquiteto (`browser-check/run.mjs`, `evidencias/extensao-3-*`). Última rodada: tudo passou.

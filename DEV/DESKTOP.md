@@ -43,10 +43,23 @@ Não mudar sem ler `DEV/ADR/ADR-0004-linha-3-na-main.md`.
 | `npm run desktop:verify` | Tipos, testes, montagem, testes do aplicativo e sintaxe dos scripts |
 | `npm run desktop:build` | Aplicativo sem instalador em `dist/installers/<sistema>-unpacked` |
 | `npm run desktop:package:linux` / `:win` / `:mac` | Instaladores |
-| `node scripts/desktop-smoke.mjs linux` | Abre o aplicativo montado numa pasta temporária, sem janela, e confere central, ponte e escritório aberto |
+| `node scripts/desktop-smoke.mjs linux` | Abre o aplicativo montado numa pasta temporária, sem janela, e confere central, ponte, escritório aberto e o módulo do terminal (falha no Linux se ele não subir; nos outros sistemas só avisa) |
+| `npm run cli -- status` | Linha de comando a partir do código (`apps/desktop/cli.mjs`) |
 
 Teste automático: `AIOFFICE_DESKTOP_SMOKE=1` com `AIOFFICE_DESKTOP_SMOKE_USERDATA=<pasta>` (obrigatório para não usar a
 pasta real). `AIOFFICE_DESKTOP_SMOKE_SCREENSHOT=<arquivo.png>` grava uma imagem da tela, desenhada fora da tela.
+
+## Recursos opcionais e linha de comando
+- `settings.mjs` guarda em `settings.json`, na pasta de dados, se o terminal e a entrada de aparelhos estão ligados. Os dois
+  vêm desligados. `main.mjs` traduz para `AIOFFICE_V3_PTY=1` e `AIOFFICE_V3_REMOTE_PORT=auto` ao subir a central; variável
+  já posta no ambiente vence e o menu **Recursos** mostra o item travado. Mudar reinicia só a central.
+- A tela fala com isso pela ponte (`preload.cjs`): `getFeatures`, `setFeature`, `pickFolder`.
+- Empacotamento: `node-pty`, `@xterm/headless` e `@xterm/addon-serialize` ficam fora do ASAR (`asarUnpack`), junto com
+  `apps/office/dist` (que inclui `dist/mobile`, a página do celular). `npmRebuild: false`: valem os binários que o
+  `node-pty` traz prontos. No npm 12 o script de instalação dele precisa estar em `allowScripts` no `package.json` da raiz.
+- `bootstrap.cjs` olha os argumentos antes de tudo. Com `status`, `agents`, `quotas`, `send` ou `help`, roda `cli.mjs` e
+  sai: não abre janela, não sobe central, não pega a trava de instância única. O Chromium ainda grava arquivos de cache
+  na pasta de dados. Argumento desconhecido abre o aplicativo como sempre.
 
 ## Publicar
 1. Versão no `package.json` da raiz (e nos três pacotes), seção `## [vX.Y.Z]` única no `CHANGELOG.md`.
@@ -60,5 +73,8 @@ pasta real). `AIOFFICE_DESKTOP_SMOKE_SCREENSHOT=<arquivo.png>` grava uma imagem 
 ## Ainda não conferido
 - Instalador do Windows (só se monta no Windows ou na automação do GitHub).
 - A atualização de ponta a ponta de uma 2.4.7 instalada para a 3.0.0 (só acontece com a release publicada).
+- Menu **Recursos** clicado de verdade (aqui o OpenBot não consegue clicar em janelas); a troca é coberta por teste de
+  unidade e a central com o terminal ligado pelo teste do aplicativo montado.
+- Terminal no Windows (ConPTY) e no macOS (`spawn-helper`), e a saída da linha de comando no console do Windows.
 - O aplicativo montado achando as ferramentas da 2.x numa instalação real (conferido por teste e por leitura da pasta
   desta máquina, não com o aplicativo instalado).

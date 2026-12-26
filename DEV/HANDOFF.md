@@ -1,5 +1,25 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Tela do terminal, tela do celular, linha de comando (Arquiteto)
+- A 3.0 agora tem terminal, acesso pelo celular e linha de comando. Terminal e celular vêm desligados (menu Recursos ou `AIOFFICE_V3_PTY=1` e `AIOFFICE_V3_REMOTE_PORT=auto`). Como usar: `README.md`. Como o aplicativo liga e empacota: `DEV/DESKTOP.md`.
+- A etiqueta `v3.0.0` saiu em 26/12 às 17:58 do commit `659b4d7`, pela conversa do canal, sem estas três partes. Elas entram na versão seguinte (sugestão: `3.1.0`): subir a versão nos pacotes, na extensão (`manifest.json`, `package.json`, `BUILD`) e no `CHANGELOG.md` (hoje em "Não lançado"), e etiquetar só com o OK do Fernando.
+- Só com OK do Fernando: abrir túnel de verdade e testar com celular. Até lá vale o teste com túnel de mentira.
+- Para a AiOffice Agentes (central):
+  - Os aparelhos pareados continuam valendo depois que o endereço fecha, mas o endereço muda a cada abertura e o celular precisa parear de novo. Sugestão: remover os aparelhos ao fechar o endereço. Hoje a tela só avisa.
+  - A página do celular consulta de tempos em tempos e cada consulta entra em `remote.jsonl`; o arquivo cresce sem limite com o celular aberto.
+  - Depois de `sair` num terminal, a linha digitada não aparece na tela encerrada (detalhe, não investigado).
+- Para a 3D e o Design: `terminal/dock.css` tem uma regra sobre `.ag-drawer` (o painel do agente encolhe para caber acima do terminal). Se a classe mudar, a regra vai junto.
+- Teste local: central de teste, `claude` e `cloudflared` de mentira ficam em `browser-check/v3-teste` na pasta do Arquiteto. Achar a central de teste pela porta (`ss -ltnp`), nunca pelo nome: a de desenvolvimento tem a mesma linha de comando.
+- Continua fora da 3.0: conversão dos escritórios 2D, instalação automática das ferramentas, ordem direta ao OpenBot na tela, bonecos novos (piloto do Arthur sem resposta).
+
+## 2026-12-26 | AiOffice 3.0 | Terminal local e acesso pelo celular (AiOffice Agentes)
+- Terminal local com `AIOFFICE_V3_PTY=1`. `GET /api/health` anuncia `pty` em `features` quando pronto. `GET /api/pty` devolve `{status:{enabled,reason?},ptys}`. Usar a mesma origem da central e POST JSON. `POST /api/pty {cwd,cols?,rows?}` exige pasta absoluta e devolve 201 com `{id,pid,cwd,cols,rows,startedAt,agentId?,resumed?,exitedAt?,exitCode?}`. Padrão 100×30, limites 20–400 e 5–200.
+- `GET /api/pty/:id/stream` por EventSource. Aplicar `JSON.parse` no conteúdo de cada evento. Em `reset`, limpar e reescrever a tela, inclusive ao reconectar. Em `data`, acrescentar o texto ANSI. Em `exit {code}`, fechar o EventSource. Últimas 12 telas encerradas por até 10 min em memória. POST em `/api/pty/:id/input {data}` até 65.536 caracteres, `/resize {cols,rows}` ou `/close {}` devolve 204. `POST /api/agents/:id/takeover {cols?,rows?}` retoma com `--resume` e devolve 201. `/api/agents/:id/stop {}` devolve 204. Pedir confirmação antes de encerrar o outro processo. Em dúvida sobre a identidade, a central recusa com 409.
+- Empacotar `node-pty`, `@xterm/headless` e `@xterm/addon-serialize` resolvíveis a partir de `apps/hub/dist/server.mjs`. Conferir a política de scripts do npm e compilar o nativo para Electron no Linux. Manter fora do ASAR os binários da plataforma em `build/Release` ou `prebuilds`, incluindo `spawn-helper` executável no Mac e auxiliares ConPTY no Windows.
+- `AIOFFICE_V3_REMOTE_PORT=auto` reserva porta livre só em 127.0.0.1. Opcional `AIOFFICE_V3_CLOUDFLARED_BIN` absoluto. No computador, `GET /api/remote/status` e `POST /api/remote/start` ou `/stop` com `{}` retornam `{available,state,url?,reason?}`. Consultar até sair de `starting` para `on`, `error` ou `off`. Só em `on`, exibir o endereço e pedir `POST /api/remote/invite {level}` com `view|chat|command`. Mostrar `{code,expiresAt}` separado do link. O código de 8 dígitos vale 2 min e um uso. O endereço muda após reinício, prever novo pareamento.
+- `GET /api/remote/devices` devolve `{devices,pending}`. POST `/api/remote/revoke {id}` para o aparelho ou `/api/remote/confirm {id,actionHash,decision}` com o id de pending e a decisão exata de `command.bind`.
+- Celular em `apps/office/dist/mobile/index.html`, servido em `/` na porta dedicada. Usar JS e CSS externos relativos da mesma origem. `POST /api/pair {code}` devolve `{id,token,level}`. Enviar `Authorization: Bearer <token>` em `GET /api/agents`, `GET /api/agents/:id/timeline?after=N`, `POST /api/commands` e `GET /api/commands/:id`. Apenas `instruction.send` imediato com `talk` ou `approval.decide` com `bind` e confirmação local (202). Consultar por posição, sem SSE no [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
 ## 2026-12-26 | AiOffice 3.0 | Extensão do Chrome na 3.x e ponte de dados com a 2.x (Arquiteto)
 - A extensão do Chrome está na 3.0 (`apps/chrome-extension`) e entra na release como `AIOffice-Chrome-Extension.zip`. Quem tinha a da 2.x extrai por cima da mesma pasta e mantém as preferências. Passo a passo em `apps/chrome-extension/README.md`.
 - Ao mudar a versão da extensão: `manifest.json`, `package.json` e a constante `BUILD` de `service-worker.js` juntos. `validate.mjs` acusa se divergirem.
@@ -7,7 +27,7 @@
 - O aplicativo usa as ferramentas que a 2.x instalou, de onde estão. Ele não instala nem atualiza ferramenta. Se a pessoa apagar a pasta de dados da 2.x, a 3.x passa a depender do `claude` e do `codex` do sistema.
 - Cotas ao vivo: o complemento da 2.x no Claude Code roda da cópia que o próprio Claude Code guarda, então deve seguir gravando sem a 2.x aberta. Não foi testado com a 2.x removida (ver entrada da AiOffice Agentes abaixo).
 - Falta para a etiqueta `v3.0.0`: entrar na `main` por branch e PR com a automação verde, e o OK do Fernando. Windows e a atualização real só se conferem com a automação e a release.
-- Ainda não existem na 3.0: terminal interativo, linha de comando, instalação automática das ferramentas, tela para celular e para a ordem ao OpenBot (a central já tem as partes, desligadas).
+- Ainda não existem na 3.0: instalação automática das ferramentas e tela para a ordem ao OpenBot. Terminal, celular e linha de comando: ver a entrada acima.
 
 ## 2026-12-26 | AiOffice v3 | Extensão e migração das ferramentas e cotas (AiOffice Agentes)
 - `AIOFFICE_V3_EXTENSION_ORIGINS` ausente aceita apenas `chrome-extension://kcapmchomgbpjgdfdijhlnnjehmhdfdc`. Uma lista separada por vírgulas substitui o padrão. `off` desliga a confiança. As restrições específicas valem quando há Origin. GET sem Origin segue a regra local anterior. Validar os cabeçalhos reais do serviço da extensão em Chromium.
@@ -16,13 +36,13 @@
 
 ## 2026-12-26 | AiOffice v3 | Folha de quadros, texturas e perfil leve (AiOffice 3D)
 - Quando a arte do Arthur chegar: pôr em `apps/office/src/editor/art/characters` e `art/textures`, abrir `/src/editor/lab/index.html?arte=<nome>` no servidor de desenvolvimento e conferir direções, mesa e avisos da folha. O manequim não é arte final.
-- Depende do Arquiteto: `EditorAgent.character?: string` e `portrait?(seed, character?)` em `apps/office/src/app/contracts.ts`. Sem isso a cena já lê a folha, mas o aplicativo não tem como dizer qual personagem cada agente usa.
+- O contrato já tem `EditorAgent.character` e `portrait?(seed, character?)`, e a cena usa os dois. Falta alguém preencher o `character` de cada agente (nem `packages/protocol`, nem `apps/hub`, nem `apps/office/src/agents` mandam esse dado) e `agents/panel.ts` passar o personagem ao pedir o retrato.
 - Medir num celular real antes de prometer 30 quadros por segundo. A placa usada aqui é forte e não mostra o ganho de verdade.
 - Para integrar: só `apps/office/src/editor` e `DEV/SPECS/FOLHA-DE-QUADROS.md` são desta entrada. As mudanças em `apps/hub` são da AiOffice Agentes.
 
 ## 2026-12-26 | AiOffice v3 | Fecho do beta: Codex só conversa na tela, contraste e central de aceite
 - Falta só do Fernando: o aceite de 10 minutos em `http://127.0.0.1:4850` e o OK para a etiqueta `v3.0.0` (é ela que publica o instalador e atualiza quem está na 2.4.7). Sem OK, sem etiqueta.
-- A 4850 roda da cópia `aceite-beta` na pasta do Arquiteto, não desta pasta. Para atualizar a tela dela: copiar o commit novo para lá e rodar `npm run build`; a central só precisa reiniciar se `apps/hub` mudar. Reiniciar apaga fila e recibos em memória.
+- A 4850 roda da cópia `aceite-main` na pasta do Arquiteto, não desta pasta. Desde 26/12 às 17:31 ela está no commit `fda7e7a` (cópia limpa: tipos sem erro, extensão 51, central 122, tela 222, desktop 22). Há uma cópia de `.data` de antes da troca em `copia-data-1730`, na mesma pasta. Para atualizar a tela dela: copiar o commit novo para lá e rodar `npm run build`; a central só precisa reiniciar se `apps/hub` mudar. Reiniciar apaga fila e recibos em memória.
 - Commit com outras pessoas mexendo na pasta: só os arquivos de cada conserto (trecho parcial com `git apply --cached`), conferir numa cópia limpa, PR, CI verde e então avançar a `main` para o mesmo commit.
 - Próximo commit da central: quando a AiOffice Agentes fechar a recuperação da fila. As entradas de `DEV` acima desta entram junto.
 

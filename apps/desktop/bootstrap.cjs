@@ -36,9 +36,29 @@ function reportBootstrapFailure(error) {
   app.quit();
 }
 
-try {
-  mkdirSync(userData, { recursive: true, mode: 0o700 });
-  import('./main.mjs').catch(reportBootstrapFailure);
-} catch (error) {
-  reportBootstrapFailure(error);
+// `aioffice status`, `aioffice agents`...: responde no terminal e sai, sem abrir janela, sem subir outra central
+// e sem mexer nos dados do AiOffice. Sem comando, o aplicativo abre como sempre.
+async function runCommandLine() {
+  const { parseCli, runCli } = await import('./cli.mjs');
+  const request = parseCli(process.argv.slice(process.defaultApp ? 2 : 1));
+  if (!request) return false;
+  const { writeSync } = require('node:fs');
+  const write = (fd) => (line) => {
+    try { writeSync(fd, `${line}\n`); } catch { /* Sem terminal ligado (Windows sem console): não há onde escrever. */ }
+  };
+  app.dock?.hide();
+  let code = 1;
+  try {
+    code = await runCli(request, { out: write(1), err: write(2) });
+  } catch (error) {
+    write(2)(`O comando falhou: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  app.exit(code);
+  return true;
 }
+
+runCommandLine().then((handled) => {
+  if (handled) return;
+  mkdirSync(userData, { recursive: true, mode: 0o700 });
+  return import('./main.mjs');
+}).catch(reportBootstrapFailure);

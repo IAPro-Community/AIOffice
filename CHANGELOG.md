@@ -4,6 +4,18 @@ All notable changes to AIOffice will be documented in this file.
 
 ## [Não lançado]
 
+### Adicionado
+
+- Terminal do Claude Code dentro do escritório, em abas, com cores e redimensionamento. "Abrir no terminal" no painel de um agente traz a conversa dele para a tela. Vem desligado; liga no menu Recursos.
+- Acesso pelo celular: página própria para acompanhar os agentes, mandar instrução de conversa e responder pedidos de aprovação. Pareamento por código de 8 dígitos, três níveis de permissão, e cada aprovação só vale depois de confirmada no computador. Vem desligado e o endereço na internet (Cloudflare Quick Tunnel) só abre quando você pede.
+- Linha de comando: `aioffice status`, `agents`, `quotas` e `send`, falando só com a central deste computador.
+- Menu Recursos no aplicativo, para ligar e desligar o terminal e a entrada de aparelhos.
+- Painel do agente: acompanhamento "Ao vivo" do turno em andamento e aviso de fila parada. Aviso de versão nova dentro do escritório.
+
+### Alterado
+
+- O teste do aplicativo montado confere também se o módulo do terminal sobe.
+
 ## [v3.0.0] - 2026-12-26
 
 Programa novo. A linha 2.x continua disponível na branch `v2` e nas releases antigas.

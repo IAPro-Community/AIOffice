@@ -1,5 +1,23 @@
 # WORKLOG — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Tela do terminal, tela do celular, linha de comando e recursos do aplicativo (Arquiteto)
+- Mesmo pedido do Fernando da entrada da extensão: fechar o que a 3.0 perdia em relação à 2.x antes da etiqueta.
+- Terminal: `apps/office/src/terminal` (`model.ts`, `client.ts`, `screen.ts`, `dock.ts`, `dock.css`). Faixa com abas na parte de baixo, xterm.js, pastas recentes, reconexão, aba encerrada com código de saída. "Abrir no terminal" no painel do agente (`agents/panel.ts`) pede confirmação e mostra a recusa da central quando ela não confirma o processo.
+- Celular, lado do computador: `apps/office/src/remote` (`model.ts`, `client.ts`, `ui.ts`, `ui.css`). Cartão "Celular" com abrir e fechar o endereço em dois passos, QR, código por nível, lista de aparelhos, remoção em dois passos e confirmação dos pedidos de aprovação com contagem.
+- Celular, página do aparelho: `apps/office/src/mobile` (`index.html`, `model.ts`, `main.ts`, `mobile.css`), montada por `vite.mobile.config.ts` em `apps/office/dist/mobile`, sem script embutido e sem carga externa. Pareamento, lista, linha do tempo, instrução com recibo, aprovar e negar.
+- Painel do agente: "Ao vivo" (`agents/live.ts`) e fila parada. Aviso de versão nova na tela (`app/update-notice.ts`). Ponte do aplicativo em `app/desktop.ts`.
+- Aplicativo: `settings.mjs` (terminal e aparelhos, desligados por padrão), menu Recursos e reinício da central em `main.mjs`, ponte em `preload.cjs`, empacotamento do módulo do terminal e da página do celular em `electron-builder.config.cjs`.
+- Linha de comando: `apps/desktop/cli.mjs` (`status`, `agents`, `quotas`, `send`), ligada em `bootstrap.cjs` antes da janela e da trava de instância, e em `npm run cli`.
+- `scripts/desktop-smoke.mjs` liga o terminal com um `claude` de mentira (nunca executado) e confere que o módulo sobe no aplicativo montado.
+- Raiz: `optionalDependencies` do terminal, `allowScripts` para o `node-pty`, `package-lock.json`. Em `apps/office`: `@xterm/xterm`, `@xterm/addon-fit`, `qrcode-generator`.
+- Consertos achados no navegador: nome do agente no pedido de aprovação, código usado que continuava na tela, botão "Copiar" cortado, painel do agente escondido atrás do terminal (regra em `terminal/dock.css` sobre `.ag-drawer`, classe da raia de agentes), largura da página do celular em tela grande.
+- Documentos: `README.md`, `CHANGELOG.md`, `DEV/SPECS/ACTIVE.md`, `DEV/DESKTOP.md`, `apps/desktop/THIRD-PARTY-NOTICES.md`.
+
+## 2026-12-26 | AiOffice 3.0 | Terminal local e acesso pelo celular (AiOffice Agentes)
+- Em `apps/hub/src/pty/`, terminal do Claude Code com tela em memória, entrada, redimensionamento, encerramento e retomada de sessão externa após conferir cadastro e processo. Só a tela da própria central. O módulo nativo é opcional.
+- Em `src/tunnel.ts`, `mobile.ts`, `remote.ts`, `app.ts` e `server.ts`, túnel sob demanda para uma segunda porta local, com página móvel separada. Desligar invalida o endereço, os convites e as confirmações pendentes. Ambos os recursos começam desligados.
+- Dependências opcionais em `apps/hub/package.json` e `package-lock.json`. A tela e o empacotamento ficam com o Arquiteto.
+
 ## 2026-12-26 | AiOffice 3.0 | Extensão do Chrome na 3.x e ponte de dados com a 2.x (Arquiteto)
 - Pedido do Fernando: "arruma tudo q tá pendente pra lançar a v3 migrando da v2 com extensão e tudo mais, coloca a extensão na v3 e atualiza ela, quero um plus de uma pra outra mantendo dados (se precisar)".
 - `apps/chrome-extension` (novo, pacote `@aioffice3/chrome-extension`): a extensão da 2.x refeita para falar por HTTP com a central (`hub-client.js`, `hub-sync.js`, `hub-map.js`), sem programa auxiliar. Mesma chave e mesma identidade da 2.x, versão 3.0.0. Procura a central de 4850 a 4859 ou usa a porta informada. Painel confere a cada 4 s; com o painel fechado, alarme de 30 s.
