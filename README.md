@@ -29,7 +29,7 @@ A 3.x é um programa novo que chega pelo atualizador que você já tem.
 
 | Da 2.x | Na 3.x |
 |---|---|
-| Aplicativo instalado | recebe a 3.x pelo atualizador (Windows e AppImage; no DEB, baixar o pacote novo) |
+| Aplicativo instalado | recebe a 3.x pelo atualizador (Windows e AppImage). No DEB da 2.x, baixar o pacote novo uma vez; da 3.x em diante ele se atualiza pelo aplicativo |
 | Extensão do Chrome | continua, refeita para a 3.x; preferências mantidas ([como atualizar](apps/chrome-extension/README.md)) |
 | Ferramentas instaladas pela 2.x (Claude Code, Codex) | a 3.x encontra e usa as que já estão na pasta de dados, sem copiar nem alterar |
 | Arquivos e configurações da 2.x | ficam intactos; a 3.x grava só na subpasta `office3` |
@@ -106,7 +106,9 @@ instalada recebe a 3.x pelo atualizador que já tem, sem reinstalar nada à mão
 |---|---|
 | Windows | Baixa o `AIOffice-Setup.exe` da release oficial, confere tamanho e SHA-256 e abre o instalador |
 | Linux AppImage | Atualização embutida, pelo `latest-linux.yml` da release |
-| Linux DEB | Manual: baixar o DEB novo e instalar pelo gerenciador de pacotes |
+| Linux DEB instalado pelo sistema | Baixa o `AIOffice-Setup-Linux-x64.deb` da release oficial, confere tamanho e SHA-256 e pede ao sistema para instalar (janela de senha de administrador) |
+| Linux DEB extraído numa pasta sua | Baixa e confere o mesmo DEB, troca a pasta do aplicativo pela versão nova e guarda a anterior ao lado, em `<pasta>.anterior` |
+| Outras instalações no Linux | Manual: aviso com o link da página de releases |
 | macOS | Desligada enquanto não houver assinatura Apple |
 
 Nada é baixado nem instalado sem a pessoa confirmar. `AIOFFICE_DISABLE_UPDATES=1` desliga a consulta.

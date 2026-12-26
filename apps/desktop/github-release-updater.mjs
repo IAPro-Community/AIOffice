@@ -7,7 +7,11 @@ import { pipeline } from 'node:stream/promises';
 
 const RELEASE_API = 'https://api.github.com/repos/IAPro-Community/AIOffice/releases/latest';
 const RELEASE_DOWNLOAD_ROOT = 'https://github.com/IAPro-Community/AIOffice/releases/download';
-const INSTALLER_NAME = 'AIOffice-Setup.exe';
+/** Instalador do Windows. */
+export const WINDOWS_INSTALLER = 'AIOffice-Setup.exe';
+/** Pacote do Linux, para a instalação pelo sistema e para a cópia em pasta. */
+export const LINUX_DEB = 'AIOffice-Setup-Linux-x64.deb';
+const RELEASE_ASSETS = new Set([WINDOWS_INSTALLER, LINUX_DEB]);
 const MAX_INSTALLER_BYTES = 500 * 1024 * 1024;
 const REDIRECT_HOSTS = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 
@@ -30,20 +34,33 @@ export function compareStableVersions(left, right) {
   return 0;
 }
 
-function parseRelease(payload) {
+function releaseAsset(name = WINDOWS_INSTALLER) {
+  if (!RELEASE_ASSETS.has(name)) throw new Error('Unknown AIOffice release asset.');
+  return name;
+}
+
+/** Nome do arquivo guardado: o do pacote com a versão antes da extensão. */
+function cachedName(asset, version) {
+  const dot = asset.lastIndexOf('.');
+  return `${asset.slice(0, dot)}-${version}${asset.slice(dot)}`;
+}
+
+function parseRelease(payload, assetName) {
+  const name = releaseAsset(assetName);
   const parts = stableVersion(payload?.tag_name);
   if (!parts || payload?.draft !== false || payload?.prerelease !== false || !Array.isArray(payload?.assets)) {
     throw new Error('The latest GitHub release metadata is invalid or is not a stable release.');
   }
   const version = parts.join('.');
-  const asset = payload.assets.find((item) => item?.name === INSTALLER_NAME);
+  const asset = payload.assets.find((item) => item?.name === name);
   const digest = typeof asset?.digest === 'string' ? /^sha256:([a-f\d]{64})$/i.exec(asset.digest)?.[1].toLowerCase() : undefined;
-  const expectedUrl = `${RELEASE_DOWNLOAD_ROOT}/${payload.tag_name}/${INSTALLER_NAME}`;
+  const expectedUrl = `${RELEASE_DOWNLOAD_ROOT}/${payload.tag_name}/${name}`;
   if (!asset || !digest || asset.browser_download_url !== expectedUrl || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_INSTALLER_BYTES) {
     throw new Error('The latest GitHub release is missing a valid installer and SHA-256 digest.');
   }
   return {
     version,
+    asset: name,
     tag: payload.tag_name,
     digest,
     size: asset.size,
@@ -52,7 +69,7 @@ function parseRelease(payload) {
   };
 }
 
-export async function fetchLatestAIOfficeRelease(fetchImpl = fetch) {
+export async function fetchLatestAIOfficeRelease(fetchImpl = fetch, assetName = WINDOWS_INSTALLER) {
   const response = await fetchImpl(RELEASE_API, {
     headers: {
       Accept: 'application/vnd.github+json',
@@ -63,7 +80,7 @@ export async function fetchLatestAIOfficeRelease(fetchImpl = fetch) {
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok || response.url !== RELEASE_API) throw new Error(`GitHub Releases returned HTTP ${response.status}.`);
-  return parseRelease(await response.json());
+  return parseRelease(await response.json(), assetName);
 }
 
 async function fetchInstallerResponse(release, fetchImpl) {
@@ -104,26 +121,27 @@ async function fileMatches(path, release) {
 async function removeOldInstallerCache(directory, keepPath) {
   const keepName = basename(keepPath);
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isFile() && /^AIOffice-Setup-(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.exe$/i.test(entry.name) && entry.name !== keepName) {
+    if (entry.isFile() && /^AIOffice-Setup(?:-Linux-x64)?-(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:exe|deb)$/i.test(entry.name) && entry.name !== keepName) {
       await rm(join(directory, entry.name), { force: true });
     }
   }
 }
 
 export async function downloadVerifiedInstaller(release, directory, fetchImpl = fetch, onProgress = () => {}) {
+  const asset = releaseAsset(release?.asset);
   const validated = parseRelease({
     tag_name: release?.tag,
     draft: false,
     prerelease: false,
-    assets: [{ name: INSTALLER_NAME, digest: `sha256:${release?.digest}`, size: release?.size, browser_download_url: release?.url }],
-  });
+    assets: [{ name: asset, digest: `sha256:${release?.digest}`, size: release?.size, browser_download_url: release?.url }],
+  }, asset);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isFile() && /^\.aioffice-update-[0-9a-f-]{36}\.part$/i.test(entry.name)) {
       await rm(join(directory, entry.name), { force: true }).catch(() => {});
     }
   }
-  const targetPath = join(directory, `${INSTALLER_NAME.replace(/\.exe$/i, '')}-${validated.version}.exe`);
+  const targetPath = join(directory, cachedName(asset, validated.version));
   if (await fileMatches(targetPath, validated)) {
     onProgress(100);
     return { ...validated, path: targetPath };

@@ -54,6 +54,7 @@ module.exports = {
     'apps/desktop/cli.mjs',
     'apps/desktop/updater.mjs',
     'apps/desktop/update-policy.mjs',
+    'apps/desktop/linux-install.mjs',
     'apps/desktop/github-release-updater.mjs',
     'apps/hub/package.json',
     'apps/hub/dist/**/*',

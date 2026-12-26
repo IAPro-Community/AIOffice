@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
 import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
 import { effectiveFeatures, featureEnvironment, featureQuestion, FEATURE_NAMES, readFeatures, settingsFile, writeFeatures } from './settings.mjs';
+import { detectLinuxInstall } from './linux-install.mjs';
 import { createUpdater } from './updater.mjs';
 
 const PRODUCT = 'AIOffice';
@@ -503,6 +504,8 @@ if (!hasSingleInstance) {
     setupIpc();
     await startHub();
     createMainWindow();
+    const linuxInstall = process.platform === 'linux' && app.isPackaged ? detectLinuxInstall() : undefined;
+    if (linuxInstall) writeLog('info', `Linux install kind: ${linuxInstall.kind}${linuxInstall.reason ? ` (${linuxInstall.reason})` : ''}.`);
     updater = createUpdater({
       app,
       dialog,
@@ -514,6 +517,7 @@ if (!hasSingleInstance) {
       stopServices: stopHub,
       allowQuit: () => { quitAllowed = true; },
       release: readReleaseMetadata(),
+      linuxInstall,
     });
     if (!SMOKE) updater.start();
     app.on('activate', () => openMainWindow());

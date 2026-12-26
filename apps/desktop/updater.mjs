@@ -1,15 +1,28 @@
 // Atualizações do aplicativo. Mesmo caminho da linha 2.x, para quem tem a 2.4.x instalada chegar à 3.x:
 // - Windows: baixa o AIOffice-Setup.exe da release oficial, confere tamanho e SHA-256 e abre o instalador.
 // - Linux AppImage: electron-updater, pelo latest-linux.yml da release.
-// - Linux DEB: manual (gerenciador de pacotes). macOS sem assinatura: desligado.
+// - Linux DEB instalado pelo sistema: baixa o DEB da release oficial, confere tamanho e SHA-256 e o sistema instala,
+//   pedindo a senha de administrador.
+// - Linux em pasta do usuário (DEB extraído): baixa e confere o mesmo DEB, troca a pasta e guarda a anterior ao lado.
+// - Outro Linux sem caminho seguro: só o aviso com o link das releases. macOS sem assinatura: desligado.
 // Nada é baixado nem instalado sem a pessoa confirmar.
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
-import { compareStableVersions, downloadVerifiedInstaller, fetchLatestAIOfficeRelease, verifyDownloadedInstaller } from './github-release-updater.mjs';
+import { compareStableVersions, downloadVerifiedInstaller, fetchLatestAIOfficeRelease, LINUX_DEB, verifyDownloadedInstaller, WINDOWS_INSTALLER } from './github-release-updater.mjs';
+import { installDebWithSystem, preparePortableUpdate, swapPortable } from './linux-install.mjs';
 import { updateStrategy } from './update-policy.mjs';
 
 const RELEASES_URL = 'https://github.com/IAPro-Community/AIOffice/releases/latest';
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+/** Modos que baixam um arquivo da release oficial e conferem o SHA-256 antes de instalar. */
+const VERIFIED_DOWNLOAD_MODES = new Set(['github-installer', 'linux-deb', 'linux-portable']);
+const usesVerifiedDownload = (mode) => VERIFIED_DOWNLOAD_MODES.has(mode);
+const releaseAssetFor = (mode) => (mode === 'github-installer' ? WINDOWS_INSTALLER : LINUX_DEB);
+const INSTALL_DETAIL = {
+  'github-installer': 'Instalar agora fecha a central local e abre o instalador oficial do AIOffice. Ele preserva seus dados e configurações; confirme as etapas no instalador para concluir.',
+  'linux-deb': 'Instalar agora pede a senha de administrador do sistema, atualiza o pacote do AIOffice e reabre o aplicativo. Seus dados e configurações ficam preservados.',
+  'linux-portable': 'Instalar agora troca a pasta do aplicativo pela versão nova, guarda a anterior ao lado (para voltar atrás) e reabre o aplicativo. Seus dados e configurações ficam preservados.',
+};
 
 function launchInstaller(installerPath) {
   return new Promise((resolve, reject) => {
@@ -40,8 +53,12 @@ function launchInstaller(installerPath) {
  * @param {() => Promise<void>} deps.stopServices  encerra a central antes de instalar
  * @param {() => void} deps.allowQuit  libera o fechamento do aplicativo
  * @param {object} deps.release  metadados gravados no pacote (assinatura)
+ * @param {object} [deps.linuxInstall]  resultado de `detectLinuxInstall`; só no Linux
+ * @param {NodeJS.ProcessEnv} [deps.env]  ambiente do aplicativo
+ * @param {typeof fetch} [deps.fetchImpl]  troca a rede nos testes
+ * @param {object} [deps.linuxTools]  troca a instalação no Linux nos testes
  */
-export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writeLog, onState, stopServices, allowQuit, release }) {
+export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writeLog, onState, stopServices, allowQuit, release, linuxInstall, env = process.env, fetchImpl = fetch, linuxTools = { installDebWithSystem, preparePortableUpdate, swapPortable } }) {
   let state = { state: 'idle', currentVersion: app.getVersion(), progress: 0 };
   let checkPromise;
   let promptPromise;
@@ -50,7 +67,7 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
   let manualPending = false;
   let timer;
 
-  const strategy = () => updateStrategy({ packaged: app.isPackaged, platform: process.platform, env: process.env, release });
+  const strategy = () => updateStrategy({ packaged: app.isPackaged, platform: process.platform, env, release, linux: linuxInstall });
   const box = (options) => {
     const window = getWindow();
     return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
@@ -72,7 +89,7 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
       title: 'Atualização pronta',
       message: `A versão ${info.version} foi baixada e validada.`,
       detail: info.path
-        ? 'Instalar agora fecha a central local e abre o instalador oficial do AIOffice. Ele preserva seus dados e configurações; confirme as etapas no instalador para concluir.'
+        ? INSTALL_DETAIL[strategy().mode] ?? INSTALL_DETAIL['github-installer']
         : 'Instalar agora fecha a central local e reinicia o aplicativo. As sessões dos agentes continuam nas ferramentas deles.',
       buttons: ['Instalar e reiniciar', 'Mais tarde'],
       defaultId: 0,
@@ -88,6 +105,11 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
       if (!(await verifyDownloadedInstaller(info))) {
         downloaded = undefined;
         set({ state: 'error', latestVersion: info.version, message: 'A cópia baixada mudou depois da validação. Baixe a atualização novamente.' });
+        return;
+      }
+      const mode = strategy().mode;
+      if (mode === 'linux-deb' || mode === 'linux-portable') {
+        await installOnLinux(info, mode);
         return;
       }
       try {
@@ -106,6 +128,38 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
     await stopServices();
     allowQuit();
     autoUpdater.quitAndInstall(false, true);
+  }
+
+  /** Linux fora do AppImage: o DEB já está baixado e conferido. O aplicativo só fecha depois que a instalação deu certo. */
+  async function installOnLinux(info, mode) {
+    set({ state: 'installing', latestVersion: info.version, releaseUrl: info.releaseUrl, progress: 100 });
+    let failure;
+    try {
+      if (mode === 'linux-deb') {
+        const result = await linuxTools.installDebWithSystem(info.path);
+        if (!result.ok) {
+          failure = result.reason === 'not-authorized'
+            ? { message: 'A instalação não foi autorizada.', detail: 'A senha de administrador não foi confirmada. O AIOffice continua na versão atual e nada foi alterado.' }
+            : { message: 'O sistema não conseguiu instalar a atualização.', detail: 'O AIOffice continua disponível. Você também pode baixar o pacote DEB na página de releases e instalar pelo sistema.', log: result.detail ?? result.reason };
+        }
+      } else {
+        const prepared = await linuxTools.preparePortableUpdate({ debPath: info.path, appDir: linuxInstall.appDir, exeName: linuxInstall.exeName });
+        const { backupDir } = await linuxTools.swapPortable({ appDir: linuxInstall.appDir, ...prepared });
+        writeLog('info', `Update ${info.version} installed in place; the previous copy was kept at ${backupDir}`);
+      }
+    } catch (error) {
+      failure = { message: 'Não foi possível trocar a pasta do aplicativo pela versão nova.', detail: 'O AIOffice continua na versão atual e seus dados não foram alterados.', log: error instanceof Error ? error.message : String(error) };
+    }
+    if (failure) {
+      if (failure.log) writeLog('error', `Linux update (${mode}) failed: ${failure.log}`);
+      set({ state: 'error', latestVersion: info.version, message: failure.message });
+      await box({ type: 'error', title: 'Atualização do AIOffice', message: failure.message, detail: failure.detail, buttons: ['Fechar'], noLink: true });
+      return;
+    }
+    await stopServices();
+    allowQuit();
+    app.relaunch();
+    app.quit();
   }
 
   async function promptToDownload(info, { manual = false } = {}) {
@@ -130,8 +184,8 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
       }
       set({ state: 'downloading', latestVersion: info.version, releaseUrl: info.releaseUrl, progress: 0 });
       try {
-        if (strategy().mode === 'github-installer') {
-          downloaded = await downloadVerifiedInstaller(info, join(app.getPath('userData'), 'updates'), fetch, setProgress);
+        if (usesVerifiedDownload(strategy().mode)) {
+          downloaded = await downloadVerifiedInstaller(info, join(app.getPath('userData'), 'updates'), fetchImpl, setProgress);
           await promptToInstall(downloaded);
         } else {
           await autoUpdater.downloadUpdate();
@@ -163,16 +217,16 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
     }
     if (current.mode === 'manual') {
       if (manual) {
-        await explainManual('Instalações DEB são atualizadas pelo gerenciador de pacotes do sistema.', 'Baixe a versão DEB mais recente em GitHub Releases e instale-a com a ferramenta de pacotes da sua distribuição. Os dados do AIOffice ficam preservados na sua pasta de usuário.');
+        await explainManual('Esta instalação do AIOffice não pode se atualizar sozinha.', 'Baixe a versão mais recente em GitHub Releases: o AppImage se atualiza sozinho daí em diante; o DEB é instalado pelo sistema. Os dados do AIOffice ficam preservados na sua pasta de usuário.');
       }
       return { ok: false, reason: 'use-system-package-manager' };
     }
     if (checkPromise) return checkPromise;
-    if (current.mode === 'github-installer') {
+    if (usesVerifiedDownload(current.mode)) {
       checkPromise = (async () => {
         set({ state: 'checking', message: undefined });
         try {
-          const latest = await fetchLatestAIOfficeRelease();
+          const latest = await fetchLatestAIOfficeRelease(fetchImpl, releaseAssetFor(current.mode));
           const comparison = compareStableVersions(latest.version, app.getVersion());
           const available = comparison > 0;
           if (available) {
@@ -220,10 +274,10 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
       return;
     }
     if (current.mode === 'manual') {
-      set({ state: 'manual', message: 'Instalações DEB são atualizadas pelo gerenciador de pacotes do sistema.' });
+      set({ state: 'manual', message: 'Esta instalação não se atualiza sozinha. Baixe a versão nova na página de releases.' });
       return;
     }
-    if (current.mode === 'github-installer') {
+    if (usesVerifiedDownload(current.mode)) {
       set({ state: 'idle', message: undefined });
       schedule();
       return;

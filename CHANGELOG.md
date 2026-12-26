@@ -11,6 +11,7 @@ All notable changes to AIOffice will be documented in this file.
 - Linha de comando: `aioffice status`, `agents`, `quotas` e `send`, falando só com a central deste computador.
 - Menu Recursos no aplicativo, para ligar e desligar o terminal e a entrada de aparelhos.
 - Painel do agente: acompanhamento "Ao vivo" do turno em andamento e aviso de fila parada. Aviso de versão nova dentro do escritório.
+- Atualização pelo aplicativo no Linux fora do AppImage. Pacote DEB instalado pelo sistema: o aplicativo baixa o DEB novo da release oficial, confere tamanho e SHA-256 e pede ao sistema para instalar, com a janela de senha de administrador. DEB extraído numa pasta do usuário: o aplicativo troca a pasta pela versão nova e guarda a anterior ao lado (`<pasta>.anterior`). Antes, nesses dois casos, só havia um aviso para baixar à mão.
 
 ### Alterado
 
