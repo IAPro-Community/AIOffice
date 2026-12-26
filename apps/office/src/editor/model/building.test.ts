@@ -66,9 +66,27 @@ describe('comportamento por uso da sala', () => {
       }
     }
   });
+  it('lounge grande: roda de quatro, todos olhando para o meio, longe dos sofás', () => {
+    const doc = of('terreo'), map = new WalkMap(doc), busy = leisureSpots(doc, map), ring = talkSpots(doc, map, busy).filter((s) => s.id.startsWith('roda'));
+    expect(ring.map((s) => s.n)).toEqual([0, 1, 2, 3]); expect(new Set(ring.map((s) => s.group)).size).toBe(1);
+    const x = ring.reduce((t, s) => t + s.x, 0) / 4, z = ring.reduce((t, s) => t + s.z, 0) / 4;
+    for (const s of ring) {
+      const l = Math.hypot(x - s.x, z - s.z);
+      expect(l).toBeCloseTo(Math.SQRT1_2); expect(s.x + s.face[0] * l).toBeCloseTo(x); expect(s.z + s.face[1] * l).toBeCloseTo(z);
+      expect(busy.every((b) => Math.hypot(b.x - s.x, b.z - s.z) >= 1.2)).toBe(true);
+    }
+  });
+  it('TV: só conta para quem senta de frente para ela, na mesma sala', () => {
+    const screens = (doc: OfficeScene): string[] => leisureSpots(doc, new WalkMap(doc)).filter((s) => s.screen).map((s) => s.kind);
+    for (const id of ['salas', 'terreo']) expect(screens(of(id)), id).toContain('rest');
+    const doc = of('terreo');
+    expect(screens({ ...doc, wallItems: doc.wallItems.filter((i) => i.catalogId !== 'tv_dashboard') })).toEqual([]);
+    // A mesma TV, virada para o outro lado da parede, fica em outra sala.
+    expect(screens({ ...doc, wallItems: doc.wallItems.map((i) => (i.catalogId === 'tv_dashboard' && i.wallId === 'd3' ? { ...i, side: 1 as const } : i)) })).toEqual([]);
+  });
   it('lounge: duplas frente a frente, longe da porta e dos sofás', () => {
     for (const id of ['salas', 'terreo']) {
-      const doc = of(id), map = new WalkMap(doc), busy = leisureSpots(doc, map), pairs = talkSpots(doc, map, busy), room = doc.rooms!.find((r) => r.role === 'lounge')!;
+      const doc = of(id), map = new WalkMap(doc), busy = leisureSpots(doc, map), pairs = talkSpots(doc, map, busy).filter((s) => s.id.startsWith('conversa')), room = doc.rooms!.find((r) => r.role === 'lounge')!;
       expect(pairs.length, id).toBeGreaterThanOrEqual(2); expect(pairs.length % 2).toBe(0);
       for (let i = 0; i < pairs.length; i += 2) {
         const [a, b] = [pairs[i], pairs[i + 1]];

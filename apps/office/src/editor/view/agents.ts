@@ -1,9 +1,10 @@
 // Os agentes reais dentro da cena 3D: bonecos em pixel art, sempre virados para a câmera.
 // A lista chega inteira a cada 2 s; aqui só muda o que mudou. Texto de agente entra como texto puro.
 import * as THREE from 'three';
-import type { HeldItem, Pose } from '@aioffice/client/src/art/index.ts';
+import { iconSprite, type HeldItem, type IconName, type Pose } from '@aioffice/client/src/art/index.ts';
 import type { AgentTalk, EditorAgent } from '../../app/contracts.ts';
 import { assignSeats, breakSpots, dutyOf, entriesOf, leisureSpots, seatsOf, standingCells, talkSpots, WalkMap, type Duty, type Entry, type Leisure, type Seat } from '../model/crew.ts';
+import { DROWSY, elapsed, HABITS, LINGER, waitOf, waitShown, type Habits, type Wait } from '../model/habits.ts';
 import { HALF, roomAt, type OfficeScene, type Room } from '../model/scene.ts';
 import { Figure, lookOf, Wardrobe } from './figure.ts';
 import { freeSheets, sheetOf } from './sheets.ts';
@@ -35,7 +36,15 @@ interface Actor {
   /** Você clicou nele no meio do caminho: para onde está até perder o destaque. */
   stopped: boolean;
   path: [number, number][]; wait: number; t: number;
+  /** Quando entrou no estado atual, pelo relógio deste aparelho. */
+  since: number;
+  /** Rodando um comando, sentado: em que ponto da espera está, e quanto falta para a próxima giradinha na cadeira. */
+  waiting: Wait | null; spin: number;
+  /** Balão curto acima do nome e enfeite ao lado da cabeça, como estão na tela agora. */
+  bubble: string; mark: string;
 }
+/** Segundos sem ninguém até a sala apagar a luz, e de quanto em quanto tempo se olha isso. */
+const LIGHTS_OFF = 3, LOOK_EVERY = 0.4, SPIN = 0.8;
 
 export class Agents {
   onPick: (id: string) => void = () => {};
@@ -54,6 +63,10 @@ export class Agents {
   private readonly ring: THREE.Mesh;
   private readonly shadow = { geo: new THREE.CircleGeometry(0.3, 18).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }) };
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
+  private habits: Habits = { ...HABITS };
+  /** Quanto falta para olhar de novo quem está em cada sala, e desde quando cada uma está vazia. */
+  private rounds = 0;
+  private readonly left = new Map<string, number>();
   private doc: OfficeScene;
   private map: WalkMap;
   private seats: Seat[];
@@ -99,6 +112,27 @@ export class Agents {
 
   // ------------------------------------------------------------ entradas
 
+  setHabits(h: Habits): void {
+    this.habits = h; this.labels.classList.toggle('mute', !h.names);
+    for (const a of this.actors.values()) this.write(a);
+    this.left.clear(); this.rounds = 0; this.wake();
+  }
+  /** Sala sem ninguém apaga a luz; quem entra acende. Montando, ou antes de saber quem está aqui, tudo aceso. */
+  private lights(): void {
+    const { rooms = [] } = this.doc;
+    if (!this.visible || !this.habits.dim || !this.known) { this.left.clear(); this.stage.setEmpty([]); return; }
+    const used = new Set([...this.actors.values()].filter((a) => a.delay <= 0).flatMap((a) => roomAt(this.doc, a.x, a.z)?.id ?? [])), off: string[] = [];
+    for (const r of rooms) {
+      if (r.role === 'corridor') continue;
+      if (used.has(r.id)) { this.left.delete(r.id); continue; }
+      // Na primeira olhada a sala vazia já aparece apagada; depois, espera um pouco quem só saiu.
+      const at = this.left.get(r.id) ?? (this.clock > 1 ? this.clock : -LIGHTS_OFF);
+      this.left.set(r.id, at);
+      if (!this.actors.size || this.clock - at >= LIGHTS_OFF) off.push(r.id);
+    }
+    this.stage.setEmpty(off);
+  }
+
   setVisible(on: boolean): void {
     this.visible = on; this.group.visible = on; this.labels.hidden = !on;
     if (!on) for (const a of [...this.actors.values()]) { a.delay = 0; this.through(a); if (a.leaving) this.removeActor(a); }
@@ -109,7 +143,7 @@ export class Agents {
     const old = this.doc;
     this.doc = doc;
     // Outro andar: os bonecos deste não atravessam para lá. A próxima lista já chega posicionada.
-    if (old.id !== doc.id) { for (const a of [...this.actors.values()]) this.removeActor(a); this.known = this.met = false; this.opened = performance.now(); }
+    if (old.id !== doc.id) { for (const a of [...this.actors.values()]) this.removeActor(a); this.known = this.met = false; this.opened = performance.now(); this.left.clear(); this.clock = 0; }
     // Cor, luz e nome não mexem em quem está onde.
     const shape = (d: OfficeScene) => JSON.stringify(d.rooms?.map((r) => [r.id, r.role, r.x, r.z, r.w, r.d]) ?? []);
     if (old.items === doc.items && old.walls === doc.walls && old.wallItems === doc.wallItems && old.size === doc.size && (old.rooms === doc.rooms || shape(old) === shape(doc))) return;
@@ -140,6 +174,7 @@ export class Agents {
       if (a.duty !== duty || a.room?.id !== room?.id || a.leaving) { a.duty = duty; if (a.leaving) { a.leaving = false; this.through(a); a.label.classList.remove('bye'); } changed.push(a); }
       a.room = room;
       const same = a.info.name === info.name && a.info.status === info.status && a.info.activity === info.activity;
+      if (a.info.status !== info.status || a.info.since !== info.since) a.since = info.since ?? (a.info.status === info.status ? a.since : Date.now());
       a.info = info;
       if (!same) this.write(a);
     }
@@ -207,7 +242,7 @@ export class Agents {
     label.addEventListener('wheel', (e) => { e.preventDefault(); this.stage.renderer.domElement.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
     this.labels.append(label);
     const mid = { x: (this.doc.size.w * HALF) / 2, z: (this.doc.size.d * HALF) / 2 };
-    const a: Actor = { id: info.id, info, duty, fig, label, nameEl, ...mid, face: [0, 1], pose: 'stand', held: 'none', seat: null, sitting: false, spot: null, room: this.roomFor(info), leaving: false, gate: null, show: 1, delay: 0, speed: SPEED, stopped: false, path: [], wait: 1 + Math.random() * 3, t: Math.random() * 2 };
+    const a: Actor = { id: info.id, info, duty, fig, label, nameEl, ...mid, face: [0, 1], pose: 'stand', held: 'none', seat: null, sitting: false, spot: null, room: this.roomFor(info), leaving: false, gate: null, show: 1, delay: 0, speed: SPEED, stopped: false, path: [], wait: 1 + Math.random() * 3, t: Math.random() * 2, since: info.since ?? Date.now(), waiting: null, spin: 6 + Math.random() * 10, bubble: '', mark: '' };
     label.classList.toggle('on', this.focused === info.id);
     this.actors.set(info.id, a); this.write(a); this.say(a);
     return a;
@@ -216,7 +251,7 @@ export class Agents {
   private sendOff(a: Actor, instant: boolean): void {
     const exit = this.entries.find((e) => this.map.path(a, e) !== null);
     if (instant || !exit || a.delay > 0 || (a.gate && !a.gate.out && a.show < 0.5)) { this.removeActor(a); return; }
-    this.leave(a); a.seat = null; a.leaving = true; a.label.classList.add('bye'); a.label.querySelector('.call')?.remove();
+    this.leave(a); a.seat = null; a.leaving = true; a.label.classList.add('bye'); a.label.querySelector('.call')?.remove(); this.bubble(a, ''); this.mark(a, '');
     a.show = 1; a.gate = { entry: exit, out: true, gone: false, t: 0 };
     this.go(a, exit, false);
     if (exit.top) a.path.push([exit.top.x, exit.top.z]);
@@ -279,8 +314,56 @@ export class Agents {
     a.label.title = activity ? `${name}: ${word}. ${activity}` : `${name}: ${word}`;
     a.label.setAttribute('aria-label', a.label.title);
     const old = a.label.querySelector('.call');
-    if (a.duty === 'help' && !old) { const s = document.createElement('span'); s.className = 'call'; s.textContent = 'Precisa de você'; a.label.prepend(s); }
-    else if (a.duty !== 'help') old?.remove();
+    const call = a.duty === 'help' && this.habits.bubbles !== 'none';
+    if (call && !old) { const s = document.createElement('span'); s.className = 'call'; s.textContent = 'Precisa de você'; a.label.prepend(s); }
+    else if (!call) old?.remove();
+  }
+  /** Desenho pequeno em pixel art, para o balão e para o enfeite. */
+  private icon(name: IconName): HTMLCanvasElement {
+    const src = iconSprite(name).canvas, c = document.createElement('canvas');
+    c.width = src.width; c.height = src.height; c.getContext('2d')!.drawImage(src, 0, 0);
+    c.style.width = `${src.width * 2}px`; c.style.height = `${src.height * 2}px`;
+    return c;
+  }
+  /** Balão curto acima do nome: o que está fazendo, ou o comando que espera e há quanto tempo. */
+  private bubble(a: Actor, text: string, icon?: IconName): void {
+    const key = text && `${icon ?? ''}|${text}`;
+    if (a.bubble === key) return;
+    const was = a.bubble.split('|', 1)[0]; a.bubble = key;
+    let b = a.label.querySelector<HTMLElement>('.does');
+    if (!text) { b?.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.className = 'does'; b.append(document.createElement('span')); a.label.insertBefore(b, a.nameEl); }
+    b.querySelector('span')!.textContent = text;
+    if (was !== (icon ?? '') || !b.querySelector('canvas')) { b.querySelector('canvas')?.remove(); if (icon) b.prepend(this.icon(icon)); }
+  }
+  /** Enfeite ao lado da cabeça: teia de quem espera há muito tempo, ou o sono. */
+  private mark(a: Actor, name: IconName | ''): void {
+    if (a.mark === name) return;
+    a.mark = name; a.label.querySelector('.mark')?.remove();
+    if (name) { const m = document.createElement('span'); m.className = `mark ${name}`; m.append(this.icon(name)); a.label.append(m); }
+  }
+  /** Quem roda um comando na cadeira: pipoca, depois braços cruzados e voltinhas, teia e, por fim, sono. */
+  private hold(a: Actor, ms: number, dt: number): { pose: Pose; held: HeldItem; face: [number, number] } | null {
+    a.waiting = a.info.status === 'shell' && a.duty === 'work' && !a.path.length && a.sitting && !a.gate ? waitOf(ms) : null;
+    if (!a.waiting) return null;
+    if (a.waiting === 'nap') return { pose: 'sleep', held: 'none', face: a.face };
+    if (a.waiting === 'popcorn') return { pose: 'wait', held: 'popcorn', face: a.face };
+    let face = a.face;
+    if (a.waiting === 'restless' && !this.calm.matches) {
+      a.spin -= dt;
+      if (a.spin <= -SPIN) a.spin = 15 + Math.random() * 10;
+      else if (a.spin < 0) { const r = Math.atan2(a.face[0], a.face[1]) + (-a.spin / SPIN) * Math.PI * 2; face = [Math.sin(r), Math.cos(r)]; }
+    }
+    return { pose: 'wait', held: 'none', face };
+  }
+  /** Balão e enfeite deste instante, conforme o que se escolheu ver. */
+  private tell(a: Actor, ms: number, asleep: boolean): void {
+    const near = a.id === this.focused || a.id === this.over, mode = this.habits.bubbles, busy = a.duty === 'work' && !a.leaving && !this.talks.has(a.id);
+    this.mark(a, a.waiting === 'cobweb' ? 'cobweb' : a.waiting === 'nap' || asleep ? 'zzz' : '');
+    const does = (a.info.activity ?? '').trim();
+    if (busy && a.info.status === 'shell' && waitOf(ms) && mode !== 'none' && (mode === 'all' || near || waitShown(ms))) {
+      this.bubble(a, `${does || 'Comando'} · ${elapsed(ms)}`, !this.calm.matches && Math.floor(ms / 1200) % 2 ? 'hourglass_flip' : 'hourglass');
+    } else this.bubble(a, busy && mode === 'all' ? does : '');
   }
   /** Balão da conversa, acima do nome: seu pedido, a resposta e em que pé está. */
   private say(a: Actor): void {
@@ -342,13 +425,18 @@ export class Agents {
     // Na fila entra-se pelo fim; numa conversa, ao lado de quem já está lá.
     const inLine = (s: Leisure): boolean => s.kind !== 'coffee' || !s.group || Array.from({ length: s.n ?? 0 }, (_, i) => `${s.group}:${i}`).every((k) => taken.has(k)) && ![1, 2].some((i) => i > (s.n ?? 0) && taken.has(`${s.group}:${i}`));
     const list = this.spots.filter((s) => (a.room ? s.room === a.room.id : s.kind === 'coffee') && (!only || s.kind === only) && !taken.has(s.id) && inLine(s) && (s.sit || s.kind === 'talk' || s.group || ok(s)));
-    const company = list.filter((s) => s.kind === 'talk' && taken.has(this.mate(s)));
+    const company = list.filter((s) => s.kind === 'talk' && this.mates(s).some((k) => taken.has(k.id)));
     if (company.length && Math.random() < 0.6) return company[0];
+    // Livre há muito tempo: procura onde encostar para um cochilo.
+    const soft = only || !this.drowsy(a) ? [] : list.filter((s) => s.kind === 'rest');
+    if (soft.length && Math.random() < 0.6) return soft[Math.floor(Math.random() * soft.length)];
     // Primeiro o tipo, depois o lugar: três sofás não escondem o jogo nem a conversa.
     const kinds = [...new Set(list.map((s) => s.kind))], kind = kinds[Math.floor(Math.random() * kinds.length)], some = list.filter((s) => s.kind === kind);
     return some.length ? some[Math.floor(Math.random() * some.length)] : null;
   }
-  private mate(s: Leisure): string { return `${s.group}:${1 - (s.n ?? 0)}`; }
+  /** Os outros lugares da mesma conversa: um na dupla, três na roda. */
+  private mates(s: Leisure): Leisure[] { return this.spots.filter((k) => k.kind === 'talk' && k.group === s.group && k.id !== s.id); }
+  private drowsy(a: Actor): boolean { return a.duty === 'roam' && Date.now() - a.since >= DROWSY; }
   /** Quem já chegou no lugar. */
   private at(id: string): Actor | undefined { for (const o of this.actors.values()) if (o.spot?.id === id && !o.path.length && !o.leaving) return o; return undefined; }
   /** Levanta: sai da cadeira e solta o lugar de pausa. */
@@ -404,10 +492,14 @@ export class Agents {
       if (a.spot?.kind === 'meet') { a.sitting = true; a.face = a.spot.face; a.wait += 10; a.pose = k < 0.45 ? 'sit' : k < 0.85 ? 'read' : 'laugh'; a.held = a.pose === 'read' ? 'papers' : 'none'; }
       else if (a.spot?.kind === 'talk') { a.face = a.spot.face; a.wait += 6; a.pose = 'stand'; a.held = 'none'; }
       else if (a.spot?.kind === 'rest' && cup) { a.sitting = true; a.face = a.spot.face; a.wait += 6; a.pose = 'sit'; }
+      else if (a.spot?.kind === 'rest' && this.drowsy(a) && k < 0.55) { a.sitting = true; a.face = a.spot.face; a.wait += 20; a.pose = 'sleep'; a.held = 'none'; }
+      // De frente para a TV: videogame ou só assistir.
+      else if (a.spot?.kind === 'rest' && a.spot.screen && Math.random() < 0.7) { const game = Math.random() < 0.5; a.sitting = true; a.face = a.spot.face; a.wait += 10; a.pose = game ? 'game' : 'sit'; a.held = game ? 'controller' : 'none'; }
       else if (a.spot?.kind === 'rest') { a.sitting = true; a.face = a.spot.face; a.wait += 6; a.pose = k < 0.35 ? 'sit' : 'read'; a.held = k < 0.35 ? 'none' : k < 0.7 ? 'phone' : 'papers'; }
       else if (a.spot?.kind === 'play') { const ping = a.spot.id.includes(':'); a.face = a.spot.face; a.wait += 5; a.pose = ping ? 'play' : 'use'; a.held = ping ? 'paddle' : 'none'; }
       else if (a.spot) { const line = !!a.spot.n; a.face = a.spot.face; a.pose = line ? 'stand' : 'drink'; a.held = line ? 'none' : 'coffee'; if (a.spot.group && !line) a.wait = 4 + k * 3; }
       else { const read = k < 0.35; a.pose = read ? 'read' : 'stand'; a.held = read ? 'papers' : 'none'; }
+      a.wait *= LINGER[this.habits.liveliness];
     }
   }
   private fly(): void {
@@ -419,6 +511,7 @@ export class Agents {
   // ------------------------------------------------------------ quadro
 
   private wake(): void {
+    this.lights();
     const on = this.visible && this.actors.size > 0;
     this.stage.live = on; this.stage.onFrame = on ? (dt) => this.step(dt) : null;
     if (!on) this.stage.holdLifts(new Set());
@@ -434,7 +527,8 @@ export class Agents {
   private step(dt: number): void {
     const cam = this.stage.camera, view = lookOf(this.stage, this.doc.time), calm = this.calm.matches;
     const hold = new Set<string>();
-    this.ring.visible = false; this.clock += dt;
+    this.ring.visible = false; this.clock += dt; this.rounds -= dt;
+    if (this.rounds <= 0) { this.rounds = LOOK_EVERY; this.lights(); }
     for (const a of [...this.actors.values()]) {
       // Trajeto longo é mais rápido: as pernas acompanham.
       if (!calm) a.t += dt * (a.pose === 'walk' ? a.speed / SPEED : 1);
@@ -459,8 +553,9 @@ export class Agents {
       if (a.id === this.focused) this.follow(a);
 
       // Quem pede ajuda, ou está falando com você, olha para você, de qualquer lado que a câmera esteja.
-      const talk = this.attend(a), { pose, held } = talk ?? a;
-      a.fig.show({ x: a.x, z: a.z, rise: this.rise(a), face: a.face, pose, held, seated: a.sitting, toYou: !!talk || (a.duty === 'help' && !a.path.length), t: a.t }, view);
+      const ms = Date.now() - a.since, talk = this.attend(a), wait = talk ? null : this.hold(a, ms, dt), { pose, held } = talk ?? wait ?? a;
+      this.tell(a, ms, pose === 'sleep');
+      a.fig.show({ x: a.x, z: a.z, rise: this.rise(a), face: wait?.face ?? a.face, pose, held, seated: a.sitting, toYou: !!talk || (a.duty === 'help' && !a.path.length), t: a.t }, view);
       if (a.id === this.focused) { this.ring.visible = true; this.ring.position.set(a.x, 0.05, a.z); }
       const p = this.stage.project(a.x, a.fig.top + 0.1, a.z);
       a.label.style.visibility = p.front && a.fig.mask > 0.5 ? '' : 'hidden';
@@ -482,9 +577,10 @@ export class Agents {
       if (next) { this.leave(a); a.spot = next; this.go(a, next, false); return; }
     }
     if (s?.kind === 'talk') {
-      const other = this.at(this.mate(s)), mine = Math.floor(this.clock / 2.6) % 2 === s.n;
-      a.pose = other ? (mine ? 'talk' : Math.floor(this.clock / 7.8) % 3 === 2 ? 'laugh' : 'stand') : 'stand';
-      if (!other && a.wait > 6 && ![...this.actors.values()].some((o) => o.spot?.id === this.mate(s))) a.wait = 6;
+      const mates = this.mates(s), here = [s.n ?? 0, ...mates.filter((k) => this.at(k.id)).map((k) => k.n ?? 0)].sort((x, y) => x - y);
+      const mine = here[Math.floor(this.clock / 2.6) % here.length] === s.n;
+      a.pose = here.length > 1 ? (mine ? 'talk' : Math.floor(this.clock / 7.8) % 3 === 2 ? 'laugh' : 'stand') : 'stand';
+      if (here.length < 2 && a.wait > 6 && ![...this.actors.values()].some((o) => mates.some((k) => k.id === o.spot?.id))) a.wait = 6;
     }
     // Quem você destacou, ou está no meio de uma conversa, não sai do lugar.
     if (a.id === this.focused || this.talks.has(a.id) || (a.wait -= dt) > 0) return;

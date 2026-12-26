@@ -246,7 +246,21 @@ export function mainRegions(doc: OfficeScene, map: WalkMap): Set<number> {
 }
 
 /** Lugar de pausa. Em `rest` o boneco para em (x, z) e senta em `sit`. */
-export interface Leisure extends Spot { id: string; kind: 'coffee' | 'play' | 'rest' | 'meet' | 'talk'; /** Lugar na fila da cafeteira, ou lado da dupla de conversa: `group:n`. */ group?: string; n?: number; sit?: { x: number; z: number }; room?: string }
+export interface Leisure extends Spot { id: string; kind: 'coffee' | 'play' | 'rest' | 'meet' | 'talk'; /** Lugar na fila da cafeteira, ou lado da dupla de conversa: `group:n`. */ group?: string; n?: number; sit?: { x: number; z: number }; room?: string; /** De frente para uma TV: dá para assistir ou jogar videogame. */ screen?: boolean }
+
+/** Até onde se enxerga a TV, em metros, e quanto ela pode ficar de lado (cosseno). */
+const TV_FAR = 5.5, TV_AIM = 0.8;
+/** Há uma TV na mesma sala, na frente de quem senta aqui. */
+function tvAhead(doc: OfficeScene, x: number, z: number, face: [number, number], room: string | undefined): boolean {
+  return doc.wallItems.some((it) => {
+    if (it.catalogId !== 'tv_dashboard') return false;
+    const w = doc.walls.find((k) => k.id === it.wallId);
+    if (!w) return false;
+    const f = wallFrame(w), nx = f.nx * it.side, nz = f.nz * it.side, tx = f.ox + f.ux * it.at + nx * 0.3, tz = f.oz + f.uz * it.at + nz * 0.3;
+    const dx = tx - x, dz = tz - z, l = Math.hypot(dx, dz);
+    return l > 0.6 && l <= TV_FAR && (dx * face[0] + dz * face[1]) / l >= TV_AIM && dx * nx + dz * nz < 0 && roomAt(doc, tx, tz)?.id === room;
+  });
+}
 
 /** Sofás, bancos, banquetas de mesa sem computador e jogos. O café fica em `coffeeSpots`. */
 export function leisureSpots(doc: OfficeScene, map: WalkMap): Leisure[] {
@@ -259,7 +273,8 @@ export function leisureSpots(doc: OfficeScene, map: WalkMap): Leisure[] {
     const p = map.at(c);
     if (Math.hypot(p.x - want.x, p.z - want.z) > 0.8) return;
     const from = reach(want.x, want.z, c);
-    if (from !== null) out.push({ id, kind, ...map.at(from), face, ...(sit ? { sit: { x, z } } : {}), room: roomAt(doc, x, z)?.id });
+    const room = roomAt(doc, x, z)?.id;
+    if (from !== null) out.push({ id, kind, ...map.at(from), face, ...(sit ? { sit: { x, z } } : {}), room, ...(kind === 'rest' && tvAhead(doc, x, z, face, room) ? { screen: true } : {}) });
   };
   for (const it of doc.items) {
     const def = CATALOG[it.catalogId], r = rectOf(it), f = FACING[it.rot], cx = (r.x + r.w / 2) * HALF, cz = (r.z + r.d / 2) * HALF;
@@ -332,9 +347,18 @@ export function talkSpots(doc: OfficeScene, map: WalkMap, busy: readonly Spot[],
     const cells = new Set(map.inside(r).filter((c) => standing.has(c))), most = Math.max(1, Math.min(3, Math.floor((r.w * r.d) / 70)));
     const far = (x: number, z: number, l: number, list: readonly Spot[]): boolean => list.every((s) => Math.hypot(s.x - x, s.z - z) >= l);
     const mine: Leisure[] = [];
+    // Sala grande tem uma roda de quatro, um em cada canto de um metro, todos olhando para o meio.
+    if (most > 1) for (const c of cells) {
+      const p = map.at(c), x = Math.round(p.x / HALF), z = Math.round(p.z / HALF), four = [[0, 0], [2, 0], [2, 2], [0, 2]].map(([dx, dz]) => map.cell(x + dx, z + dz)), hub = map.cell(x + 1, z + 1);
+      if (hub === null || !four.every((k): k is number => k !== null && cells.has(k)) || !four.every((k) => { const o = map.at(k); return far(o.x, o.z, 1.2, busy); })) continue;
+      const mid = map.at(hub), group = `roda:${r.id}`;
+      four.forEach((k, n) => { const o = map.at(k), l = Math.hypot(mid.x - o.x, mid.z - o.z); mine.push({ id: `${group}:${n}`, kind: 'talk', ...o, face: [(mid.x - o.x) / l, (mid.z - o.z) / l], room: r.id, group, n }); });
+      break;
+    }
+    const ring = mine.length;
     // Primeiro com folga de todo mundo; numa sala cheia, mais perto.
     for (const room of [1.2, 0.8]) for (const c of cells) {
-      if (mine.length >= most * 2) break;
+      if (mine.length >= Math.max(ring, most * 2)) break;
       const p = map.at(c);
       for (const [dx, dz] of [[1, 0], [0, 1]]) {
         const q = map.cell(Math.round(p.x / HALF) + 2 * dx, Math.round(p.z / HALF) + 2 * dz), m = map.cell(Math.round(p.x / HALF) + dx, Math.round(p.z / HALF) + dz);

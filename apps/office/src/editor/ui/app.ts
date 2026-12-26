@@ -1,6 +1,7 @@
 // Estado do editor: uma cena, uma seleção, uma ferramenta. Toda mudança passa por `commit`.
 import type { RoomRole, RoomTag } from '../../app/contracts.ts';
 import { CATALOG } from '../model/catalog.ts';
+import { hourOf, readHabits, timeAt, type Habits } from '../model/habits.ts';
 import { History } from '../model/history.ts';
 import { addRoom, deleteRoom, findRoomSpot, patchRoom, roomColor, roomProblem, type Partition, type RoomProblem } from '../model/rooms.ts';
 import {
@@ -27,8 +28,8 @@ const ROOM_WORDS: Record<RoomProblem, string> = {
 /** Porta, vão e elevador ficam sempre no chão. */
 const grounded = (it: WallItem): number | null => { const def = CATALOG[it.catalogId]; return def.pass || def.lift ? def.hang ?? null : null; };
 
-const KEY_STYLES = 'aioffice-editor3d/estilos';
-/** Só os estilos salvos ficam no navegador. O escritório quem grava é a casca. */
+const KEY_STYLES = 'aioffice-editor3d/estilos', KEY_HABITS = 'aioffice-editor3d/cena';
+/** Só os estilos salvos e o jeito da cena ficam no navegador. O escritório quem grava é a casca. */
 const store = {
   get(k: string): unknown { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } },
   set(k: string, v: unknown): boolean { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -47,6 +48,8 @@ export class App {
   readonly stage: Stage;
   readonly agents: Agents;
   readonly plates: RoomPlates;
+  /** Jeito da cena neste navegador. */
+  habits: Habits;
   /** Projetos que a casca conhece, para escolher o dono de uma sala. */
   projects: { id: string; name: string }[] = [];
   /** Como nasce a próxima sala. */
@@ -73,6 +76,7 @@ export class App {
     this.history = new History(opts.scene);
     this.sent = opts.scene;
     this.mode = opts.mode;
+    this.habits = readHabits(store.get(KEY_HABITS));
     // Nomes e falas por cima das etiquetas de sala.
     this.plates = new RoomPlates(this.stage, this.doc);
     this.agents = new Agents(this.stage, this.doc);
@@ -80,7 +84,8 @@ export class App {
     const mine = store.get(KEY_STYLES);
     this.myStyles = Array.isArray(mine) ? mine.filter(isStyle) : [];
     this.areaPaint = { finish: 'xadrez', color: '#ece9e1', color2: this.doc.style.palette.fabric };
-    this.stage.sync(this.doc);
+    this.stage.sync(this.scene);
+    this.agents.setDoc(this.scene); this.agents.setHabits(this.habits);
     this.stage.setGrid(this.mode === 'edit');
     this.plates.sync();
     this.stage.frame(true);
@@ -90,10 +95,40 @@ export class App {
     const { signal } = opts;
     addEventListener('keydown', (e) => this.key(e), { signal });
     addEventListener('pagehide', () => this.flush(), { signal });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); }, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); else this.tickClock(); }, { signal });
+    const clock = setInterval(() => this.tickClock(), 20_000);
+    signal.addEventListener('abort', () => clearInterval(clock));
   }
 
   get doc(): OfficeScene { return this.history.present; }
+  /** A cena que se vê: o documento com a luz da hora. O gravado nunca muda por causa do relógio. */
+  get scene(): OfficeScene {
+    const time = this.time;
+    if (time === this.doc.time) return this.doc;
+    if (this.lit?.of !== this.doc || this.lit.scene.time !== time) this.lit = { of: this.doc, scene: { ...this.doc, time } };
+    return this.lit.scene;
+  }
+  private lit: { of: OfficeScene; scene: OfficeScene } | null = null;
+  /** Luz em vigor: a da hora, ou a escolhida no andar. */
+  get time(): OfficeScene['time'] { return this.habits.clock ? timeAt(hourOf(new Date(), location.search)) : this.doc.time; }
+  private shown: OfficeScene['time'] | null = null;
+  private tickClock(): void {
+    if (this.time === this.shown) return;
+    this.relight(); this.onChange('all');
+  }
+  private relight(): void { this.shown = this.time; this.stage.sync(this.scene); this.agents.setDoc(this.scene); }
+  setHabits(patch: Partial<Habits>): void {
+    this.habits = { ...this.habits, ...patch };
+    if (!store.set(KEY_HABITS, this.habits)) this.toast('Não consegui guardar essa escolha neste navegador.', 'erro');
+    this.relight(); this.agents.setHabits(this.habits);
+    this.onChange('all');
+  }
+  /** Horário escolhido na mão: o relógio desliga e a escolha fica no andar. */
+  pickTime(time: OfficeScene['time']): void {
+    if (this.habits.clock) this.setHabits({ clock: false });
+    this.commit({ ...this.doc, time });
+  }
+
   get canUndo(): boolean { return this.history.canUndo; }
   get canRedo(): boolean { return this.history.canRedo; }
 
@@ -106,9 +141,9 @@ export class App {
   private after(soft = false): void {
     const d = this.doc, s = this.sel;
     if (s && !(s.kind === 'item' ? d.items : s.kind === 'wallItem' ? d.wallItems : s.kind === 'wall' ? d.walls : s.kind === 'room' ? d.rooms ?? [] : d.patches).some((o) => o.id === s.id)) this.sel = null;
-    this.stage.sync(d);
+    this.stage.sync(this.scene); this.shown = this.time;
     this.showSel();
-    this.agents.setDoc(d);
+    this.agents.setDoc(this.scene);
     this.plates.setDoc(d);
     clearTimeout(this.soonTimer);
     // Arrastando um controle, espera assentar. Ação concluída vai para gravar na hora.

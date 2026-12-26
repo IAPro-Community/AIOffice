@@ -31,6 +31,11 @@ import iGauge from 'lucide-static/icons/gauge.svg?raw';
 import iDoorOpen from 'lucide-static/icons/door-open.svg?raw';
 import iSquareDashed from 'lucide-static/icons/square-dashed.svg?raw';
 import iScan from 'lucide-static/icons/scan.svg?raw';
+import iClock from 'lucide-static/icons/clock.svg?raw';
+import iTag from 'lucide-static/icons/tag.svg?raw';
+import iMessageCircle from 'lucide-static/icons/message-circle.svg?raw';
+import iLightbulb from 'lucide-static/icons/lightbulb.svg?raw';
+import iUsers from 'lucide-static/icons/users.svg?raw';
 import iTriangleAlert from 'lucide-static/icons/triangle-alert.svg?raw';
 
 export const ICONS: Record<string, string> = {
@@ -66,5 +71,10 @@ export const ICONS: Record<string, string> = {
   'door-open': iDoorOpen,
   'square-dashed': iSquareDashed,
   'scan': iScan,
+  'clock': iClock,
+  'tag': iTag,
+  'message-circle': iMessageCircle,
+  'lightbulb': iLightbulb,
+  'users': iUsers,
   'triangle-alert': iTriangleAlert,
 };

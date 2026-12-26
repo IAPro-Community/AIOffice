@@ -139,7 +139,7 @@ async function boot(): Promise<void> {
   const pushAgents = (): void => {
     const floorId = tower.floorId(), at = tower.placements();
     here.setAgents(source.list().filter((a) => a.status !== 'offline' && (at.get(a.id)?.floorId ?? floorId) === floorId).map((a): EditorAgent => ({
-      id: a.id, name: a.name, seed: a.appearanceSeed, status: a.status, activity: a.activity, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
+      id: a.id, name: a.name, seed: a.appearanceSeed, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
       roomId: at.get(a.id)?.roomId,
     })));
     const tags = roomTags(tower.doc(), floorId, tower.stats()), nextTags = JSON.stringify([floorId, tags]);

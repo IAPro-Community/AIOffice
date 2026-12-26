@@ -14,6 +14,7 @@ import sunflowers from '@aioffice/client/public/assets/art/painting-sunflowers.p
 import cat from '@aioffice/client/public/assets/art/painting-cat.png?inline';
 import type { EditorHandle, EditorOptions, MountEditor, OfficeDoc, SaveState } from '../app/contracts.ts';
 import { FLOOR_TEMPLATES, floorFrom, STARTERS, STYLES } from './model/presets.ts';
+import { BUBBLES, LIVELINESS, type Bubbles, type Liveliness } from './model/habits.ts';
 import { NAME_MAX, readOffice, uid, type OfficeScene, type TimeOfDay } from './model/scene.ts';
 import { App } from './ui/app.ts';
 import { h, icon } from './ui/dom.ts';
@@ -29,6 +30,9 @@ const FONTS = ['400 20px "Archivo Black"', '400 20px "Press Start 2P"', '400 20p
 const SAVE_WORDS: Record<SaveState, string> = { saved: 'Gravado', dirty: 'Falta gravar', saving: 'Gravando', error: 'Não gravou', conflict: 'Mudou em outra janela' };
 const TIMES: [TimeOfDay, string][] = [['day', 'sun'], ['dusk', 'sunset'], ['night', 'moon']];
 const CUTS: { id: CutMode; name: string }[] = [{ id: 'auto', name: 'Vista das paredes: automático' }, { id: 'full', name: 'Vista das paredes: inteiras' }, { id: 'low', name: 'Vista das paredes: baixas' }];
+const BUBBLE_WORDS: Record<Bubbles, string> = { important: 'Balões: só importantes', all: 'Balões: todos', none: 'Balões: nenhum' };
+const LIVELY_WORDS: Record<Liveliness, string> = { normal: 'Agitação da cena: normal', lively: 'Agitação da cena: animada', calm: 'Agitação da cena: calma' };
+const after = <T>(list: readonly T[], now: T): T => list[(list.indexOf(now) + 1) % list.length];
 const asDoc = (s: OfficeScene): OfficeDoc => s as unknown as OfficeDoc;
 
 export const mountEditor: MountEditor = async (root: HTMLElement, options: EditorOptions): Promise<EditorHandle> => {
@@ -107,9 +111,16 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
   ed.append(importer);
   const fillMenu = (): void => {
     const row = (ico: string, label: string, f: () => void, extra: Record<string, unknown> = {}): HTMLElement => h('button', { type: 'button', onclick: () => { menu.hidePopover(); f(); }, ...extra }, icon(ico), label);
+    const turn = (ico: string, label: string, k: string, f: () => void): HTMLElement => h('button', { type: 'button', 'data-turn': k, onclick: () => { f(); fillMenu(); menu.querySelector<HTMLElement>(`[data-turn="${k}"]`)?.focus(); } }, icon(ico), label);
     menu.replaceChildren(
       // Em tela estreita o horário sai da barra e mora aqui.
-      ...TIMES.map(([t, i]) => row(i, TIME_NAMES[t], () => app.commit({ ...app.doc, time: t }), { class: 'narrow', 'aria-pressed': String(app.doc.time === t) })),
+      row('clock', 'Luz pelo relógio', () => app.setHabits({ clock: !app.habits.clock }), { class: 'narrow', 'aria-pressed': String(app.habits.clock) }),
+      ...TIMES.map(([t, i]) => row(i, TIME_NAMES[t], () => app.pickTime(t), { class: 'narrow', 'aria-pressed': String(!app.habits.clock && app.doc.time === t) })),
+      row('tag', app.habits.names ? 'Esconder nomes' : 'Mostrar nomes', () => app.setHabits({ names: !app.habits.names })),
+      // As de escolha rodam no lugar, sem fechar o menu.
+      turn('message-circle', BUBBLE_WORDS[app.habits.bubbles], 'balloons', () => app.setHabits({ bubbles: after(BUBBLES, app.habits.bubbles) })),
+      turn('users', LIVELY_WORDS[app.habits.liveliness], 'lively', () => app.setHabits({ liveliness: after(LIVELINESS, app.habits.liveliness) })),
+      row('lightbulb', app.habits.dim ? 'Deixar sala vazia acesa' : 'Apagar luz de sala vazia', () => app.setHabits({ dim: !app.habits.dim })),
       row('download', 'Exportar escritório', () => download(new Blob([JSON.stringify(app.doc)], { type: 'application/json' }), `${slug()}.json`)),
       row('upload', 'Importar escritório', () => importer.click()),
       row('camera', 'Baixar foto', () => { void app.stage.photo().then((b) => { if (b) download(b, `${slug()}.png`); else app.toast('Não consegui tirar a foto agora. Tente de novo.', 'erro'); }); }),
@@ -125,7 +136,8 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
     brand.replaceChildren(h('img', { src: brandMark, alt: 'AIOffice', width: 34, height: 34 }), name);
     steps.hidden = !edit;
     steps.replaceChildren(btn('undo', 'undo-2', 'Desfazer (Ctrl+Z)', () => app.undo(), { disabled: !app.canUndo }), btn('redo', 'redo-2', 'Refazer (Ctrl+Y)', () => app.redo(), { disabled: !app.canRedo }));
-    times.replaceChildren(...TIMES.map(([t, i]) => btn(`t${t}`, i, TIME_NAMES[t], () => app.commit({ ...app.doc, time: t }), { 'aria-pressed': String(d.time === t) })));
+    const auto = app.habits.clock;
+    times.replaceChildren(btn('tauto', 'clock', auto ? `Luz pelo relógio, agora: ${TIME_NAMES[app.time].toLowerCase()}` : 'Luz pelo relógio', () => app.setHabits({ clock: !auto }), { 'aria-pressed': String(auto) }), ...TIMES.map(([t, i]) => btn(`t${t}`, i, TIME_NAMES[t], () => app.pickTime(t), { 'aria-pressed': String(!auto && d.time === t) })));
     const mode = (m: 'edit' | 'live', ico: string, label: string): HTMLElement => h('button', { type: 'button', 'data-k': `m${m}`, 'aria-label': label, 'aria-pressed': String(app.mode === m), onclick: () => app.setMode(m) }, icon(ico), h('span', {}, label));
     modes.replaceChildren(mode('edit', 'pencil-ruler', 'Montar'), mode('live', 'eye', 'Ver'));
   };

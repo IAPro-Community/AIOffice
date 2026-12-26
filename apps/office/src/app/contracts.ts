@@ -94,6 +94,8 @@ export interface EditorAgent {
   status: AgentStatus;
   /** Frase curta do que faz agora. */
   activity?: string;
+  /** Desde quando está neste estado (relógio da central, em milissegundos). */
+  since?: number;
   projectId?: string;
   projectName?: string;
   /** Agente de demonstração: mostre isso no rótulo. */

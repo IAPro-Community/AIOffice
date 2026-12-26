@@ -139,7 +139,7 @@ export const STARTERS: Starter[] = [
       ['window_wide', 'n', 3.2, 1.5], ['window_large', 'n', 12.8, 1.65], ['tv_dashboard', 'n', 17, 1.7, 'chart'], ['window_wide', 'w', 12, 1.5], ['wall_clock', 'w', 8, 2.1],
       ['elevator_door', 'w', 5, 1.2], ['door_double_glass', 'w', 2, 1.1], ['window_wide', 'e', 3, 1.5], ['window_wide', 'e', 11.5, 1.5],
       ['door_standard', 'd1', 5.5, 1.1], ['door_standard', 'd2', 5.5, 1.1], ['door_standard', 'd3', 4, 1.1], ['door_double_glass', 'd4', 4, 1.1], ['arch_opening', 'd5', 3, 1.15], ['arch_opening', 'd6', 3, 1.15], ['arch_opening', 'd7', 3, 1.15],
-      ['quota_wall', 'd10', 3, 2.05, undefined, -1], ['room_nameplate', 'd1', 4.3, 1.75], ['room_nameplate', 'd2', 4.3, 1.75], ['room_nameplate', 'd3', 2.8, 1.75], ['whiteboard_wall', 'd8', 3, 1.6, undefined, -1], ['poster', 'd9', 4.5, 1.7, 'rio', 1],
+      ['quota_wall', 'd10', 3, 2.05, undefined, -1], ['room_nameplate', 'd1', 4.3, 1.75], ['room_nameplate', 'd2', 4.3, 1.75], ['room_nameplate', 'd3', 2.8, 1.75], ['whiteboard_wall', 'd8', 3, 1.6, undefined, -1], ['poster', 'd9', 4.5, 1.7, 'rio', 1], ['tv_dashboard', 'd7', 5, 1.65, 'chart', -1],
     ], [
       [0, 12, 14, 12, 'glass', 'd1'], [14, 12, 28, 12, 'glass', 'd2'], [28, 12, 40, 12, 'glass', 'd3'], [0, 16, 16, 16, 'glass', 'd4'], [16, 16, 28, 16, 'solid', 'd5'], [28, 16, 40, 16, 'solid', 'd6'],
       [28, 16, 28, 30, 'solid', 'd7'], [28, 0, 28, 12, 'solid', 'd8'], [16, 16, 16, 30, 'solid', 'd9'], [14, 0, 14, 12, 'solid', 'd10'],
@@ -173,7 +173,7 @@ export const STARTERS: Starter[] = [
       ['window_large', 'n', 5, 1.75], ['wall_clock', 'n', 8, 2.1], ['tv_dashboard', 'n', 14, 1.7, 'chart'], ['window_wide', 'e', 3, 1.5], ['window_wide', 'e', 10, 1.5],
       ['arch_opening', 'd1', 5.4, 1.15], ['room_nameplate', 'd1', 3.85, 1.75], ['corridor_sign', 'd1', 7.5, 1.7], ['door_standard', 'd2', 4, 1.1], ['room_nameplate', 'd2', 2.8, 1.75],
       ['arch_opening', 'd3', 3.5, 1.15], ['room_nameplate', 'd3', 5.2, 1.75], ['whiteboard_wall', 'd4', 3, 1.6, undefined, -1],
-      ['quota_wall', 'd3', 1.3, 1.8, undefined, -1],
+      ['quota_wall', 'd3', 1.3, 1.8, undefined, -1], ['tv_dashboard', 'd3', 5.6, 1.65, 'chart', -1],
     ], [[0, 12, 20, 12, 'solid', 'd1'], [20, 12, 36, 12, 'glass', 'd2'], [20, 12, 20, 26, 'solid', 'd3'], [20, 0, 20, 12, 'solid', 'd4']],
       [[0, 0, 20, 12, { finish: 'xadrez', color: '#ece9e1', color2: s.palette.fabric }], [20, 0, 16, 12, { finish: 'carpete', color: s.palette.metal, color2: s.palette.fabric }], [20, 12, 16, 14, { finish: 'carpete', color: s.palette.metal, color2: s.palette.fabric }]],
       'AIOFFICE', [

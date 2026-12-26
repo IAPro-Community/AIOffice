@@ -16,6 +16,7 @@ import { roomColor } from '../model/rooms.ts';
 import {
   HALF, heightOf, INNER_T, rectOf, supportOf, WALL_T, wallFrame, wallItemSize,
   type Asset, type FloorItem, type FloorPaint, type OfficeScene, type Palette, type Rect, type TimeOfDay, type Wall, type WallItem,
+  roomAt,
 } from '../model/scene.ts';
 import { boardLines, plateRoom, plateText, signRows } from '../model/wayfind.ts';
 import { furnitureGeometry } from './furniture.ts';
@@ -48,6 +49,7 @@ const LOOK: Record<TimeOfDay, { sun: string; sunI: number; dir: [number, number,
   dusk: { sun: '#ff9a58', sunI: 1.9, dir: [-0.95, 0.75, 0.55], sky: '#a99ad0', ground: '#7a4e42', hemi: 1.0, env: 0.2, lamps: 0.85, view: 1.15, bloom: 0.28, back: 0.62 },
   night: { sun: '#8ea2ff', sunI: 0.75, dir: [-0.5, 1.2, 0.6], sky: '#6472c4', ground: '#2f2a50', hemi: 1.2, env: 0.14, lamps: 1.15, view: 0.95, bloom: 0.42, back: 1 },
 };
+const NIGHT_BACK = new THREE.Color('#20243c');
 const POOL = 8;
 /** O que cada visual gasta: pontos por pixel da tela, luzes acesas ao mesmo tempo, lado do mapa de sombra (0 = sem) e quadros por segundo quando só os bonecos andam. */
 const SPEND: Record<Quality, { dpr: number; lamps: number; shadow: number; fps: number }> = {
@@ -56,6 +58,8 @@ const SPEND: Record<Quality, { dpr: number; lamps: number; shadow: number; fps: 
   min: { dpr: 1, lamps: 0, shadow: 0, fps: 30 },
 };
 const LOW = 0.1;
+/** Quanto escurece uma sala de luz apagada: de dia ainda entra claridade. */
+const DIM: Record<TimeOfDay, number> = { day: 0.24, dusk: 0.4, night: 0.52 };
 
 function softBox(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -107,6 +111,10 @@ export class Stage {
   /** A placa de vídeo derrubou o desenho (`true`) ou ele acabou de voltar (`false`). */
   onLost: ((lost: boolean) => void) | null = null;
   private readonly zonesG = new THREE.Group();
+  private readonly dimG = new THREE.Group();
+  /** Salas sem ninguém, de luz apagada. */
+  private empty = new Set<string>();
+  private dimKey = '';
   private tags = new Map<string, RoomTag>();
   private readonly itemsG = new THREE.Group();
   private readonly wallItemsG = new THREE.Group();
@@ -141,7 +149,7 @@ export class Stage {
   private readonly watch: ResizeObserver;
 
   constructor(readonly host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -155,7 +163,7 @@ export class Stage {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 3;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.floorG, this.wallsG, this.itemsG, this.wallItemsG, this.zonesG, this.helpers, this.ghostG, this.selG);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.floorG, this.wallsG, this.itemsG, this.wallItemsG, this.zonesG, this.dimG, this.helpers, this.ghostG, this.selG);
     for (let i = 0; i < POOL; i++) { const l = new THREE.PointLight('#fff', 0, 7, 1.7); this.pool.push(l); this.scene.add(l); }
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -163,7 +171,7 @@ export class Stage {
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.addEventListener('change', () => { this.clampTarget(); this.updateCut(); this.dirty = true; this.onView?.(); });
 
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true });
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.4, 0.55, 1.05);
@@ -416,7 +424,7 @@ export class Stage {
     const prev = this.doc;
     this.doc = doc;
     if (!prev || prev.time !== doc.time || prev.size !== doc.size || prev.style.backdrop !== doc.style.backdrop) this.syncLook();
-    this.syncFloor(); this.syncWalls(); this.syncItems(); this.syncHangs(); this.syncBrand(); this.syncLights();
+    this.syncFloor(); this.syncWalls(); this.syncItems(); this.syncHangs(); this.syncBrand(); this.syncLights(); this.syncDim();
     this.updateCut(!prev); this.applyWalls();
     this.invalidate(true);
   }
@@ -426,7 +434,10 @@ export class Stage {
     this.sun.color.set(L.sun); this.sun.intensity = L.sunI;
     this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.ground); this.hemi.intensity = L.hemi;
     this.scene.environmentIntensity = L.env;
-    this.scene.background = new THREE.Color(style.backdrop).multiplyScalar(L.back);
+    const back = new THREE.Color(style.backdrop).multiplyScalar(L.back);
+    // Fundo claro à noite vira azul-escuro; o que já é escuro fica como está.
+    if (time === 'night') back.lerp(NIGHT_BACK, 0.96 * Math.min(1, 3 * (0.2126 * back.r + 0.7152 * back.g + 0.0722 * back.b)));
+    this.scene.background = back;
     const R = Math.hypot(w, d) / 2 + 1.5, dir = new THREE.Vector3(...L.dir).normalize();
     this.sun.target.position.set(w / 2, 0, d / 2); this.sun.position.copy(this.sun.target.position).addScaledVector(dir, R + 12);
     Object.assign(this.sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: R * 2 + 24 });
@@ -692,12 +703,36 @@ export class Stage {
 
   /** A luz do painel avisa de longe: âmbar quando falta pouco, vermelha no fim. */
   private quotaLight(): string { const m = quotaMood(this.quotas.views); return m === 'ok' || m === 'none' ? this.doc.style.palette.accent : STATE_COLOR[m]; }
+  /** Apaga a luz destas salas e acende a das outras. */
+  setEmpty(ids: Iterable<string>): void {
+    const next = new Set(ids);
+    if (next.size === this.empty.size && [...next].every((id) => this.empty.has(id))) return;
+    this.empty = next; this.syncLights(); this.syncDim(); this.invalidate();
+  }
+  private isDim(x: number, z: number): boolean { if (!this.empty.size) return false; const r = roomAt(this.doc, x, z); return !!r && this.empty.has(r.id); }
+  /**
+   * Escurece tudo o que está dentro da sala, móvel e parede inclusive, sem tocar nas vizinhas: o fundo da
+   * caixa marca os pontos que ficam na frente dele, e a frente da caixa pinta só os marcados.
+   */
+  private syncDim(): void {
+    const { rooms = [], time, wallHeight } = this.doc, dark = rooms.filter((r) => this.empty.has(r.id)), key = JSON.stringify([time, wallHeight, dark.map((r) => [r.id, r.x, r.z, r.w, r.d])]);
+    if (key === this.dimKey) return;
+    this.dimKey = key; clear(this.dimG);
+    dark.forEach((r, i) => {
+      const w = r.w * HALF, d = r.d * HALF, g = new THREE.BoxGeometry(w, wallHeight + 0.1, d).translate(r.x * HALF + w / 2, wallHeight / 2 + 0.03, r.z * HALF + d / 2);
+      const back = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, side: THREE.BackSide, depthFunc: THREE.GreaterEqualDepth, stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp }));
+      const front = new THREE.Mesh(g.clone(), new THREE.MeshBasicMaterial({ color: '#0a0c1c', transparent: true, opacity: DIM[time], depthWrite: false, toneMapped: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc, stencilZPass: THREE.ZeroStencilOp, stencilZFail: THREE.ZeroStencilOp }));
+      back.renderOrder = 5 + i * 2; front.renderOrder = 6 + i * 2;
+      for (const m of [back, front]) { m.raycast = () => {}; this.dimG.add(m); }
+    });
+  }
   private syncLights(): void {
     const { doc } = this, out: (LightWant & { rank: number })[] = [];
     for (const it of doc.items) {
       const l = CATALOG[it.catalogId].light, g = this.itemViews.get(it.id)!.group;
       if (!l) continue;
       const p = new THREE.Vector3(l.x, l.y, l.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
+      if (this.isDim(p.x, p.z)) continue;
       out.push({ x: p.x, y: p.y, z: p.z, color: '#ffc27a', power: l.power, rank: 1 });
     }
     for (const it of doc.wallItems) {
@@ -705,10 +740,12 @@ export class Stage {
       const spec = it.sign?.finish === 'neon' ? { x: 0, y: 0, z: 0.55, power: 0.4 } : l;
       if (!spec) continue;
       const p = new THREE.Vector3(spec.x, spec.y, Math.max(0.35, spec.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
+      if (this.isDim(p.x, p.z)) continue;
       const color = it.sign ? signColor(it.sign, doc.style.palette.accent) : it.catalogId === 'neon_tube' ? it.color ?? doc.style.palette.accent : it.catalogId === 'quota_wall' ? this.quotaLight() : '#ffc27a';
       out.push({ x: p.x, y: p.y, z: p.z, color, power: spec.power, rank: it.sign ? 0 : 2 });
     }
     for (const w of doc.walls) if (w.paint.led && w.kind === 'solid') { const f = wallFrame(w); out.push({ x: f.ox + f.ux * f.length / 2 + f.nx * 0.7, y: doc.wallHeight - 0.5, z: f.oz + f.uz * f.length / 2 + f.nz * 0.7, color: w.paint.led, power: 1.1, rank: 3 }); }
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].rank === 3 && this.isDim(out[i].x, out[i].z)) out.splice(i, 1);
     out.sort((a, b) => a.rank - b.rank || b.power - a.power);
     this.lights = out.slice(0, SPEND[this.quality].lamps);
     const k = LOOK[doc.time].lamps;
