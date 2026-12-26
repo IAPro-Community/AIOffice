@@ -38,8 +38,9 @@
     "desktop:package:mac:x64": "npm run build && electron-builder --config apps/desktop/electron-builder.config.cjs --mac dmg zip --x64 --publish never",
     "desktop:package:mac:arm64": "npm run build && electron-builder --config apps/desktop/electron-builder.config.cjs --mac dmg zip --arm64 --publish never",
     "desktop:package:linux": "npm run build && electron-builder --config apps/desktop/electron-builder.config.cjs --linux AppImage deb --x64 --publish never",
+    "cli": "node apps/desktop/cli.mjs",
     "desktop:test": "node --test \"apps/desktop/test/*.test.mjs\"",
-    "desktop:verify": "npm run verify && npm run desktop:test && node --check apps/desktop/bootstrap.cjs && node --check apps/desktop/main.mjs && node --check apps/desktop/preload.cjs && node --check apps/desktop/hub-service.mjs && node --check scripts/desktop-smoke.mjs && node --check scripts/release-aioffice.mjs && node --check scripts/create-desktop-update-manifests.mjs",
+    "desktop:verify": "npm run verify && npm run desktop:test && node --check apps/desktop/bootstrap.cjs && node --check apps/desktop/main.mjs && node --check apps/desktop/preload.cjs && node --check apps/desktop/hub-service.mjs && node --check apps/desktop/settings.mjs && node --check apps/desktop/cli.mjs && node --check scripts/desktop-smoke.mjs && node --check scripts/release-aioffice.mjs && node --check scripts/create-desktop-update-manifests.mjs",
     "release": "node scripts/release-aioffice.mjs"
   },
   "devDependencies": {
@@ -51,5 +52,13 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.9"
+  },
+  "optionalDependencies": {
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "node-pty": "1.1.0"
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true
   }
 }

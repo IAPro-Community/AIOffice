@@ -214,4 +214,18 @@ export interface AgentsSource {
   timeline(agentId: string, after: number, limit?: number): Promise<TimelineResponse>;
   send(command: Command): Promise<Receipt>;
   receipt(commandId: string): Promise<Receipt>;
+  /** O que o agente escreve e faz agora (resposta da central, ainda não conferida). */
+  live?(agentId: string, after: number): Promise<unknown>;
+  /** Instruções que ficaram paradas quando a central fechou no meio da entrega. */
+  queue?(): Promise<QueuedInstruction[]>;
+  queueAct?(id: string, action: 'resume' | 'cancel'): Promise<Receipt>;
+}
+
+export interface QueuedInstruction {
+  id: string;
+  agentId: string;
+  text: string;
+  at: number;
+  /** Dá para entregar de novo. Se não, só resta descartar. */
+  canResume: boolean;
 }

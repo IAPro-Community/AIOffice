@@ -7,6 +7,7 @@ import {
   type AgentsResponse, type ApiError, type BuildingMeta, type BuildingRecord, type Command, type HealthResponse, type OfficeMeta,
   type OfficeRecord, type OfficesResponse, type QuotasResponse, type Receipt, type SaveBuildingRequest, type SaveOfficeRequest, type TimelineResponse,
 } from '@aioffice3/protocol';
+import type { LiveResponse } from '../agents/live.ts';
 import type { OfficeDoc } from './contracts.ts';
 import { demoAgents, demoQuotas, demoReceipt, demoTimeline } from './demo.ts';
 
@@ -22,6 +23,35 @@ export type SaveResult =
 export interface OfficeList {
   offices: { id: string; name: string }[];
   activeId: string | null;
+}
+
+/** Instrução que ficou parada quando a central fechou no meio da entrega. */
+export interface QueuedItem {
+  id: string;
+  agentId: string;
+  text: string;
+  access: string;
+  at: number;
+  expiresAt: number;
+  /** Dá para entregar de novo sem repetir o que já foi feito. */
+  canResume: boolean;
+}
+
+const NO_LIVE: LiveResponse = { events: [], next: 0, reset: false };
+
+function queuedItems(raw: unknown): QueuedItem[] {
+  const list = isObject(raw) && Array.isArray(raw.queue) ? raw.queue : [];
+  return list
+    .filter((q): q is Record<string, unknown> => isObject(q) && typeof q.id === 'string' && typeof q.agentId === 'string')
+    .map((q) => ({
+      id: q.id as string,
+      agentId: q.agentId as string,
+      text: typeof q.text === 'string' ? q.text : '',
+      access: typeof q.access === 'string' ? q.access : '',
+      at: typeof q.at === 'number' ? q.at : 0,
+      expiresAt: typeof q.expiresAt === 'number' ? q.expiresAt : 0,
+      canResume: q.canResume === true,
+    }));
 }
 
 export interface OfficeApi {
@@ -45,6 +75,12 @@ export interface OfficeApi {
   receipt(commandId: string): Promise<Receipt>;
   /** Cotas das IAs. Central sem essa parte: lista vazia. Modo local: só contas de demonstração, marcadas. */
   quotas(): Promise<QuotasResponse>;
+  /** O que o agente escreve e faz agora. Central sem essa parte, ou modo local: nada. */
+  live(agentId: string, after: number): Promise<LiveResponse>;
+  /** Instruções paradas por a central ter fechado no meio. Central sem essa parte: lista vazia. */
+  queue(): Promise<QueuedItem[]>;
+  /** Entrega de novo (`resume`) ou descarta (`cancel`) uma instrução parada. */
+  queueAct(id: string, action: 'resume' | 'cancel'): Promise<Receipt>;
 }
 
 export class ApiFailure extends Error {
@@ -175,6 +211,23 @@ function hubApi(features: readonly string[]): OfficeApi {
     sendCommand: (command) => request<Receipt>(API.commands, json('POST', command)),
     receipt: (id) => request<Receipt>(API.command(id)),
     quotas: async () => (features.includes('quotas') ? request<QuotasResponse>(API.quotas) : { accounts: [], now: Date.now() }),
+    async live(agentId, after) {
+      try {
+        return await request<LiveResponse>(`/api/agents/${encodeURIComponent(agentId)}/live?after=${after}`);
+      } catch (err) {
+        if (err instanceof ApiFailure && err.status === 404) return NO_LIVE;
+        throw err;
+      }
+    },
+    async queue() {
+      try {
+        return queuedItems(await request<unknown>('/api/queue'));
+      } catch (err) {
+        if (err instanceof ApiFailure && err.status === 404) return [];
+        throw err;
+      }
+    },
+    queueAct: (id, action) => request<Receipt>(`/api/queue/${encodeURIComponent(id)}/${action}`, json('POST', {})),
   };
 }
 
@@ -271,6 +324,15 @@ function localApi(): OfficeApi {
     },
     async quotas() {
       return demoQuotas(Date.now());
+    },
+    async live() {
+      return NO_LIVE;
+    },
+    async queue() {
+      return [];
+    },
+    async queueAct() {
+      throw new ApiFailure(404, 'Não há instrução parada.');
     },
   };
 }

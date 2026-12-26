@@ -13,7 +13,8 @@
  */
 import './panel.css';
 import { FINAL_RECEIPT_STATES, type AgentApproval, type AgentSnapshot, type Command, type InstructionAccess, type Receipt, type TimelineEvent } from '@aioffice3/protocol';
-import type { AgentsSource } from '../app/contracts.ts';
+import type { AgentsSource, QueuedInstruction } from '../app/contracts.ts';
+import { advanceTrail, emptyTrail, liveStepTitle, liveView, type LiveTrail } from './live.ts';
 import {
   ACCESS_WORDS, FEED_FILTERS, FEED_FILTER_WORDS, RECEIPT_WORDS, STATUS_ORDER, STATUS_WORDS,
   accessWords, approvalDeadline, approvalTitle, canInterrupt, clock, inFeedFilter, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend,
@@ -29,6 +30,16 @@ export interface AgentPanelOptions {
   portrait?(seed: number): HTMLCanvasElement | null;
   /** Onde cada agente está no prédio. Ausente: o painel não fala de lugar. */
   place?: AgentPlaces;
+  /** Terminal interativo. Ausente ou desligado: o painel não oferece. */
+  terminal?: AgentTerminal;
+}
+
+export interface AgentTerminal {
+  /** O terminal está ligado na central. */
+  enabled(): boolean;
+  /** Pede para continuar a conversa deste agente num terminal. Quem recebe pergunta antes de encerrar o outro programa. */
+  takeover(agentId: string, name: string): void;
+  subscribe(listener: () => void): () => void;
 }
 
 export interface AgentPlaces {
@@ -70,6 +81,8 @@ const RECEIPT_POLL_MS = 1000;
 const RECEIPT_FAST_TRIES = 30;
 const RECEIPT_SLOW_MS = 3000;
 const RECEIPT_MAX_TRIES = 630;
+const QUEUE_POLL_MS = 5000;
+const LIVE_STEP_TEXT = 600;
 const LONG_TEXT = 700;
 const MAX_NODES = 1500;
 const TEXT_MAX = 8000;
@@ -113,6 +126,15 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   let approvalDue: { node: HTMLElement; approval: AgentApproval } | null = null;
   /** Pedidos que você já decidiu aqui: o cartão some sem esperar a próxima leitura da lista. */
   const decided = new Set<string>();
+  /** O que o agente aberto escreve e faz agora, antes de entrar na linha do tempo. */
+  let trail: LiveTrail = emptyTrail();
+  let liveBusy = false;
+  let liveKey = '';
+  /** Instruções que ficaram paradas quando a central fechou no meio da entrega. */
+  let stuck: QueuedInstruction[] = [];
+  let stuckBusy = false;
+  let stuckNote = '';
+  let stuckTimer = 0;
 
   const find = (id: string | null): AgentSnapshot | undefined => source.list().find((a) => a.id === id);
   const face = (agent: AgentSnapshot): HTMLElement => {
@@ -133,8 +155,9 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   // ---------- lista ----------
   const linkLine = el('p', { class: 'ag-link' });
   const listBody = el('div', { class: 'ag-list' });
+  const stuckBox = el('section', { class: 'ag-stuck', 'aria-label': 'Instruções paradas', 'aria-live': 'polite', hidden: true });
   const closeBtn = (): HTMLElement => el('button', { type: 'button', class: 'ag-x', 'aria-label': 'Fechar painel de agentes', onclick: () => api.close() }, '×');
-  const listView = el('section', { class: 'ag-view' }, el('header', { class: 'ag-head' }, el('h2', {}, 'Agentes'), closeBtn()), linkLine, listBody);
+  const listView = el('section', { class: 'ag-view' }, el('header', { class: 'ag-head' }, el('h2', {}, 'Agentes'), closeBtn()), linkLine, stuckBox, listBody);
 
   // ---------- sessão ----------
   const sessTitle = el('div', { class: 'ag-title' });
@@ -147,6 +170,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const approvalBox = el('section', { class: 'ag-approval', 'aria-live': 'polite', 'aria-label': 'Pedido de aprovação', hidden: true });
   const feed = el('ol', { class: 'ag-feed', 'aria-label': 'Linha do tempo do agente' });
   const empty = el('p', { class: 'ag-empty' }, 'Carregando a conversa…');
+  const liveBox = el('section', { class: 'ag-live', 'aria-label': 'O que o agente está fazendo agora', hidden: true });
   const refBox = el('div', { class: 'ag-ref', hidden: true });
   const chips = el('div', { class: 'ag-chips', role: 'group', 'aria-label': 'Pedidos prontos', hidden: true });
   const input = el('textarea', { class: 'ag-input', rows: 2, maxlength: TEXT_MAX, placeholder: 'Escreva o que você quer deste agente (Ctrl+Enter envia)', 'aria-label': 'Instrução para o agente' });
@@ -170,7 +194,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     sessInfo,
     sessPlace,
     el('div', { class: 'ag-tools' }, filterRow, search, counter),
-    el('div', { class: 'ag-scroll' }, empty, feed),
+    el('div', { class: 'ag-scroll' }, empty, feed, liveBox),
     approvalBox,
     composer);
 
@@ -276,6 +300,11 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     // Com cartão de aprovação aberto, é ele que diz o que falta.
     if (agent.status === 'waiting_user') info.push(...openApproval(agent) ? [] : [el('p', { class: 'ag-wait' }, el('strong', {}, 'Precisa de você: '), cut(agent.waitingFor ?? 'espera uma resposta sua.', 400))]);
     else if (agent.activity) info.push(el('p', { class: 'ag-now' }, cut(agent.activity, 240)));
+    // Só o Claude Code tem terminal, e só uma conversa real que não foi aberta pela central.
+    if (options.terminal?.enabled() && agent.provider === 'claude-code' && !agent.demo && agent.status !== 'offline') {
+      info.push(el('p', { class: 'ag-note ag-linked' }, 'Dá para continuar esta conversa digitando direto no Claude Code.',
+        el('button', { type: 'button', class: 'ag-jump', onclick: () => options.terminal?.takeover(agent.id, agent.name) }, 'Abrir no terminal')));
+    }
     sessInfo.replaceChildren(...info);
   }
 
@@ -424,6 +453,104 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     }));
   }
 
+  /** Ao vivo: a prévia do que o agente escreve e os últimos passos, até a resposta entrar na conversa. */
+  function renderLive(): void {
+    const open: string[] = [];
+    const closed: string[] = [];
+    for (const s of sent) (FINAL_RECEIPT_STATES.includes(s.receipt.state) ? closed : open).push(s.command.id);
+    const view = current ? liveView(trail, Date.now(), open, closed) : null;
+    const key = view ? `${view.commandId}|${view.steps.at(-1)?.seq ?? 0}|${view.draft.length}|${view.draft.slice(-24)}` : '';
+    if (key === liveKey) return;
+    liveKey = key;
+    liveBox.hidden = !view;
+    if (!view) {
+      liveBox.replaceChildren();
+      return;
+    }
+    const name = lastName || 'Agente';
+    const pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    const liveParts: (HTMLElement | null)[] = [
+      el('h3', { class: 'ag-live-head' }, el('span', { class: 'ag-live-dot', 'aria-hidden': 'true' }), 'Ao vivo'),
+      ...view.steps.map((step) => el('div', { class: `ag-live-step ag-k-${step.kind.replace('.', '-')}` },
+        el('span', { class: 'ag-who' }, liveStepTitle(step.kind, name)),
+        el(step.kind === 'terminal' || step.kind === 'tool.result' ? 'pre' : 'p', { class: 'ag-text' }, cut(step.text, LIVE_STEP_TEXT)))),
+      view.draft ? el('div', { class: 'ag-live-step ag-live-draft' }, el('span', { class: 'ag-who' }, `${name} está escrevendo`), el('p', { class: 'ag-text' }, view.draft.length > LONG_TEXT ? `…${view.draft.slice(-LONG_TEXT)}` : view.draft)) : null,
+      el('p', { class: 'ag-live-foot' }, 'Ainda não é a resposta final. Ela entra na conversa acima quando o agente terminar.'),
+    ];
+    liveBox.replaceChildren(...liveParts.filter((node): node is HTMLElement => !!node));
+    if (pinned) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  async function pullLive(): Promise<void> {
+    const agentId = current;
+    if (!agentId || !source.live || liveBusy || document.hidden) return;
+    liveBusy = true;
+    try {
+      const res = await source.live(agentId, trail.next);
+      if (current === agentId) trail = advanceTrail(trail, res);
+    } catch {
+      // Sem leitura agora: o que já estava na tela vence sozinho pelo prazo.
+    } finally {
+      liveBusy = false;
+      if (current === agentId) renderLive();
+    }
+  }
+
+  /** Instruções paradas: aparecem no alto da lista, com entregar de novo ou descartar. */
+  function renderStuck(): void {
+    stuckBox.hidden = !stuck.length && !stuckNote;
+    if (stuckBox.hidden) {
+      stuckBox.replaceChildren();
+      return;
+    }
+    const act = async (item: QueuedInstruction, action: 'resume' | 'cancel'): Promise<void> => {
+      if (!source.queueAct || stuckBusy) return;
+      stuckBusy = true;
+      renderStuck();
+      try {
+        const receipt = await source.queueAct(item.id, action);
+        stuckNote = action === 'cancel' ? 'Instrução descartada. Nada foi enviado ao agente.'
+          : receipt.state === 'rejected' || receipt.state === 'failed' ? `Não deu para entregar. ${receipt.reason ?? ''}`.trim()
+          : 'Instrução entregue de novo. Acompanhe na conversa do agente.';
+        stuck = stuck.filter((q) => q.id !== item.id);
+      } catch (err) {
+        stuckNote = `Não consegui ${action === 'cancel' ? 'descartar' : 'entregar'}. ${err instanceof Error && err.message && !/abort|fetch/i.test(err.message) ? err.message : 'A central não respondeu.'}`;
+      } finally {
+        stuckBusy = false;
+        renderStuck();
+        void pullStuck();
+      }
+    };
+    const stuckParts: (HTMLElement | null)[] = [
+      stuck.length ? el('h3', { class: 'ag-stuck-head' }, stuck.length === 1 ? '1 instrução ficou parada' : `${stuck.length} instruções ficaram paradas`) : null,
+      stuck.length ? el('p', { class: 'ag-note' }, 'A central fechou antes de entregar. Nada foi repetido sozinho: você decide.') : null,
+      ...stuck.map((item) => {
+        const agent = find(item.agentId);
+        return el('div', { class: 'ag-stuck-item' },
+          el('p', { class: 'ag-stuck-text' }, el('strong', {}, agent?.name ?? 'Agente que saiu da lista'), ` · ${clock(item.at)}`, el('span', {}, cut(item.text.replace(/\s+/g, ' '), 160))),
+          item.canResume ? null : el('p', { class: 'ag-hidden-note' }, 'Não dá para entregar de novo com segurança. Só descartar.'),
+          el('div', { class: 'ag-stuck-row' },
+            item.canResume ? el('button', { type: 'button', class: 'ag-btn ag-primary', disabled: stuckBusy, onclick: () => void act(item, 'resume') }, 'Entregar agora') : null,
+            el('button', { type: 'button', class: 'ag-btn', disabled: stuckBusy, onclick: () => void act(item, 'cancel') }, 'Descartar')));
+      }),
+      stuckNote ? el('p', { class: 'ag-note', role: 'status' }, stuckNote) : null,
+    ];
+    stuckBox.replaceChildren(...stuckParts.filter((node): node is HTMLElement => !!node));
+  }
+
+  async function pullStuck(): Promise<void> {
+    if (!source.queue || !isOpen || stuckBusy || document.hidden) return;
+    try {
+      const list = await source.queue();
+      const key = (items: QueuedInstruction[]): string => items.map((q) => `${q.id}:${q.canResume}`).join();
+      if (key(list) === key(stuck)) return;
+      stuck = list;
+      renderStuck();
+    } catch {
+      // Sem leitura agora: mantém o que estava.
+    }
+  }
+
   /** Vai para a conversa que responde, assim que ela aparece na lista. Os recibos em aberto vão junto. */
   function tryFollow(): void {
     if (!follow || !current || follow === current) return;
@@ -441,6 +568,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
         entry.receipt = await source.receipt(entry.command.id);
         if (current === entry.home) {
           renderReceipts();
+          renderLive();
           const answers = entry.receipt.continuedAs;
           if (answers && answers !== current) {
             follow = answers;
@@ -467,6 +595,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
       renderReceipts();
       track(entry);
       void pull();
+      void pullLive();
       return true;
     } catch (err) {
       if (current === agentId) {
@@ -627,6 +756,8 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     for (const entry of sent) entry.home = agentId;
     access = carry?.access ?? 'talk';
     lastName = find(agentId)?.name ?? '';
+    trail = emptyTrail();
+    renderLive();
     feed.replaceChildren();
     empty.hidden = false;
     empty.textContent = 'Carregando a conversa…';
@@ -640,8 +771,9 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     sessView.hidden = false;
     options.onFocus(agentId);
     clearInterval(timer);
-    timer = window.setInterval(() => { void pull(); renderApproval(); }, TIMELINE_POLL_MS);
+    timer = window.setInterval(() => { void pull(); void pullLive(); renderApproval(); }, TIMELINE_POLL_MS);
     void pull();
+    void pullLive();
     // Clicou no agente, já sai escrevendo. No toque, não: o teclado taparia a conversa.
     const typing = !input.hidden && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
     (typing ? input : sessView.querySelector<HTMLElement>('.ag-back'))?.focus();
@@ -670,10 +802,15 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
         listView.querySelector<HTMLElement>('.ag-x')?.focus();
       }
       renderLauncher();
+      clearInterval(stuckTimer);
+      stuckTimer = window.setInterval(() => void pullStuck(), QUEUE_POLL_MS);
+      void pullStuck();
     },
     close() {
       if (!isOpen) return;
       isOpen = false;
+      clearInterval(stuckTimer);
+      stuckNote = '';
       drawer.hidden = true;
       document.body.classList.remove('ag-open');
       if (current) {
@@ -696,14 +833,20 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
       renderApproval();
       renderSessionHead();
       renderComposer();
-    } else renderList();
+    } else {
+      renderList();
+      if (stuck.length) renderStuck();
+    }
+  });
+  options.terminal?.subscribe(() => {
+    if (isOpen && current) renderSessionHead();
   });
   options.place?.subscribe(() => {
     if (!isOpen) return;
     if (current) renderPlace();
     else renderList();
   });
-  document.addEventListener('visibilitychange', () => void pull());
+  document.addEventListener('visibilitychange', () => { void pull(); void pullLive(); void pullStuck(); });
   renderLauncher();
   return api;
 }

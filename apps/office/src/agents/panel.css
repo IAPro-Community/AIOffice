@@ -129,3 +129,26 @@ pre.ag-text { padding: 8px; border-radius: 5px; background: #0b0e13; font: 12px/
 
 @media (max-width: 760px) { .ag-drawer { width: 100vw; border-left: 0; } .ag-launch { padding: 0 9px; } }
 @media (prefers-reduced-motion: no-preference) { .ag-drawer { animation: ag-in .16s ease-out; } @keyframes ag-in { from { transform: translateX(16px); opacity: 0; } } }
+
+/* Ao vivo: o que o agente faz agora, antes de entrar na conversa. */
+.ag-live { display: grid; gap: 6px; margin: 8px 0 2px; padding: 10px; border: 1px dashed var(--ag-line2); border-radius: var(--ag-r); background: rgba(124,200,255,.06); }
+.ag-live-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--ag-accent); }
+.ag-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ag-accent); animation: ag-live-pulse 1.4s ease-in-out infinite; }
+@keyframes ag-live-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .ag-live-dot { animation: none; } }
+.ag-live-step { min-width: 0; padding: 6px 8px; border-radius: 5px; background: var(--ag-bg2); border-left: 3px solid var(--ag-line2); }
+.ag-live-step .ag-who { display: block; }
+.ag-live-step .ag-text { margin: 2px 0 0; max-height: 9.5em; overflow: hidden auto; scrollbar-width: thin; }
+.ag-live-draft { border-left-color: var(--ag-ok); }
+.ag-live-draft .ag-text { color: var(--ag-muted); }
+.ag-live-foot { margin: 0; font-size: 12px; color: var(--ag-muted); }
+
+/* Instruções que ficaram paradas quando a central fechou. */
+.ag-stuck { flex: none; display: grid; gap: 6px; max-height: 45dvh; overflow: hidden auto; scrollbar-width: thin; padding: 10px 12px; border-bottom: 2px solid var(--ag-warn); background: rgba(255,197,92,.1); }
+.ag-stuck p { margin: 0; overflow-wrap: anywhere; }
+.ag-stuck-head { margin: 0; font-size: 14px; font-weight: 650; }
+.ag-stuck-item { display: grid; gap: 6px; padding: 8px; border-radius: var(--ag-r); background: var(--ag-bg2); }
+.ag-stuck-text { font-size: 13px; color: var(--ag-muted); }
+.ag-stuck-text strong { color: var(--ag-text); }
+.ag-stuck-text span { display: block; margin-top: 2px; color: var(--ag-text); }
+.ag-stuck-row { display: flex; flex-wrap: wrap; gap: 6px; }

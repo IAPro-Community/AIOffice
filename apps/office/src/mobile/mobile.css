@@ -1,0 +1,73 @@
+/* Página do celular do AiOffice. Arquivo próprio: a central não aceita estilo embutido na página. */
+:root { --bg: #0d1016; --bg2: #14181f; --bg3: #1b202b; --bg4: #252b39; --line: rgba(160,176,210,.2); --line2: rgba(160,176,210,.36); --text: #e8ecf5; --muted: #b3bdd0; --accent: #7cc8ff; --ok: #4fd18b; --warn: #ffc55c; --crit: #ff8a8a; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow-wrap: anywhere; }
+h1, h2, p, ul, ol, pre { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+#app { max-width: 720px; margin: 0 auto; }
+
+.boot, .pad { padding: 24px 16px; }
+.hint { color: var(--muted); font-size: 14px; }
+.error { color: var(--crit); font-weight: 600; }
+.main, .ghost, .danger { min-height: 48px; padding: 0 18px; border-radius: 10px; font-weight: 650; }
+.main { border: 1px solid var(--accent); background: var(--accent); color: #06202f; }
+.ghost { border: 1px solid var(--line2); background: transparent; }
+.danger { border: 1px solid var(--crit); background: transparent; color: var(--crit); }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.pair { min-height: 100dvh; display: grid; place-items: center; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+.card { width: min(420px, 100%); display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line2); border-radius: 14px; background: var(--bg2); }
+.card h1 { font-size: 22px; }
+.card label { font-weight: 650; }
+.code { width: 100%; height: 60px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--bg); font: 700 30px/1 ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; letter-spacing: 4px; text-align: center; }
+
+.top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: calc(6px + env(safe-area-inset-top)) 14px 6px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.top h1 { flex: 1; min-width: 0; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back { flex: none; width: 44px; height: 44px; margin-left: -8px; border: 0; border-radius: 10px; background: transparent; font-size: 30px; line-height: 1; }
+.chip { flex: none; max-width: 46%; padding: 4px 9px; border: 1px solid var(--line2); border-radius: 999px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.banner { padding: 10px 14px; background: rgba(255,197,92,.14); border-bottom: 1px solid rgba(255,197,92,.5); font-size: 14px; }
+
+.agents { display: grid; gap: 10px; padding: 12px; }
+.agent { width: 100%; display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 12px; background: var(--bg2); text-align: left; }
+.agent-head { display: flex; align-items: baseline; gap: 10px; }
+.agent-head strong { flex: 1; min-width: 0; font-size: 17px; }
+.state { flex: none; font-size: 13px; font-weight: 650; color: var(--muted); }
+.activity { color: var(--text); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.s-working, .s-shell { border-left-color: var(--ok); }
+.s-working .state, .s-shell .state { color: var(--ok); }
+.s-waiting_user { border-left-color: var(--warn); }
+.s-waiting_user .state, .needs .state { color: var(--warn); }
+.needs { border-color: var(--warn); border-left-color: var(--warn); }
+.foot { padding: 8px 12px calc(20px + env(safe-area-inset-bottom)); display: grid; }
+
+.talk { display: grid; grid-template-rows: auto; min-height: 100dvh; align-content: start; }
+.status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); border-left: 0; }
+.status .activity { flex-basis: 100%; }
+.approval { display: grid; gap: 8px; margin: 12px; padding: 14px; border: 1px solid var(--warn); border-radius: 12px; background: rgba(255,197,92,.08); }
+.approval h2 { font-size: 16px; }
+pre { max-height: 220px; overflow: auto; padding: 9px; border-radius: 8px; background: #080a0f; font: 13px/1.4 ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wait { padding: 10px; border-radius: 8px; background: var(--bg3); font-weight: 600; }
+.tick { font-variant-numeric: tabular-nums; }
+
+.feed { display: grid; gap: 8px; padding: 12px; align-content: start; }
+.ev { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); }
+.ev.mine { margin-left: 28px; background: var(--bg4); border-color: var(--line2); }
+.ev-head { display: flex; gap: 10px; color: var(--muted); font-size: 12.5px; font-weight: 650; }
+.ev-head span { flex: 1; min-width: 0; }
+.ev p { white-space: pre-wrap; }
+.k-status { padding: 4px 12px; background: transparent; border-style: dashed; }
+.k-error { border-color: var(--crit); }
+.k-tool-call, .k-tool-result, .k-terminal, .k-file-change { background: var(--bg); }
+
+.send { position: sticky; bottom: 0; display: grid; gap: 6px; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--bg2); border-top: 1px solid var(--line2); }
+.send form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.send textarea { width: 100%; min-height: 48px; max-height: 40dvh; padding: 10px; border: 1px solid var(--line2); border-radius: 10px; background: var(--bg); resize: vertical; }
+.receipt { font-size: 14px; font-weight: 600; color: var(--muted); }
+.receipt.ok { color: var(--ok); }
+.receipt.error { color: var(--crit); }
