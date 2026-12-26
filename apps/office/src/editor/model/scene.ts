@@ -10,8 +10,9 @@ export type FloorFinish = 'madeira' | 'porcelanato' | 'carpete' | 'cimento' | 'x
 export type WallKind = 'solid' | 'glass' | 'half';
 export type SignFinish = 'adesivo' | 'relevo' | 'placa' | 'neon';
 
-export interface WallPaint { finish: WallFinish; color: string; color2: string; led?: string }
-export interface FloorPaint { finish: FloorFinish; color: string; color2: string }
+/** `tile`: textura pronta (view/tiles.ts). Se ela faltar, vale o acabamento com as cores daqui. */
+export interface WallPaint { finish: WallFinish; color: string; color2: string; led?: string; tile?: string }
+export interface FloorPaint { finish: FloorFinish; color: string; color2: string; tile?: string }
 
 export interface Palette { wood: string; fabric: string; metal: string; accent: string }
 
@@ -449,7 +450,7 @@ const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f
 const optColor = (v: unknown) => v === undefined || isColor(v);
 const optText = (v: unknown) => v === undefined || typeof v === 'string';
 const oneOf = (v: unknown, list: readonly string[]) => typeof v === 'string' && list.includes(v);
-const isPaint = (p: unknown, finishes: readonly string[]) => isObj(p) && oneOf(p.finish, finishes) && isColor(p.color) && isColor(p.color2) && optColor(p.led);
+const isPaint = (p: unknown, finishes: readonly string[]) => isObj(p) && oneOf(p.finish, finishes) && isColor(p.color) && isColor(p.color2) && optColor(p.led) && (p.tile === undefined || (typeof p.tile === 'string' && /^[a-z0-9-]{1,48}$/.test(p.tile)));
 
 export const WALL_FINISHES: readonly WallFinish[] = ['lisa', 'faixa', 'tijolo', 'ripado', 'concreto', 'azulejo', 'listras'];
 export const FLOOR_FINISHES: readonly FloorFinish[] = ['madeira', 'porcelanato', 'cimento', 'carpete', 'xadrez', 'neon'];

@@ -10,6 +10,7 @@ import { autoRows, plateRoom } from '../model/wayfind.ts';
 import { drawPlan } from '../view/plan2d.ts';
 import { FONTS, hasFlatBackground, importImage } from '../view/signs.ts';
 import { floorSurface, mixHex, wallSurface } from '../view/textures.ts';
+import { tileOf, tilesFor, type Tile } from '../view/tiles.ts';
 import type { App, Tab } from './app.ts';
 import { h, icon } from './dom.ts';
 
@@ -65,7 +66,7 @@ export class Panels {
     const out = h('output', {}, fmt(value)), i = h('input', { type: 'range', min, max, step, value, 'data-k': id, 'aria-label': label, oninput: () => { out.textContent = fmt(+i.value); set(+i.value, true); }, onchange: () => set(+i.value, false) });
     return h('label', { class: 'range' }, h('span', { class: 'row' }, h('span', {}, label), out), i);
   }
-  private surface(kind: 'wall' | 'floor', p: { finish: string; color: string; color2: string }): HTMLElement {
+  private surface(kind: 'wall' | 'floor', p: { finish: string; color: string; color2: string; tile?: string }): HTMLElement {
     const s = kind === 'wall' ? wallSurface(p as WallPaint) : floorSurface(p as FloorPaint), src = s.map.image as HTMLCanvasElement;
     const c = h('canvas', { width: 64, height: 44, 'aria-hidden': 'true' }), g = c.getContext('2d')!;
     g.imageSmoothingEnabled = false;
@@ -249,18 +250,25 @@ export class Panels {
     const patch = sel?.kind === 'patch' ? d.patches.find((p) => p.id === sel.id) : undefined;
     const tool = app.tool?.type === 'area', floor = patch?.floor ?? (tool ? app.areaPaint : d.floor);
     const setFloor = (p: Partial<FloorPaint>, key = '', soft = false): void => {
-      const now = app.sel?.kind === 'patch' ? app.doc.patches.find((q) => q.id === app.sel!.id)!.floor : app.tool?.type === 'area' ? app.areaPaint : app.doc.floor, f = { ...now, ...p };
+      const now = app.sel?.kind === 'patch' ? app.doc.patches.find((q) => q.id === app.sel!.id)!.floor : app.tool?.type === 'area' ? app.areaPaint : app.doc.floor, f = clean({ ...now, ...p });
       if (patch) app.commit({ ...app.doc, patches: app.doc.patches.map((q) => (q.id === patch.id ? { ...q, floor: f } : q)) }, key, soft);
       else if (tool) { app.areaPaint = f; if (!soft) app.onChange('all'); } else app.commit({ ...app.doc, floor: f }, key, soft);
     };
-    const look = (f: FloorFinish): FloorPaint => (f === floor.finish ? floor : { finish: f, color: FLOOR_START[f][0], color2: FLOOR_START[f][1] });
-    const one = !['lisa'].includes(paint.finish);
+    const look = (f: FloorFinish): FloorPaint => (f === floor.finish && !tileOf(floor.tile) ? floor : { finish: f, color: FLOOR_START[f][0], color2: FLOOR_START[f][1] });
+    const wallTile = tileOf(paint.tile), floorTile = tileOf(floor.tile), one = !wallTile && !['lisa'].includes(paint.finish);
+    // A cor média vai junto: rodapé e letreiros combinam, e quem abrir sem a textura vê a mesma tonalidade.
+    const wear = (t: Tile): { tile: string; color: string; color2: string } => ({ tile: t.id, color: t.color, color2: mixHex(t.color, -0.12) });
+    const tiles = (kind: 'wall' | 'floor', now: Tile | undefined, set: (t: Tile) => void): HTMLElement | null => {
+      const list = tilesFor(kind);
+      return list.length ? h('div', { class: 'finishes', role: 'group', 'aria-label': kind === 'wall' ? 'Texturas de parede' : 'Texturas de piso' }, list.map((t) => h('button', { type: 'button', class: 'finish', 'data-k': `tx${t.id}`, 'aria-pressed': String(t === now), onclick: () => set(t) }, this.surface(kind, { finish: 'lisa', ...wear(t) }), h('span', {}, t.name)))) : null;
+    };
     return [
       this.head('Paredes e piso', wall ? '' : 'Clique numa parede da sala para pintar só ela.'),
       this.section(name,
         wall ? this.seg('tg', 'Onde pintar', [{ id: 'one', name: 'Só esta' }, { id: 'all', name: 'Copiar para todas' }], all ? 'all' : 'one', (v) => { this.allWalls = v === 'all'; if (this.allWalls) app.commit({ ...app.doc, walls: app.doc.walls.map((w) => ({ ...w, paint })) }); else app.onChange('all'); }) : null,
-        h('div', { class: 'finishes' }, WALL_FINISHES.map((f) => h('button', { type: 'button', class: 'finish', 'data-k': `wf${f}`, 'aria-pressed': String(f === paint.finish), onclick: () => setWall({ finish: f, ...shaded(f, paint.color) }) }, this.surface('wall', { finish: f, color: paint.color, color2: paint.color2 }), h('span', {}, WALL_NAMES[f])))),
-        this.color('wc', 'Cor da parede', paint.color, (v, s) => setWall({ color: v, ...shaded(paint.finish, v) }, `wc${wall?.id}${all}`, s)),
+        h('div', { class: 'finishes' }, WALL_FINISHES.map((f) => h('button', { type: 'button', class: 'finish', 'data-k': `wf${f}`, 'aria-pressed': String(!wallTile && f === paint.finish), onclick: () => setWall({ finish: f, ...shaded(f, paint.color), tile: undefined }) }, this.surface('wall', { finish: f, color: paint.color, color2: paint.color2 }), h('span', {}, WALL_NAMES[f])))),
+        tiles('wall', wallTile, (t) => setWall({ finish: 'lisa', ...wear(t) })),
+        wallTile ? null : this.color('wc', 'Cor da parede', paint.color, (v, s) => setWall({ color: v, ...shaded(paint.finish, v) }, `wc${wall?.id}${all}`, s)),
         one ? this.color('wc2', paint.finish === 'tijolo' ? 'Cor do rejunte' : paint.finish === 'faixa' ? 'Cor de baixo' : 'Segunda cor', paint.color2, (v, s) => setWall({ color2: v }, `wc2${wall?.id}${all}`, s), false) : null,
         h('label', { class: 'row' }, h('span', {}, 'Fita de LED no topo'), h('input', { type: 'checkbox', class: 'switch', 'data-k': 'led', ...(paint.led ? { checked: true } : {}), onchange: (e: Event) => setWall({ led: (e.target as HTMLInputElement).checked ? d.style.palette.accent : undefined }) })),
         paint.led ? this.color('ledc', 'Cor do LED', paint.led, (v, s) => setWall({ led: v }, 'ledc', s), false) : null,
@@ -268,8 +276,9 @@ export class Panels {
       this.section(patch ? 'Área de piso' : 'Piso',
         patch ? null : this.seg('fl', 'Onde aplicar', [{ id: 'all', name: 'Piso todo' }, { id: 'area', name: 'Marcar área' }], tool ? 'area' : 'all', (v) => app.startTool(v === 'area' ? { type: 'area' } : null)),
         tool ? h('p', { class: 'hint' }, 'Escolha o piso, clique no chão e arraste para marcar a área.') : null,
-        h('div', { class: 'finishes' }, FLOOR_FINISHES.map((f) => h('button', { type: 'button', class: 'finish', 'data-k': `ff${f}`, 'aria-pressed': String(f === floor.finish), onclick: () => setFloor(look(f)) }, this.surface('floor', look(f)), h('span', {}, FLOOR_NAMES[f])))),
-        this.color('fc', 'Cor do piso', floor.color, (v, s) => setFloor({ color: v, ...shaded(floor.finish, v) }, `fc${patch?.id}`, s)), this.color('fc2', 'Segunda cor', floor.color2, (v, s) => setFloor({ color2: v }, `fc2${patch?.id}`, s), false),
+        h('div', { class: 'finishes' }, FLOOR_FINISHES.map((f) => h('button', { type: 'button', class: 'finish', 'data-k': `ff${f}`, 'aria-pressed': String(!floorTile && f === floor.finish), onclick: () => setFloor({ ...look(f), tile: undefined }) }, this.surface('floor', look(f)), h('span', {}, FLOOR_NAMES[f])))),
+        tiles('floor', floorTile, (t) => setFloor({ finish: 'cimento', ...wear(t) })),
+        ...(floorTile ? [] : [this.color('fc', 'Cor do piso', floor.color, (v, s) => setFloor({ color: v, ...shaded(floor.finish, v) }, `fc${patch?.id}`, s)), this.color('fc2', 'Segunda cor', floor.color2, (v, s) => setFloor({ color2: v }, `fc2${patch?.id}`, s), false)]),
         patch ? h('button', { type: 'button', class: 'btn danger', onclick: () => app.remove() }, icon('trash-2'), 'Apagar área') : null),
     ];
   }
