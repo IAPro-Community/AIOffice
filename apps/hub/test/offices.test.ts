@@ -138,8 +138,11 @@ test('prédio: 404 antes de gravar, criar, ler, conflito e tamanho', async () =>
 });
 
 test('dados ficam em arquivos só do usuário e voltam depois de reabrir', async () => {
-  assert.equal(statSync(join(hub.dir, 'index.json')).mode & 0o777, 0o600);
-  assert.equal(statSync(join(hub.dir, 'offices', 'sede.json')).mode & 0o777, 0o600);
+  // O Windows não tem permissões por dono, grupo e outros; lá a pasta de dados herda o acesso do perfil do usuário.
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(join(hub.dir, 'index.json')).mode & 0o777, 0o600);
+    assert.equal(statSync(join(hub.dir, 'offices', 'sede.json')).mode & 0o777, 0o600);
+  }
   assert.deepEqual(JSON.parse(readFileSync(join(hub.dir, 'offices', 'sede.json'), 'utf8')), { version: 2 });
   const reopened = openStore(hub.dir);
   assert.deepEqual(reopened.list().offices.map((o) => [o.id, o.revision]), [['sede', 2]]);

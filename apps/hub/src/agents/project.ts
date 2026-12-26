@@ -26,10 +26,16 @@ export function projectOf(cwd: string | undefined): Project | undefined {
   return { projectId: `p_${createHash('sha256').update(clean).digest('hex').slice(0, 12)}`, projectName: openbot ? `agente ${openbot[1]}` : name.slice(0, 60) };
 }
 
+/** O caminho está dentro da pasta? A barra `/` vale sempre; a `\` só no Windows, porque no Linux ela pode fazer parte de um nome. */
+const inside = (path: string, dir: string): boolean => {
+  const next = path[dir.length];
+  return path.startsWith(dir) && (next === '/' || (sep === '\\' && next === '\\'));
+};
+
 /** Caminho curto para mostrar: relativo à pasta do projeto, ou com `~` no lugar da pasta do usuário. */
 export function shortPath(path: string, cwd?: string): string {
-  if (cwd && path.startsWith(cwd + sep)) return path.slice(cwd.length + 1);
+  if (cwd && inside(path, cwd)) return path.slice(cwd.length + 1);
   const home = homedir();
-  if (home && path.startsWith(home + sep)) return `~${path.slice(home.length)}`;
+  if (home && inside(path, home)) return `~${path.slice(home.length)}`;
   return path;
 }

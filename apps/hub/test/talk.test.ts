@@ -101,7 +101,8 @@ test('achar o programa: só arquivo executável, no PATH ou nos lugares de costu
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
   assert.equal(findClaude({ PATH: join(root, 'nada') }, home), undefined);
   writeFileSync(join(home, '.local', 'bin', 'claude'), '#!/bin/sh\n', { mode: 0o644 });
-  assert.equal(findClaude({ PATH: '' }, home), undefined);
+  // O Windows não tem a marca de executável: lá, todo arquivo que existe conta.
+  if (process.platform !== 'win32') assert.equal(findClaude({ PATH: '' }, home), undefined);
   writeFileSync(join(home, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
   assert.equal(findClaude({ PATH: home }, home), join(home, 'claude'));
 });

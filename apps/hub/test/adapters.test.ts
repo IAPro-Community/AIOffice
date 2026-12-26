@@ -35,6 +35,9 @@ test('projeto: mesmo id para a mesma pasta, sem revelar o caminho', () => {
   assert.equal(projectOf(''), undefined);
   assert.equal(shortPath('/home/x/loja/src/a.ts', '/home/x/loja'), 'src/a.ts');
   assert.equal(shortPath('/etc/hosts', '/home/x/loja'), '/etc/hosts');
+  assert.equal(shortPath('/home/x/lojas/a.ts', '/home/x/loja'), '/home/x/lojas/a.ts');
+  // A barra invertida só separa pastas no Windows; no Linux ela pode fazer parte do nome de um arquivo fora da pasta.
+  assert.equal(shortPath('C:\\x\\loja\\src\\a.ts', 'C:\\x\\loja'), process.platform === 'win32' ? 'src\\a.ts' : 'C:\\x\\loja\\src\\a.ts');
   assert.equal(projectOf('/home/x/OpenBot/Agents/agent-0a1b2c3d-1111-2222-3333-444455556666')?.projectName, 'agente 0a1b');
 });
 

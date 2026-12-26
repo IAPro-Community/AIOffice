@@ -40,7 +40,8 @@ test('prédio: o documento aceita exatamente 256 KiB em UTF-8 e preserva campos 
   const large = await hub.call('PUT', API.building, { baseRevision: 1, doc: { ...doc, texto: doc.texto + 'x' } });
   assert.equal(large.status, 413);
   assert.deepEqual(openStore(hub.dir).building(), { ...saved.body, doc });
-  assert.equal(statSync(join(hub.dir, 'building.json')).mode & 0o777, 0o600);
+  // O Windows não tem permissões por dono, grupo e outros; lá a pasta de dados herda o acesso do perfil do usuário.
+  if (process.platform !== 'win32') assert.equal(statSync(join(hub.dir, 'building.json')).mode & 0o777, 0o600);
   assert.ok(!readdirSync(hub.dir).some((file) => file.endsWith('.tmp')));
 });
 

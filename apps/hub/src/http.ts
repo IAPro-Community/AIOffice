@@ -31,38 +31,51 @@ export function sendError(res: ServerResponse, status: number, message: string, 
 
 const TOO_BIG = 'O arquivo enviado é grande demais para a central.';
 
+/** Até quanto de um corpo recusado a central ainda lê para jogar fora. Acima disso, responde sem ler. */
+const DRAIN_MAX_BYTES = 32 * 1024 * 1024;
+
 /** Lê o corpo inteiro, recusando acima de `limit` bytes. */
 export function readBody(req: IncomingMessage, res: ServerResponse, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const declared = Number(req.headers['content-length']);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let state: 'reading' | 'draining' | 'done' = 'reading';
     const refuse = (): void => {
-      // O resto do corpo é descartado pelo Node; a conexão não é reaproveitada.
+      if (state === 'done') return;
+      state = 'done';
+      // A conexão não é reaproveitada.
       res.setHeader('Connection', 'close');
       reject(new HttpError(413, TOO_BIG));
     };
-    if (Number.isFinite(declared) && declared > limit) return refuse();
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let done = false;
+    // Grande demais: o resto do corpo é lido e jogado fora antes da resposta. Fechar a conexão com corpo
+    // por ler derruba a conexão no Windows, e quem enviou fica sem a explicação.
+    const overflow = (): void => {
+      chunks.length = 0;
+      state = 'draining';
+      if (Number.isFinite(declared) && declared > DRAIN_MAX_BYTES) refuse();
+    };
+    if (Number.isFinite(declared) && declared > limit) overflow();
     req.on('data', (chunk: Buffer) => {
-      if (done) return;
+      if (state === 'done') return;
       size += chunk.length;
-      if (size > limit) {
-        done = true;
-        chunks.length = 0;
-        refuse();
+      if (state === 'draining') {
+        if (size > DRAIN_MAX_BYTES) refuse();
         return;
       }
+      if (size > limit) return overflow();
       chunks.push(chunk);
     });
     req.on('end', () => {
-      if (done) return;
-      done = true;
+      if (state === 'done') return;
+      if (state === 'draining') return refuse();
+      state = 'done';
       resolve(Buffer.concat(chunks));
     });
     req.on('error', () => {
-      if (done) return;
-      done = true;
+      if (state === 'done') return;
+      if (state === 'draining') return refuse();
+      state = 'done';
       reject(new HttpError(400, 'O pedido foi interrompido antes de chegar inteiro.'));
     });
   });
