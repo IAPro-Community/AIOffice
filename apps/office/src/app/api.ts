@@ -56,6 +56,8 @@ function queuedItems(raw: unknown): QueuedItem[] {
 
 export interface OfficeApi {
   readonly link: 'hub' | 'local';
+  /** Versão da central que respondeu. No modo local não há. */
+  readonly hubVersion?: string;
   /** Todos os escritórios gravados. Cada um é um andar do prédio. */
   list(): Promise<OfficeList>;
   /** Apaga um escritório gravado. Não volta. */
@@ -146,7 +148,7 @@ function browserStore(key: string): { read(): LoadedOffice | null; write(doc: Re
   };
 }
 
-function hubApi(features: readonly string[]): OfficeApi {
+function hubApi(features: readonly string[], hubVersion?: string): OfficeApi {
   const browserBuilding = features.includes('building') ? null : browserStore('aioffice3.building.hub.v1');
   const load = async (id: string): Promise<LoadedOffice | null> => {
     try {
@@ -159,6 +161,7 @@ function hubApi(features: readonly string[]): OfficeApi {
   };
   return {
     link: 'hub',
+    hubVersion,
     async list() {
       const all = await request<OfficesResponse>(API.offices);
       return { offices: (all.offices ?? []).map((o) => ({ id: o.id, name: o.name })), activeId: all.activeId ?? null };
@@ -379,7 +382,7 @@ export async function connectApi(): Promise<OfficeApi> {
   try {
     const health = await request<HealthResponse>(API.health, {}, 1500);
     if (health?.ok && health.name === 'aioffice-hub') {
-      const hub = hubApi(Array.isArray(health.features) ? health.features : []);
+      const hub = hubApi(Array.isArray(health.features) ? health.features : [], typeof health.version === 'string' ? health.version : undefined);
       await carryLocalToHub(hub, localApi());
       return hub;
     }

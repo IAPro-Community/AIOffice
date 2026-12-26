@@ -12,10 +12,13 @@ All notable changes to AIOffice will be documented in this file.
 - Menu Recursos no aplicativo, para ligar e desligar o terminal e a entrada de aparelhos.
 - Painel do agente: acompanhamento "Ao vivo" do turno em andamento e aviso de fila parada. Aviso de versão nova dentro do escritório.
 - Atualização pelo aplicativo no Linux fora do AppImage. Pacote DEB instalado pelo sistema: o aplicativo baixa o DEB novo da release oficial, confere tamanho e SHA-256 e pede ao sistema para instalar, com a janela de senha de administrador. DEB extraído numa pasta do usuário: o aplicativo troca a pasta pela versão nova e guarda a anterior ao lado (`<pasta>.anterior`). Antes, nesses dois casos, só havia um aviso para baixar à mão.
+- Bloco "Sobre" na tela, como na 2.x: o número da versão na barra de cima abre a versão do aplicativo e da central, a situação da atualização, o botão "Verificar agora" (que vira "Baixar" e "Instalar" quando há versão nova) e como esta cópia se atualiza. Baixar e instalar continuam pedindo confirmação na janela do aplicativo. O aviso de versão nova passou a ser esse mesmo botão, em vez de um segundo aviso na barra.
 
 ### Alterado
 
 - O teste do aplicativo montado confere também se o módulo do terminal sobe.
+- Barra de cima cabe na janela: em janela média os botões Terminal, Cotas e Celular ficam só com o desenho e o número, e em janela estreita Agentes e a versão também encolhem. Antes o menu podia sair da tela.
+- A verificação automática roda também o ensaio da central compilada com a página do celular (`npm run test:built`).
 
 ## [v3.0.0] - 2026-12-26
 

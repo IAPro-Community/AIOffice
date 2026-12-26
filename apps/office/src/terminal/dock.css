@@ -65,4 +65,5 @@
 .tm-foot:empty { display: none; }
 .tm-foot.tm-warn { color: var(--tm-warn); }
 
-@media (max-width: 760px) { .tm-launch { padding: 0 9px; } .tm-word { display: none; } .tm-dock { height: 60dvh; } }
+@media (max-width: 1440px) { .tm-word { display: none; } }
+@media (max-width: 760px) { .tm-launch { padding: 0 9px; } .tm-dock { height: 60dvh; } }

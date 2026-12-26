@@ -1,4 +1,4 @@
-// Após npm run build, na raiz: node --test apps/hub/test/mobile-build.test.mjs
+// Após npm run build, na raiz: npm run test:built (entra sozinho em npm run verify e na verificação automática).
 // Integra a preferência do desktop, a central compilada e os arquivos da tela do celular.
 // O programa que recebe --url só anota a porta de teste. Nenhuma conexão sai da máquina.
 import assert from 'node:assert/strict';

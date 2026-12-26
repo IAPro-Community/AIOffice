@@ -113,6 +113,11 @@ instalada recebe a 3.x pelo atualizador que já tem, sem reinstalar nada à mão
 
 Nada é baixado nem instalado sem a pessoa confirmar. `AIOFFICE_DISABLE_UPDATES=1` desliga a consulta.
 
+Na tela, o botão com o número da versão na barra de cima abre o bloco "Sobre": versão do aplicativo e da central, situação da
+atualização, "Verificar agora" e como esta cópia se atualiza. Quando há versão nova, o próprio botão avisa ("Nova versão
+3.0.1") e o bloco passa a oferecer "Baixar" e depois "Instalar". O menu Ajuda do aplicativo continua valendo. Aberto pelo
+navegador, o bloco mostra só a versão: quem atualiza é o aplicativo.
+
 Publicar uma versão: `npm run release` mostra o que sairia; `npm run release -- --publish` envia a tag `v<versão>` e a
 automação monta, confere e publica os instaladores. Só o Fernando autoriza. Uma release de manutenção da 2.x, feita a partir
 da branch `v2`, não pode ser marcada como "latest": isso esconderia a 3.x de quem está atualizando.

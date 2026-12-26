@@ -147,7 +147,9 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
     launcher.className = `qt-launch qt-${sum.level}`;
     launcher.title = sum.title;
     launcher.setAttribute('aria-label', sum.title);
-    value.textContent = source.loading() ? '…' : sum.text;
+    // "resta 22%": a palavra some em janela estreita e fica o número.
+    const words = source.loading() ? '…' : sum.text, rest = /^resta (.+)$/.exec(words);
+    value.replaceChildren(...(rest ? [el('span', { class: 'qt-rest' }, 'resta '), rest[1]!] : [words]));
 
     const next = quotaAlerts(seen, cards, now);
     // Enquanto a central não responde, não há retrato novo para comparar.

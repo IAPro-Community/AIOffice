@@ -94,7 +94,7 @@ export function mountRemoteUi(options: RemoteUiOptions): RemoteUi {
 
   const count = el('span', { class: 'rm-count', hidden: true });
   const launcher = el('button', { type: 'button', class: 'rm-launch', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'Acompanhar e comandar os agentes pelo celular', onclick: () => (isOpen ? ui.close() : ui.open()) },
-    el('span', { class: 'rm-glyph', 'aria-hidden': 'true' }), el('span', {}, 'Celular'), count);
+    el('span', { class: 'rm-glyph', 'aria-hidden': 'true' }), el('span', { class: 'rm-word' }, 'Celular'), count);
   options.slot.append(launcher);
 
   const body = el('div', { class: 'rm-body' });

@@ -47,6 +47,7 @@
 .rm-qr svg { width: 100%; height: 100%; display: block; }
 .rm-line { display: flex; gap: 6px; }
 .rm-url { flex: 1; min-width: 0; height: 36px; padding: 0 9px; border: 1px solid var(--rm-line2); border-radius: 8px; background: var(--rm-bg); color: var(--rm-text); font: 13px ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; }
+@media (max-width: 1440px) { .rm-word { display: none; } }
 @media (max-width: 440px) { .rm-open { grid-template-columns: 1fr; justify-items: center; } }
 
 .rm-levels { display: grid; gap: 6px; }

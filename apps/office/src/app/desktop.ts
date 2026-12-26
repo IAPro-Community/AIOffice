@@ -10,9 +10,12 @@ export interface DesktopFeatures {
 }
 
 export interface DesktopBridge {
+  /** Versão do aplicativo, sistema e como esta instalação se atualiza. */
+  getStatus?(): Promise<unknown>;
   getUpdateState?(): Promise<unknown>;
   onUpdateState?(listener: (state: unknown) => void): () => void;
-  checkForUpdates?(): Promise<unknown>;
+  /** `quiet`: a tela mostra o resultado; o aplicativo só abre as perguntas de baixar e de instalar. */
+  checkForUpdates?(options?: { quiet?: boolean }): Promise<unknown>;
   /** Abre a janela do sistema para escolher uma pasta. `null`: a pessoa desistiu. */
   pickFolder?(): Promise<string | null>;
   getFeatures?(): Promise<DesktopFeatures>;

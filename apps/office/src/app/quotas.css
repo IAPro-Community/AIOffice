@@ -65,5 +65,9 @@
 .qt-toast { position: fixed; z-index: 55; top: 62px; right: 12px; width: min(360px, calc(100vw - 24px)); display: grid; gap: 3px; padding: 10px 12px; text-align: left; border: 1px solid var(--qt-level); border-left-width: 4px; border-radius: 10px; background: var(--qt-bg); color: var(--qt-text); box-shadow: 0 12px 36px rgba(0,0,0,.5); font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
 .qt-toast strong { color: var(--qt-level); }
 
-@media (max-width: 760px) { .qt-launch { padding: 0 9px; } .qt-word { display: none; } }
+/* Janela média: a barra de cima fica só com o desenho e o número, para caber o nome do escritório. */
+@media (max-width: 1440px) { .qt-word { display: none; } }
+@media (max-width: 1200px) { .qt-rest { display: none; } }
+@media (max-width: 1000px) { .qt-launch { padding: 0 9px; } }
+@media (max-width: 760px) { .qt-launch { padding: 0 9px; } }
 @media (prefers-reduced-motion: reduce) { .qt-fill { transition: none; } }

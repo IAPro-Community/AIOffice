@@ -384,6 +384,7 @@ function desktopStatus() {
     packaged: app.isPackaged,
     hub: !!hubUrl && !hubExit,
     update: updater?.state() ?? { state: 'idle', currentVersion: app.getVersion(), progress: 0 },
+    updateMode: updater?.mode() ?? 'disabled',
   };
 }
 
@@ -395,9 +396,10 @@ function setupIpc() {
   };
   ipcMain.handle('desktop:get-status', (event) => { trusted(event); return desktopStatus(); });
   ipcMain.handle('desktop:get-update-state', (event) => { trusted(event); return desktopStatus().update; });
-  ipcMain.handle('desktop:check-updates', (event) => {
+  // `quiet`: pedido do bloco "Sobre" da tela, que já mostra o resultado. As perguntas de baixar e instalar continuam.
+  ipcMain.handle('desktop:check-updates', (event, options) => {
     trusted(event);
-    return updater ? updater.check(true) : { ok: false, reason: 'updates-unavailable' };
+    return updater ? updater.check(true, { quiet: options?.quiet === true }) : { ok: false, reason: 'updates-unavailable' };
   });
   ipcMain.handle('desktop:get-features', (event) => { trusted(event); return effectiveFeatures(features, process.env); });
   // A tela só pede; quem decide é a pessoa, na pergunta que o aplicativo mostra.

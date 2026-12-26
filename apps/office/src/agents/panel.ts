@@ -149,7 +149,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
 
   // ---------- botão na barra de cima ----------
   const badge = el('span', { class: 'ag-badge' });
-  const launcher = el('button', { type: 'button', class: 'ag-launch', 'aria-haspopup': 'dialog', onclick: () => (isOpen ? api.close() : api.open()) }, 'Agentes', badge);
+  const launcher = el('button', { type: 'button', class: 'ag-launch', 'aria-haspopup': 'dialog', onclick: () => (isOpen ? api.close() : api.open()) }, el('span', { class: 'ag-word' }, 'Agentes'), badge);
   options.slot.append(launcher);
 
   // ---------- lista ----------

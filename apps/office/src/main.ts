@@ -1,4 +1,5 @@
 import './app/shell.css';
+import { mountAbout } from './app/about.ts';
 import { mountAgentPanel, type AgentPanel } from './agents/panel.ts';
 import { openBuilding, spotLabel, type Building } from './app/building-controller.ts';
 import { mountBuildingUi, type BuildingUi } from './app/building-ui.ts';
@@ -12,7 +13,6 @@ import { createQuotasSource } from './app/quotas.ts';
 import { withSceneTalk } from './app/scene-talk.ts';
 import { desktopBridge } from './app/desktop.ts';
 import { openOfficeSession, type OfficeSession } from './app/session.ts';
-import { mountUpdateNotice } from './app/update-notice.ts';
 import { createRemoteClient } from './remote/client.ts';
 import { mountRemoteUi } from './remote/ui.ts';
 import { createTerminalClient } from './terminal/client.ts';
@@ -129,8 +129,9 @@ async function boot(): Promise<void> {
     mountRemoteUi({ client: createRemoteClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name });
   }
 
-  // Dentro do aplicativo de computador: aviso de versão nova. No navegador não aparece.
-  mountUpdateNotice(editor.topSlot);
+  // Bloco "Sobre": versão em uso e, no aplicativo, a situação da atualização com o botão de verificar.
+  // O botão da barra também avisa quando há versão nova. No navegador ele mostra só a versão.
+  mountAbout({ slot: editor.topSlot, link: api.link, hubVersion: api.hubVersion });
 
   // Cada andar só recebe os agentes que estão nele, já com a sala de cada um.
   let tagsKey = '';

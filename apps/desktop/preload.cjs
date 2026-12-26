@@ -2,7 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('aiofficeDesktop', Object.freeze({
   getStatus: () => ipcRenderer.invoke('desktop:get-status'),
-  checkForUpdates: () => ipcRenderer.invoke('desktop:check-updates'),
+  // `quiet: true`: a tela mostra o resultado; o aplicativo só abre as perguntas de baixar e instalar.
+  checkForUpdates: (options) => ipcRenderer.invoke('desktop:check-updates', { quiet: options?.quiet === true }),
   getUpdateState: () => ipcRenderer.invoke('desktop:get-update-state'),
   // Partes opcionais (terminal e celular). Mudar sempre passa por uma pergunta do aplicativo.
   getFeatures: () => ipcRenderer.invoke('desktop:get-features'),

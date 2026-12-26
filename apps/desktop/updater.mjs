@@ -65,6 +65,7 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
   let downloaded;
   let dismissedVersion;
   let manualPending = false;
+  let quietPending = false;
   let timer;
 
   const strategy = () => updateStrategy({ packaged: app.isPackaged, platform: process.platform, env, release, linux: linuxInstall });
@@ -205,18 +206,23 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
     if (response === 0) void shell.openExternal(RELEASES_URL);
   }
 
-  async function check(manual = false) {
+  /**
+   * `manual`: a pessoa pediu a verificação. `quiet`: o pedido veio do bloco "Sobre" da tela, que já mostra
+   * o resultado; as janelas só de aviso ficam de fora. As perguntas de baixar e de instalar aparecem sempre.
+   */
+  async function check(manual = false, { quiet = false } = {}) {
     const current = strategy();
+    const tell = manual && !quiet;
     if (current.mode === 'disabled') {
-      if (manual && current.reason === 'unsigned-build') {
+      if (tell && current.reason === 'unsigned-build') {
         await explainManual('Esta versão do macOS não recebe atualizações automáticas porque não tem assinatura Apple.', 'Baixe manualmente a versão mais recente na página oficial de releases do AIOffice.');
-      } else if (manual) {
+      } else if (tell) {
         await box({ type: 'info', title: 'Atualizações do AIOffice', message: 'Esta compilação não consulta releases automaticamente.', buttons: ['Fechar'], noLink: true });
       }
       return { ok: false, reason: current.reason };
     }
     if (current.mode === 'manual') {
-      if (manual) {
+      if (tell) {
         await explainManual('Esta instalação do AIOffice não pode se atualizar sozinha.', 'Baixe a versão mais recente em GitHub Releases: o AppImage se atualiza sozinho daí em diante; o DEB é instalado pelo sistema. Os dados do AIOffice ficam preservados na sua pasta de usuário.');
       }
       return { ok: false, reason: 'use-system-package-manager' };
@@ -234,20 +240,21 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
           } else {
             const next = comparison < 0 ? 'ahead' : 'current';
             set({ state: next, latestVersion: latest.version, releaseUrl: latest.releaseUrl, progress: 0, message: undefined });
-            if (manual) await box({ type: 'info', title: 'Atualizações', message: next === 'ahead' ? `Esta compilação (${app.getVersion()}) está à frente da última release pública (${latest.version}).` : 'Você está usando a versão estável mais recente do AIOffice.', buttons: ['Fechar'], noLink: true });
+            if (tell) await box({ type: 'info', title: 'Atualizações', message: next === 'ahead' ? `Esta compilação (${app.getVersion()}) está à frente da última release pública (${latest.version}).` : 'Você está usando a versão estável mais recente do AIOffice.', buttons: ['Fechar'], noLink: true });
           }
           return { ok: true, available, version: latest.version };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           writeLog('warn', `Stable GitHub release check failed: ${message}`);
           set({ state: 'error', message: 'Não foi possível consultar a release oficial do AIOffice.' });
-          if (manual) await box({ type: 'error', title: 'Atualizações', message: 'Não foi possível consultar a release oficial do AIOffice.', detail: message, buttons: ['Fechar'], noLink: true });
+          if (tell) await box({ type: 'error', title: 'Atualizações', message: 'Não foi possível consultar a release oficial do AIOffice.', detail: message, buttons: ['Fechar'], noLink: true });
           return { ok: false, reason: 'update-check-failed' };
         }
       })().finally(() => { checkPromise = undefined; });
       return checkPromise;
     }
     manualPending = manual;
+    quietPending = quiet;
     checkPromise = autoUpdater.checkForUpdates()
       .then((result) => ({ ok: true, available: !!result?.isUpdateAvailable, version: result?.updateInfo?.version }))
       .catch((error) => {
@@ -301,7 +308,7 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
     });
     autoUpdater.on('update-not-available', (info) => {
       set({ state: 'current', latestVersion: info.version, progress: 0 });
-      if (manualPending) void box({ type: 'info', title: 'Atualizações', message: 'Você está usando a versão estável mais recente do AIOffice.', buttons: ['Fechar'], noLink: true });
+      if (manualPending && !quietPending) void box({ type: 'info', title: 'Atualizações', message: 'Você está usando a versão estável mais recente do AIOffice.', buttons: ['Fechar'], noLink: true });
       manualPending = false;
     });
     autoUpdater.on('download-progress', (progress) => setProgress(progress.percent));
@@ -310,7 +317,7 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
       writeLog('error', `Automatic updater failed: ${error.message}`);
       getWindow()?.setProgressBar(-1);
       set({ state: 'error', message: 'A atualização não pôde ser instalada.' });
-      if (manualPending) void box({ type: 'error', title: 'Atualizações', message: 'A atualização falhou. A versão instalada continua disponível.', detail: error.message, buttons: ['Fechar'], noLink: true });
+      if (manualPending && !quietPending) void box({ type: 'error', title: 'Atualizações', message: 'A atualização falhou. A versão instalada continua disponível.', detail: error.message, buttons: ['Fechar'], noLink: true });
       manualPending = false;
     });
     schedule();
@@ -320,6 +327,8 @@ export function createUpdater({ app, dialog, shell, autoUpdater, getWindow, writ
     start,
     check,
     state: () => ({ ...state }),
+    /** Como esta instalação se atualiza: `automatic`, `github-installer`, `linux-deb`, `linux-portable`, `manual` ou `disabled`. */
+    mode: () => strategy().mode,
     stop: () => clearInterval(timer),
   };
 }

@@ -138,3 +138,28 @@ test('an install with no safe path only explains where to download', { skip: !li
   assert.deepEqual(manual.events, ['open-releases']);
   assert.equal(manual.release.requests.length, 0);
 });
+
+test('a check asked by the screen shows no notice window, but still asks before downloading', { skip: !linux }, async (t) => {
+  const current = harness(t, { kind: 'portable', currentVersion: '3.1.0', linuxTools: () => ({}) });
+  assert.equal(current.updater.mode(), 'linux-portable');
+  assert.deepEqual(await current.updater.check(true, { quiet: true }), { ok: true, available: false, version: '3.1.0' });
+  assert.equal(current.updater.state().state, 'current');
+  assert.equal(current.boxes.length, 0);
+
+  const loud = harness(t, { kind: 'portable', currentVersion: '3.1.0', linuxTools: () => ({}) });
+  await loud.updater.check(true);
+  assert.equal(loud.boxes.length, 1);
+
+  const manual = harness(t, { kind: 'other', linuxTools: () => ({}) });
+  assert.equal(manual.updater.mode(), 'manual');
+  assert.deepEqual(await manual.updater.check(true, { quiet: true }), { ok: false, reason: 'use-system-package-manager' });
+  assert.deepEqual(manual.events, []);
+  assert.equal(manual.boxes.length, 0);
+
+  const available = harness(t, { kind: 'portable', answers: [1], linuxTools: () => ({}) });
+  assert.deepEqual(await available.updater.check(true, { quiet: true }), { ok: true, available: true, version: '3.1.0' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(available.boxes.length, 1);
+  assert.deepEqual(available.boxes[0].buttons, ['Baixar atualização', 'Mais tarde']);
+  assert.equal(available.updater.state().state, 'available');
+});

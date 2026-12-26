@@ -127,6 +127,9 @@ pre.ag-text { padding: 8px; border-radius: 5px; background: #0b0e13; font: 12px/
 .ag-r-unconfirmed, .ag-r-expired, .ag-r-cancelled { border-left-color: var(--ag-warn); }
 .ag-r-failed, .ag-r-rejected { border-left-color: var(--ag-crit); }
 
+/* Janela estreita: fica só o número, para o menu da barra de cima não sair da tela. */
+@media (max-width: 1200px) { .ag-word { display: none; } }
+@media (max-width: 1000px) { .ag-launch { padding: 0 9px; } }
 @media (max-width: 760px) { .ag-drawer { width: 100vw; border-left: 0; } .ag-launch { padding: 0 9px; } }
 @media (prefers-reduced-motion: no-preference) { .ag-drawer { animation: ag-in .16s ease-out; } @keyframes ag-in { from { transform: translateX(16px); opacity: 0; } } }
 

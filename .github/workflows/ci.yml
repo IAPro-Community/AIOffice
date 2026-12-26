@@ -35,5 +35,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Built hub with the phone page
+        run: npm run test:built
       - name: Desktop shell tests
         run: npm run desktop:test
