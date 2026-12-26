@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { effectiveFeatures, featureEnvironment, featureQuestion, readFeatures, settingsFile, writeFeatures } from '../settings.mjs';
 
@@ -12,7 +12,7 @@ function scratch(t) {
 }
 
 test('a escolha mora na pasta da 3.x, nunca solta na pasta do aplicativo', () => {
-  assert.equal(settingsFile('/dados/AIOffice'), join('/dados/AIOffice', 'office3', 'desktop.json'));
+  assert.equal(settingsFile('/dados/AIOffice'), resolve('/dados/AIOffice', 'office3', 'desktop.json'));
 });
 
 test('sem arquivo, ou com arquivo torto, tudo fica desligado', (t) => {
