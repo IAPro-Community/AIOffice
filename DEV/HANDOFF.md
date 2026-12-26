@@ -1,5 +1,52 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Extensão do Chrome na 3.x e ponte de dados com a 2.x (Arquiteto)
+- A extensão do Chrome está na 3.0 (`apps/chrome-extension`) e entra na release como `AIOffice-Chrome-Extension.zip`. Quem tinha a da 2.x extrai por cima da mesma pasta e mantém as preferências. Passo a passo em `apps/chrome-extension/README.md`.
+- Ao mudar a versão da extensão: `manifest.json`, `package.json` e a constante `BUILD` de `service-worker.js` juntos. `validate.mjs` acusa se divergirem.
+- Sem Modo do desenvolvedor ligado no Chrome, recarregar uma extensão sem compactação a deixa desativada. Quem instalou assim tem o modo ligado; vale lembrar no suporte.
+- O aplicativo usa as ferramentas que a 2.x instalou, de onde estão. Ele não instala nem atualiza ferramenta. Se a pessoa apagar a pasta de dados da 2.x, a 3.x passa a depender do `claude` e do `codex` do sistema.
+- Cotas ao vivo: o complemento da 2.x no Claude Code roda da cópia que o próprio Claude Code guarda, então deve seguir gravando sem a 2.x aberta. Não foi testado com a 2.x removida (ver entrada da AiOffice Agentes abaixo).
+- Falta para a etiqueta `v3.0.0`: entrar na `main` por branch e PR com a automação verde, e o OK do Fernando. Windows e a atualização real só se conferem com a automação e a release.
+- Ainda não existem na 3.0: terminal interativo, linha de comando, instalação automática das ferramentas, tela para celular e para a ordem ao OpenBot (a central já tem as partes, desligadas).
+
+## 2026-12-26 | AiOffice v3 | Extensão e migração das ferramentas e cotas (AiOffice Agentes)
+- `AIOFFICE_V3_EXTENSION_ORIGINS` ausente aceita apenas `chrome-extension://kcapmchomgbpjgdfdijhlnnjehmhdfdc`. Uma lista separada por vírgulas substitui o padrão. `off` desliga a confiança. As restrições específicas valem quando há Origin. GET sem Origin segue a regra local anterior. Validar os cabeçalhos reais do serviço da extensão em Chromium.
+- Desktop deve passar em `AIOFFICE_V3_TOOL_DIRS` as pastas absolutas dos binários nativos validados por `aioffice-provider.json`, separadas como PATH. Evitar os atalhos de node_modules/.bin. A procura cobre Claude Code e Codex. OMP não tem entrega de conversa na central.
+- O plugin do Claude Code registra cotas sem o desktop aberto. O catálogo local desta máquina ainda aponta para a 2.4.7. Para instalação limpa ou remoção do aplicativo antigo, oferecer o coletor de cotas independente em caminho estável e atualizar a referência do catálogo. Conferir também instalações antigas do script de statusline. Sem um produtor ativo, a v3 depende do cache de uso do Claude. Se a coleta usar pasta personalizada, alinhar `AIOFFICE_V3_QUOTA_LIVE` com `HABBLAUD_USAGE_DIR`.
+
+## 2026-12-26 | AiOffice v3 | Folha de quadros, texturas e perfil leve (AiOffice 3D)
+- Quando a arte do Arthur chegar: pôr em `apps/office/src/editor/art/characters` e `art/textures`, abrir `/src/editor/lab/index.html?arte=<nome>` no servidor de desenvolvimento e conferir direções, mesa e avisos da folha. O manequim não é arte final.
+- Depende do Arquiteto: `EditorAgent.character?: string` e `portrait?(seed, character?)` em `apps/office/src/app/contracts.ts`. Sem isso a cena já lê a folha, mas o aplicativo não tem como dizer qual personagem cada agente usa.
+- Medir num celular real antes de prometer 30 quadros por segundo. A placa usada aqui é forte e não mostra o ganho de verdade.
+- Para integrar: só `apps/office/src/editor` e `DEV/SPECS/FOLHA-DE-QUADROS.md` são desta entrada. As mudanças em `apps/hub` são da AiOffice Agentes.
+
+## 2026-12-26 | AiOffice v3 | Fecho do beta: Codex só conversa na tela, contraste e central de aceite
+- Falta só do Fernando: o aceite de 10 minutos em `http://127.0.0.1:4850` e o OK para a etiqueta `v3.0.0` (é ela que publica o instalador e atualiza quem está na 2.4.7). Sem OK, sem etiqueta.
+- A 4850 roda da cópia `aceite-beta` na pasta do Arquiteto, não desta pasta. Para atualizar a tela dela: copiar o commit novo para lá e rodar `npm run build`; a central só precisa reiniciar se `apps/hub` mudar. Reiniciar apaga fila e recibos em memória.
+- Commit com outras pessoas mexendo na pasta: só os arquivos de cada conserto (trecho parcial com `git apply --cached`), conferir numa cópia limpa, PR, CI verde e então avançar a `main` para o mesmo commit.
+- Próximo commit da central: quando a AiOffice Agentes fechar a recuperação da fila. As entradas de `DEV` acima desta entram junto.
+
+## 2026-12-26 | AiOffice v3 | Contraste das placas e do letreiro (AiOffice 3D)
+- A regra de leitura do letreiro mora em `model/ink.ts`. Cor nova de estilo não precisa de ajuste à mão; `model/ink.test.ts` acusa se algum par ficar abaixo de 3 para 1.
+- Em aberto, opcional: no Cyberpunk e no Fliperama, a fita de luz da parede bate atrás do letreiro e baixa a leitura em alguns acabamentos.
+
+## 2026-12-26 | AiOffice v3 | Reinício, OpenBot, aparelhos e sessão ao vivo (AiOffice Agentes)
+- Na pasta `AIOFFICE_V3_DATA`, preservar juntos `receipts.sqlite` e `receipts.sqlite.key` nas atualizações e cópias de segurança. A proteção cobre uma cópia isolada do banco. Sem a chave, restaurar a original. A central não a troca. Manter também `openbot.sqlite`, `devices.sqlite` e `remote.jsonl` quando existirem.
+- Para a tela local, `GET /api/queue` traz a fila recuperada em `queue` com id, agentId, text, access, at, expiresAt e canResume. Enviar `POST /api/queue/:id/resume` ou `/cancel` com JSON `{}`. Só retomar a primeira de cada agente após conferir conversa, pasta e permissão. Prazo original de 1 h. Texto ocultado só permite descarte. Recibo `unconfirmed` sem item na fila exige conferir o histórico. Aprovações pendentes vencem ao reiniciar.
+- `GET /api/agents/:id/live` com `Accept: text/event-stream` e retomada por `Last-Event-ID`, ou consulta `?after=N` com retorno `{events,next,reset}`. Cada evento traz seq, at, commandId, kind e text. Substituir a prévia `draft`, limpar no evento reset e reconciliar com a linha do tempo. Até 64 eventos por agente em memória. Claude Code envia prévias e ferramentas, Codex envia itens e execução conforme a CLI. Para terminal interativo faltam PTY/ConPTY, tela de terminal, controle de fluxo, tamanho e ciclo do processo, com autorização de entrada exclusiva no computador.
+- OpenBot desligado por padrão. Para teste autorizado, Fernando habilita Local scripts apenas no agente escolhido. Definir `AIOFFICE_V3_OPENBOT_CLI` com o caminho absoluto da CLI ou de `openbot-cli.mjs`. `AIOFFICE_V3_TALK=off` também desliga a entrega direta. Usar `GET /api/openbot/agents`, `POST /api/openbot/commands` com `{id,agentId,text,access:"native"}` após avisar sobre as ferramentas do agente e `GET /api/openbot/commands/:id`. Só próximo turno e consulta do estado, exclusivamente no computador.
+- Aparelhos desligados por padrão. Só `AIOFFICE_V3_REMOTE_PORT` em porta distinta habilita a segunda entrada em 127.0.0.1. No computador, `POST /api/remote/invite` com level view, chat ou command, `GET /api/remote/devices`, `POST /api/remote/revoke` com id e `POST /api/remote/confirm` com id do desafio, actionHash e decision. Mostrar o pedido exato antes da confirmação. No aparelho, `POST /api/pair` com code retorna token uma vez. Usar Bearer em agentes, histórico, envio e recibos. Conversa imediata apenas com talk. Decisão retorna 202 e requer confirmação no computador em até 60 s. Sem acesso externo. Fernando decide se e quando habilitar transporte seguro e teste em celular.
+- Contratos de tela encaminhados ao Arquiteto. Integrar telas e protocolo na raia responsável. Nenhuma mudança em packages/protocol ou na instalação antiga.
+
+## 2026-12-26 | AiOffice v3 | Aceite da central no beta (AiOffice Agentes)
+- Sem mudança no protocolo. Em `agents/panel.ts`, manter a dica de leitura fora da pasta com um único nível no Codex. Rever `CODEX_WORDS.edit`, `words.test.ts` e o README sobre edição e recibos.
+- No teste de reinício, a fila e os pedidos abertos perderam a validade com aviso no histórico e sem reenvio. Rever a mudança paralela em `receipts.ts` antes de integrar a recuperação da fila. A proteção de caminhos cobre pedidos de arquivo recebidos pela central. O terminal aprovado e o isolamento do programa real não foram testados.
+
+## 2026-12-26 | AiOffice v3 | Perda do contexto 3D e andar cheio (AiOffice 3D)
+- Perda do contexto 3D e andar cheio resolvidos; não bloqueiam mais o beta. Falta só o teste real: suspender e voltar o computador com o escritório aberto.
+- Em máquina com vídeo integrado, medir antes de prometer 30 quadros por segundo. Saída que já existe: "Usar visual leve" no menu.
+- Depois de uma perda, avisos `object does not belong to this context` no console vêm da limpeza do próprio Three.js e não afetam a tela.
+
 ## 2026-12-26 | AiOffice 3.0 | Novo AiOffice na `main`, 2.x na `v2`, aplicativo com atualização
 - Pedido direto do Fernando: "Preciso que fique na branch principal e mover a atual para a v2 pq precisamos que o update atualize todo o software, termina tudo." Isto vale acima do corte "sem instalador" combinado antes para o beta.
 - Estado: a 2.x está na branch `v2` (`8e1be70`, já no GitHub). A `main` tem o programa novo na raiz, versão `3.0.0`, com `apps/desktop` (aplicativo e atualização). Caminhos `v3/...` em entradas antigas hoje são a raiz. Decisão em `DEV/ADR/ADR-0004-linha-3-na-main.md`.

@@ -251,7 +251,8 @@ jobs:
           actual_names=$(find dist/release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
           [[ "$actual_names" == "$expected_names" ]] || exit 1
           release_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
-          remote_names=$(jq -r '.assets[].name' <<<"$release_json" | sort)
+          # The Chrome extension package is published with the release and is not rebuilt by this refresh.
+          remote_names=$(jq -r '.assets[].name' <<<"$release_json" | grep -Fxv 'AIOffice-Chrome-Extension.zip' | sort)
           if [[ "$remote_names" != "$expected_names" ]]; then
             echo 'GitHub release assets do not match the Windows/Linux-only contract.' >&2
             diff -u <(printf '%s\n' "$expected_names") <(printf '%s\n' "$remote_names") || true

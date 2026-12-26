@@ -21,7 +21,9 @@ A especificação da linha 2.x está em `DEV/SPECS/ACTIVE.md` da branch `v2`.
 | Recibos, fila e pedidos de aprovação que sobrevivem a reinício | Agentes | a fazer |
 | Bonecos novos HD-2D no lugar do gerador herdado | Arthur (arte), Design (direção), 3D (cena) | piloto encomendado |
 | Painel de atualização dentro da tela (hoje são janelas do sistema) | Design, Arquiteto | a fazer |
-| Linha de comando, extensão do Chrome, instalação das ferramentas dos provedores | — | fora da 3.0, sem plano |
+| Extensão do Chrome | Arquiteto | pronta em `apps/chrome-extension` (conferida em Chromium real; falta painel lateral de verdade, Windows e macOS) |
+| Ferramentas que a 2.x instalou (Claude Code, Codex) | Arquiteto, Agentes | a 3.0 usa as que já existem na pasta de dados; não instala novas |
+| Linha de comando, instalação das ferramentas dos provedores | — | fora da 3.0, sem plano |
 
 ## Roteiro depois da 3.0
 1. Remoto e celular: pareamento de aparelho, permissões por aparelho, confirmação forte para ações de risco, registro.

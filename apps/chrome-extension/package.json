@@ -1,0 +1,13 @@
+{
+  "name": "@aioffice3/chrome-extension",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Painel lateral do Chrome para o AIOffice 3: lê a central deste computador e avisa o que os agentes fazem.",
+  "scripts": {
+    "build": "node build-avatar.mjs",
+    "validate": "node validate.mjs",
+    "test": "node build-avatar.mjs && node validate.mjs && node --experimental-strip-types --test \"test/*.test.mjs\"",
+    "package": "node build-avatar.mjs && node validate.mjs && node package-extension.mjs"
+  }
+}

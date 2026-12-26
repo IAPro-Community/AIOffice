@@ -9,3 +9,5 @@ dist/
 .frontend-excellence/
 *.lnk
 DEV/screenshots/
+# Gerado pelo build da extensão do Chrome a partir de packages/pixel-art
+apps/chrome-extension/avatar-renderer.js

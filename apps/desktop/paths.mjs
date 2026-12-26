@@ -1,7 +1,10 @@
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export const HUB_PORT_DEFAULT = 4850;
+/** Quantas portas seguidas, a partir da padrão, o aplicativo tenta. A extensão do Chrome procura nessa mesma faixa. */
+export const HUB_PORT_RANGE = 10;
 export const HUB_HOST = '127.0.0.1';
 /** Subpasta dos dados da linha 3.x dentro da pasta do aplicativo. Os dados da 2.x ficam ao lado, intactos. */
 export const DATA_FOLDER = 'office3';
@@ -17,10 +20,65 @@ export function hubDataDir(userDataDir, env = {}) {
   return chosen ? resolve(chosen) : join(resolve(userDataDir), DATA_FOLDER);
 }
 
-/** Ambiente da central: só na própria máquina, com a pasta de dados fora do pacote instalado. */
-export function hubEnvironment({ userDataDir, port, env = {} }) {
+/** Pasta em que o AIOffice 2.x baixava o Claude Code, o Codex e o OMP, dentro da pasta do aplicativo. */
+export const LEGACY_TOOLS_FOLDER = 'provider-tools';
+const LEGACY_MANIFEST = 'aioffice-provider.json';
+const LEGACY_MANIFEST_MAX_BYTES = 16 * 1024;
+const LEGACY_TOOLS_MAX = 16;
+
+function isInside(parent, child) {
+  const path = relative(parent, child);
+  return path !== '' && !path.startsWith('..') && !isAbsolute(path);
+}
+
+/**
+ * Pastas dos programas que o AIOffice 2.x baixou, para a central da 3.x continuar achando-os depois da atualização.
+ * Só leitura: nada da 2.x é escrito, movido ou apagado. Vale a mesma conferência que a 2.x fazia: cada programa
+ * vem do seu manifesto, tem que ser desta máquina (sistema e processador) e tem que estar dentro da própria pasta;
+ * o que não passar é ignorado.
+ */
+export function legacyToolDirs(userDataDir, { platform = process.platform, arch = process.arch } = {}) {
+  const dirs = [];
+  let root;
+  let ids;
+  try {
+    root = realpathSync(join(resolve(userDataDir), LEGACY_TOOLS_FOLDER));
+    ids = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().slice(0, LEGACY_TOOLS_MAX);
+  } catch {
+    return dirs;
+  }
+  for (const id of ids) {
+    try {
+      const home = join(root, id);
+      // Como na 2.x: a pasta em uso é uma pasta de verdade, nunca um atalho para outro lugar.
+      if (lstatSync(join(home, 'current')).isSymbolicLink()) continue;
+      const current = realpathSync(join(home, 'current'));
+      if (!isInside(home, current)) continue;
+      const manifestFile = join(current, LEGACY_MANIFEST);
+      if (statSync(manifestFile).size > LEGACY_MANIFEST_MAX_BYTES) continue;
+      const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+      if (!manifest || manifest.id !== id || manifest.platform !== platform || manifest.arch !== arch) continue;
+      if (typeof manifest.binary !== 'string' || !manifest.binary || isAbsolute(manifest.binary)) continue;
+      const binary = realpathSync(join(current, manifest.binary));
+      if (!isInside(current, binary) || !statSync(binary).isFile()) continue;
+      const dir = dirname(binary);
+      if (!dirs.includes(dir)) dirs.push(dir);
+    } catch {
+      // Pasta sem manifesto, manifesto torto ou programa ausente: essa ferramenta fica de fora.
+    }
+  }
+  return dirs;
+}
+
+/**
+ * Ambiente da central: só na própria máquina, com a pasta de dados fora do pacote instalado.
+ * `toolDirs` são as pastas dos programas herdados da 2.x; uma lista já configurada por quem instalou vence.
+ */
+export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [] }) {
+  const configured = typeof env.AIOFFICE_V3_TOOL_DIRS === 'string' && env.AIOFFICE_V3_TOOL_DIRS.trim() !== '';
   return {
     ...env,
+    ...(!configured && toolDirs.length ? { AIOFFICE_V3_TOOL_DIRS: toolDirs.join(delimiter) } : {}),
     AIOFFICE_V3_PORT: String(port),
     AIOFFICE_V3_DATA: hubDataDir(userDataDir, env),
     AIOFFICE_DESKTOP: '1',
@@ -48,13 +106,16 @@ function anyFreePort(host) {
 
 /**
  * Porta da central. Uma porta pedida de propósito é respeitada (se estiver ocupada, a central avisa).
- * Sem pedido, usa a padrão quando está livre e outra qualquer quando não está, para o aplicativo
- * abrir mesmo com uma central de desenvolvimento ligada.
+ * Sem pedido, usa a padrão quando está livre; senão a próxima livre da faixa em que a extensão do Chrome
+ * procura (4850 a 4859); e só então outra qualquer, para o aplicativo abrir de qualquer jeito.
  */
 export async function pickHubPort(env = {}, host = HUB_HOST) {
   const asked = configuredPort(env.AIOFFICE_V3_PORT, 0);
   if (asked) return asked;
-  return (await canListen(HUB_PORT_DEFAULT, host)) ? HUB_PORT_DEFAULT : anyFreePort(host);
+  for (let port = HUB_PORT_DEFAULT; port < HUB_PORT_DEFAULT + HUB_PORT_RANGE; port += 1) {
+    if (await canListen(port, host)) return port;
+  }
+  return anyFreePort(host);
 }
 
 /** A resposta de saúde só vale se for mesmo da central do AIOffice. */

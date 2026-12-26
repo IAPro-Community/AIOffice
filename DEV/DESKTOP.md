@@ -8,8 +8,12 @@ A versão 2.x deste documento está na branch `v2`.
  (nome, pasta de dados)       +--> janela --> http://127.0.0.1:<porta>/            (tela de apps/office/dist)
                               +--> updater.mjs                                     (atualização)
 ```
-- `paths.mjs`: porta (4850, ou outra livre se ocupada; `AIOFFICE_V3_PORT` fixa uma), pasta de dados (`office3` dentro da
-  pasta do aplicativo; `AIOFFICE_V3_DATA` troca) e conferência de que a resposta de saúde é mesmo da central.
+- `paths.mjs`: porta (primeira livre de 4850 a 4859, a faixa onde a extensão do Chrome procura; fora dela só se todas
+  estiverem ocupadas; `AIOFFICE_V3_PORT` fixa uma), pasta de dados (`office3` dentro da pasta do aplicativo;
+  `AIOFFICE_V3_DATA` troca) e conferência de que a resposta de saúde é mesmo da central.
+- `paths.mjs` `legacyToolDirs`: lê `provider-tools/<id>/current/aioffice-provider.json` da 2.x (só leitura, mesmas
+  conferências da 2.x: sem atalho simbólico em `current`, id, sistema e arquitetura iguais, programa dentro da pasta)
+  e passa as pastas dos programas à central em `AIOFFICE_V3_TOOL_DIRS`. Variável já definida pela pessoa vence.
 - `main.mjs`: instância única, log com rodízio (`aioffice.log`, 5 MB), espera a central responder, abre a janela,
   menu (Arquivo, Editar, Exibir, Ajuda), diagnóstico, encerra a central ao sair.
 - Janela: sem Node na página, isolada, sem `webview`, sem janelas novas (links de fora abrem no navegador), sem câmera,
@@ -49,9 +53,12 @@ pasta real). `AIOFFICE_DESKTOP_SMOKE_SCREENSHOT=<arquivo.png>` grava uma imagem 
 2. `npm run release` mostra as notas e os bloqueios. `npm run release -- --publish` envia a tag.
 3. `.github/workflows/release-desktop.yml` confere, monta Windows e Linux, roda o teste do aplicativo montado, cria rascunho,
    confere nomes, tamanhos e SHA-256 e publica como "latest". Arquivos: `AIOffice-Setup.exe`,
-   `AIOffice-Setup-Linux-x64.AppImage`, `AIOffice-Setup-Linux-x64.deb`, `latest-linux.yml`.
+   `AIOffice-Setup-Linux-x64.AppImage`, `AIOffice-Setup-Linux-x64.deb`, `latest-linux.yml` e
+   `AIOffice-Chrome-Extension.zip` (montado no trabalho do Linux por `apps/chrome-extension`).
 4. Só com autorização do Fernando. macOS fica de fora até haver assinatura e notarização Apple.
 
 ## Ainda não conferido
 - Instalador do Windows (só se monta no Windows ou na automação do GitHub).
 - A atualização de ponta a ponta de uma 2.4.7 instalada para a 3.0.0 (só acontece com a release publicada).
+- O aplicativo montado achando as ferramentas da 2.x numa instalação real (conferido por teste e por leitura da pasta
+  desta máquina, não com o aplicativo instalado).

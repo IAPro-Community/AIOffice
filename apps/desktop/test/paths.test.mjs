@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import test from 'node:test';
-import { configuredPort, DATA_FOLDER, HUB_PORT_DEFAULT, hubDataDir, hubEnvironment, isHubHealth, pickHubPort } from '../paths.mjs';
+import {
+  configuredPort, DATA_FOLDER, HUB_PORT_DEFAULT, HUB_PORT_RANGE, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort,
+} from '../paths.mjs';
 
 test('the hub data lives in its own folder inside the application data, next to the 2.x files', () => {
   const userData = resolve('/tmp/aioffice-user-data');
@@ -43,6 +47,139 @@ test('an explicit port wins; otherwise a busy default port gives way to a free o
   } finally {
     if (busyDefault) await new Promise((done) => busy.close(done));
   }
+});
+
+const occupy = (port) => new Promise((done) => {
+  const server = createServer();
+  server.once('error', () => done(undefined));
+  server.listen(port, '127.0.0.1', () => done(server));
+});
+
+test('a busy default port gives way to the next free one in the range the Chrome extension scans', async () => {
+  assert.equal(HUB_PORT_RANGE, 10);
+  const first = await occupy(HUB_PORT_DEFAULT);
+  const second = await occupy(HUB_PORT_DEFAULT + 1);
+  try {
+    // Whoever holds the first ports (these servers or another program), the pick is the first free port of the range.
+    const port = await pickHubPort({});
+    assert.ok(port >= HUB_PORT_DEFAULT + 2 && port < HUB_PORT_DEFAULT + HUB_PORT_RANGE, `picked ${port}`);
+    for (let earlier = HUB_PORT_DEFAULT + 2; earlier < port; earlier += 1) {
+      const free = await occupy(earlier);
+      if (free) await new Promise((done) => free.close(done));
+      assert.equal(free, undefined, `port ${earlier} was free and should have been picked`);
+    }
+  } finally {
+    for (const server of [first, second]) if (server) await new Promise((done) => server.close(done));
+  }
+});
+
+test('with the whole range busy the application still gets a port', async () => {
+  const held = [];
+  for (let port = HUB_PORT_DEFAULT; port < HUB_PORT_DEFAULT + HUB_PORT_RANGE; port += 1) held.push(await occupy(port));
+  try {
+    const port = await pickHubPort({});
+    assert.ok(port > 0 && port <= 65535);
+    assert.ok(port < HUB_PORT_DEFAULT || port >= HUB_PORT_DEFAULT + HUB_PORT_RANGE, `picked ${port}`);
+  } finally {
+    for (const server of held) if (server) await new Promise((done) => server.close(done));
+  }
+});
+
+function legacyFolder() {
+  const userData = mkdtempSync(join(tmpdir(), 'aioffice-legacy-tools-'));
+  const tool = (id, manifest, binary = manifest?.binary) => {
+    const current = join(userData, 'provider-tools', id, 'current');
+    mkdirSync(current, { recursive: true });
+    if (manifest !== undefined) writeFileSync(join(current, 'aioffice-provider.json'), typeof manifest === 'string' ? manifest : JSON.stringify(manifest));
+    if (typeof binary === 'string' && !isAbsolute(binary) && !binary.includes('..')) {
+      mkdirSync(dirname(join(current, binary)), { recursive: true });
+      writeFileSync(join(current, binary), '#!/bin/sh\nexit 0\n');
+      chmodSync(join(current, binary), 0o755);
+    }
+    return current;
+  };
+  return { userData, tool };
+}
+const here = { platform: 'linux', arch: 'x64' };
+/** Em alguns Windows criar atalho exige permissão especial: sem ela, o caso fica de fora do teste. */
+const link = (target, path, type) => {
+  try {
+    symlinkSync(target, path, type);
+  } catch {
+    // Sem permissão para criar atalhos nesta máquina.
+  }
+};
+const listing = (dir) => readdirSync(dir, { recursive: true }).sort().join('\n');
+
+test('programs downloaded by AIOffice 2.x are found through their manifests, read-only', () => {
+  const { userData, tool } = legacyFolder();
+  try {
+    const claude = tool('claude', { id: 'claude', version: '2.1.316', ...here, binary: 'node_modules/@anthropic-ai/claude-code-linux-x64/claude' });
+    const codex = tool('codex', { id: 'codex', version: '0.166.0', ...here, binary: 'node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex' });
+    const omp = tool('omp', { id: 'omp', version: '18.14.1', ...here, binary: 'bin/omp' });
+    const before = listing(userData);
+
+    assert.deepEqual(legacyToolDirs(userData, here), [
+      join(realpathSync(claude), 'node_modules/@anthropic-ai/claude-code-linux-x64'),
+      join(realpathSync(codex), 'node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin'),
+      join(realpathSync(omp), 'bin'),
+    ]);
+    assert.equal(listing(userData), before);
+  } finally {
+    rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('a 2.x tool that does not check out is left out, and a missing folder is not an error', () => {
+  assert.deepEqual(legacyToolDirs(join(tmpdir(), 'aioffice-there-is-no-such-folder'), here), []);
+  const { userData, tool } = legacyFolder();
+  const outside = mkdtempSync(join(tmpdir(), 'aioffice-outside-'));
+  try {
+    writeFileSync(join(outside, 'claude'), '#!/bin/sh\nexit 0\n');
+    tool('good', { id: 'good', ...here, binary: 'bin/good' });
+    tool('absolute', { id: 'absolute', ...here, binary: join(outside, 'claude') });
+    tool('climbs', { id: 'climbs', ...here, binary: '../../../../claude' });
+    tool('othername', { id: 'someone-else', ...here, binary: 'bin/othername' });
+    tool('windows', { id: 'windows', platform: 'win32', arch: 'x64', binary: 'bin/windows' });
+    tool('arm', { id: 'arm', platform: 'linux', arch: 'arm64', binary: 'bin/arm' });
+    tool('gone', { id: 'gone', ...here, binary: 'bin/gone' }, null);
+    tool('broken', '{ not json');
+    tool('nomanifest', undefined);
+    tool('nobinary', { id: 'nobinary', ...here });
+    tool('huge', JSON.stringify({ id: 'huge', ...here, binary: 'bin/huge', padding: 'x'.repeat(20_000) }), 'bin/huge');
+    // The program is a link that leaves the tool's own folder.
+    const linked = tool('linked', { id: 'linked', ...here, binary: 'bin/linked' }, null);
+    mkdirSync(join(linked, 'bin'), { recursive: true });
+    link(join(outside, 'claude'), join(linked, 'bin', 'linked'), 'file');
+    // "current" itself points outside the tool's folder.
+    mkdirSync(join(userData, 'provider-tools', 'moved'), { recursive: true });
+    mkdirSync(join(outside, 'current', 'bin'), { recursive: true });
+    writeFileSync(join(outside, 'current', 'aioffice-provider.json'), JSON.stringify({ id: 'moved', ...here, binary: 'bin/moved' }));
+    writeFileSync(join(outside, 'current', 'bin', 'moved'), '');
+    link(join(outside, 'current'), join(userData, 'provider-tools', 'moved', 'current'), 'junction');
+    // "current" is a link to a real folder inside the tool's folder: the 2.x never accepted that, and neither does the 3.x.
+    const real = join(userData, 'provider-tools', 'indirect', 'v1');
+    mkdirSync(join(real, 'bin'), { recursive: true });
+    writeFileSync(join(real, 'aioffice-provider.json'), JSON.stringify({ id: 'indirect', ...here, binary: 'bin/indirect' }));
+    writeFileSync(join(real, 'bin', 'indirect'), '');
+    link(real, join(userData, 'provider-tools', 'indirect', 'current'), 'junction');
+    writeFileSync(join(userData, 'provider-tools', 'a-file-not-a-folder'), '');
+
+    assert.deepEqual(legacyToolDirs(userData, here), [join(realpathSync(join(userData, 'provider-tools', 'good', 'current')), 'bin')]);
+  } finally {
+    rmSync(userData, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('the hub is told where the 2.x programs are, unless the installer already said so', () => {
+  const base = { userDataDir: '/tmp/aioffice-user-data', port: 4850 };
+  assert.equal(hubEnvironment({ ...base, env: { PATH: '/usr/bin' }, toolDirs: ['/a/bin', '/b/bin'] }).AIOFFICE_V3_TOOL_DIRS, ['/a/bin', '/b/bin'].join(delimiter));
+  assert.equal(hubEnvironment({ ...base, env: { PATH: '/usr/bin' }, toolDirs: ['/a/bin'] }).PATH, '/usr/bin');
+  assert.equal('AIOFFICE_V3_TOOL_DIRS' in hubEnvironment({ ...base, env: {}, toolDirs: [] }), false);
+  assert.equal('AIOFFICE_V3_TOOL_DIRS' in hubEnvironment({ ...base, env: {} }), false);
+  assert.equal(hubEnvironment({ ...base, env: { AIOFFICE_V3_TOOL_DIRS: '/chosen' }, toolDirs: ['/a/bin'] }).AIOFFICE_V3_TOOL_DIRS, '/chosen');
+  assert.equal(hubEnvironment({ ...base, env: { AIOFFICE_V3_TOOL_DIRS: '  ' }, toolDirs: ['/a/bin'] }).AIOFFICE_V3_TOOL_DIRS, '/a/bin');
 });
 
 test('only the AIOffice hub counts as a healthy answer', () => {

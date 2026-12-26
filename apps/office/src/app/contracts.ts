@@ -89,6 +89,8 @@ export interface EditorAgent {
   name: string;
   /** Semente estável da aparência do boneco. */
   seed: number;
+  /** Personagem desenhado (nome da folha de quadros). Sem ele, ou sem a folha, vale o boneco gerado pela semente. */
+  character?: string;
   status: AgentStatus;
   /** Frase curta do que faz agora. */
   activity?: string;
@@ -159,8 +161,8 @@ export interface EditorHandle {
   setSaveState(state: SaveState, detail?: string): void;
   /** Elemento vazio na barra de cima, onde a casca põe o botão "Agentes". */
   readonly topSlot: HTMLElement;
-  /** Retrato do boneco para listas (opcional). Devolve um canvas novo a cada chamada. */
-  portrait?(seed: number): HTMLCanvasElement | null;
+  /** Retrato do boneco para listas (opcional). Devolve um canvas novo a cada chamada. Com `character`, usa o personagem desenhado. */
+  portrait?(seed: number, character?: string): HTMLCanvasElement | null;
 
   // ---- Prédio. Tudo opcional: a casca funciona sem, e usa assim que existir. ----
 

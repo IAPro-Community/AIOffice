@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } from
 import electronUpdater from 'electron-updater';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, pickHubPort } from './paths.mjs';
+import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
 import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
 import { createUpdater } from './updater.mjs';
 
@@ -94,7 +94,10 @@ async function startHub() {
   if (!existsSync(appFile(join('apps', 'office', 'dist', 'index.html')))) throw new Error('A tela do AIOffice não foi encontrada no aplicativo. Monte o projeto com npm run build.');
   hubExit = undefined;
   const port = await pickHubPort(process.env);
-  const env = hubEnvironment({ userDataDir: app.getPath('userData'), port, env: process.env });
+  // Programas que o AIOffice 2.x baixou continuam valendo: a central recebe só as pastas, lidas sem alterar nada.
+  const toolDirs = legacyToolDirs(app.getPath('userData'));
+  if (toolDirs.length) writeLog('info', `Ferramentas herdadas do AIOffice 2.x: ${toolDirs.length} pasta(s).`);
+  const env = hubEnvironment({ userDataDir: app.getPath('userData'), port, env: process.env, toolDirs });
   mkdirSync(env.AIOFFICE_V3_DATA, { recursive: true, mode: 0o700 });
   hub = utilityProcess.fork(appFile(join('apps', 'desktop', 'hub-service.mjs')), [entry], {
     env,
