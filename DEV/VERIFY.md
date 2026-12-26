@@ -1,5 +1,13 @@
 # VERIFY — AIOffice
 
+## 2026-12-26 | AiOffice 3.0 | Release v3.0.0 publicada (Arquiteto, canal AiOffice)
+- Ensaio 1 (`main` em `fda7e7a`): falhou em "Verify source and release version", central 112/122 no Windows.
+- Depois da correção, em Linux: tipos sem erro e central 122/122. Ensaio 2 no commit `7682896`: verificação em Windows, pacotes Windows e Linux, teste de fumaça dos dois aplicativos empacotados e montagem dos arquivos, tudo verde.
+- CI (Node 22 e 24) e CodeQL verdes nas PRs 5 e 6 e na `main` em `7682896` e `659b4d7`.
+- Execução da etiqueta: os quatro trabalhos verdes, rascunho criado, nomes, tamanhos e SHA-256 conferidos, publicada como a mais recente em 26/12 às 18:02. Cinco arquivos: `AIOffice-Setup.exe`, `AIOffice-Setup-Linux-x64.AppImage`, `AIOffice-Setup-Linux-x64.deb`, `AIOffice-Chrome-Extension.zip`, `latest-linux.yml`.
+- Não conferido por ninguém: instalador aberto à mão em Windows ou Linux, atualização real da 2.4.7 para a 3.0.0, macOS (não é montado). O instalador do Windows sai sem assinatura digital. No Windows, a central aceita um `claude` sem extensão na busca do programa; o instalado pelo npm (`claude.cmd`) não foi testado.
+- A instalação 2.4.7 desta máquina não foi tocada por mim (nenhum arquivo novo nela às 18:05). O atualizador dela pode agir sozinho.
+
 ## 2026-12-26 | AiOffice 3.0 | Tela do terminal, tela do celular, linha de comando e recursos do aplicativo (Arquiteto)
 - `npm run desktop:verify` na raiz com o trabalho de todos, depois da última mudança: saída 0. Extensão 51/51, central 129/129, tela 265/265 (20 arquivos), aplicativo 36/36, tipos e montagem sem erro.
 - Navegador do OpenBot contra uma central de teste na porta 4871 (`HOME` e dados temporários, `claude` e `cloudflared` de mentira, Codex desligado). Nenhum túnel real, nenhuma porta fora de 127.0.0.1, nenhuma chamada ao `claude` de verdade, nada na central de desenvolvimento nem na 2.4.7.
@@ -8,6 +16,7 @@
   - Desligados (central na 4872 sem as variáveis): os dois cartões explicam como ligar.
 - Linha de comando: 8 testes com central de mentira; à mão contra a central de teste (`status`, `agents`, `quotas`, `send` com resposta, agente de demonstração recusado, nome ambíguo, central desligada, `--json`).
 - Aplicativo montado no Linux em pasta temporária (`electron-builder --linux --dir`): o pacote traz `node-pty` com o binário, os dois módulos do xterm, `dist/mobile` e `cli.mjs`. `node scripts/desktop-smoke.mjs linux`: "Terminal module: working." A linha de comando pelo executável montado respondeu `status` (saída 0), `agents --json` e central desligada (saída 3).
+- Ensaio da pipeline de release na `main` em `8a8adb8` (disparo manual, não publica): no Windows, extensão 51/51, central 129/129 (com os testes do terminal) e tela 265/265; um teste do aplicativo falhou porque esperava o caminho sem a letra da unidade (`settings.test.mjs`, erro do teste, não do programa). Corrigido; resultado do ensaio seguinte na entrada de cima, se houver.
 - Não conferido: túnel e celular de verdade (sem autorização); menu Recursos clicado; terminal no Windows e no macOS; saída da linha de comando no console do Windows; página do celular na largura real de um aparelho; "Ao vivo", fila parada e aviso de versão nova no navegador (só testes de unidade); instalador do Windows; atualização real da 2.4.7.
 
 ## 2026-12-26 | AiOffice 3.0 | Terminal local e acesso pelo celular (AiOffice Agentes)
