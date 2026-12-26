@@ -7,5 +7,5 @@
     "noUncheckedIndexedAccess": false,
     "paths": { "@aioffice/*": ["../../packages/pixel-art/*"] }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "vite.mobile.config.ts"]
 }

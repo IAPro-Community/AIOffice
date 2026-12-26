@@ -10,7 +10,13 @@ import { mountFallbackEditor } from './app/fallback-editor.ts';
 import { mountQuotasUi, type QuotasUi } from './app/quotas-ui.ts';
 import { createQuotasSource } from './app/quotas.ts';
 import { withSceneTalk } from './app/scene-talk.ts';
+import { desktopBridge } from './app/desktop.ts';
 import { openOfficeSession, type OfficeSession } from './app/session.ts';
+import { mountUpdateNotice } from './app/update-notice.ts';
+import { createRemoteClient } from './remote/client.ts';
+import { mountRemoteUi } from './remote/ui.ts';
+import { createTerminalClient } from './terminal/client.ts';
+import { mountTerminalDock, type TerminalDock } from './terminal/dock.ts';
 
 // O editor 3D mora em ./editor (dono: AiOffice 3D). Se o arquivo ainda não existe, a tela reserva entra no lugar.
 const editors = import.meta.glob<{ mountEditor: MountEditor }>('./editor/index.ts');
@@ -81,12 +87,18 @@ async function boot(): Promise<void> {
   const tower = building = await openBuilding(api, session, editor);
   const here = editor;
 
+  // Terminal interativo: só existe com a central ligada. Desligado, o botão explica como ligar.
+  const terminal: TerminalDock | null = api.link === 'hub'
+    ? mountTerminalDock({ client: createTerminalClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name })
+    : null;
+
   panel = mountAgentPanel({
     // Cada ordem enviada pelo painel também vira balão sobre o boneco.
     source: withSceneTalk(source, (id, talk) => here.setTalk?.(id, talk)),
     slot: editor.topSlot,
     onFocus: (id) => here.focusAgent(id),
     portrait: editor.portrait ? (seed: number, character?: string) => here.portrait?.(seed, character) ?? null : undefined,
+    terminal: terminal ?? undefined,
     place: {
       of(agentId) {
         const at = tower.placements().get(agentId);
@@ -111,6 +123,14 @@ async function boot(): Promise<void> {
   const quotas = createQuotasSource(api);
   quotasUi = mountQuotasUi({ source: quotas, slot: editor.topSlot, link: api.link, agents: () => source.list(),
     onWall: (accounts, now) => here.setQuotas?.(accounts, now) });
+
+  // Acesso pelo celular: só existe com a central ligada. Vem desligado e nada abre sem pedido de quem está aqui.
+  if (api.link === 'hub') {
+    mountRemoteUi({ client: createRemoteClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name });
+  }
+
+  // Dentro do aplicativo de computador: aviso de versão nova. No navegador não aparece.
+  mountUpdateNotice(editor.topSlot);
 
   // Cada andar só recebe os agentes que estão nele, já com a sala de cada um.
   let tagsKey = '';

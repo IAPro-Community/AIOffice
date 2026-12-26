@@ -52,5 +52,8 @@ export function createAgentsSource(api: OfficeApi): AgentsSource {
     timeline: (agentId, after, limit) => api.timeline(agentId, after, limit),
     send: (command) => api.sendCommand(command),
     receipt: (id) => api.receipt(id),
+    live: (agentId, after) => api.live(agentId, after),
+    queue: () => api.queue(),
+    queueAct: (id, action) => api.queueAct(id, action),
   };
 }

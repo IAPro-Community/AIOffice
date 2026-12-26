@@ -1,0 +1,5 @@
+.up-notice { display: inline-flex; align-items: center; height: 36px; max-width: 280px; padding: 0 12px; border: 1px solid rgba(124,200,255,.6); border-radius: 9px; background: rgba(124,200,255,.14); color: #e8edf7; font: 600 13px/1 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.up-notice[hidden] { display: none; }
+.up-notice[data-tone=warn] { border-color: rgba(255,197,92,.7); background: rgba(255,197,92,.14); }
+.up-notice[data-tone=busy], .up-notice[aria-disabled=true] { cursor: default; border-style: dashed; }
+.up-notice:focus-visible { outline: 2px solid #7cc8ff; outline-offset: 2px; }
