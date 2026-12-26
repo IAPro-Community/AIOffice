@@ -18,12 +18,14 @@ import {
   type Asset, type FloorItem, type FloorPaint, type OfficeScene, type Palette, type Rect, type TimeOfDay, type Wall, type WallItem,
   roomAt,
 } from '../model/scene.ts';
+import { freeRuns, propOf, type Prop, type Season } from '../model/season.ts';
 import { boardLines, plateRoom, plateText, signRows } from '../model/wayfind.ts';
 import { furnitureGeometry } from './furniture.ts';
-import { Materials } from './kit.ts';
+import { Kit, Materials, type Bucket } from './kit.ts';
 import { QuotaPanel, type QuotaKind } from './quota.ts';
+import { crownGeometry, garland, propGeometry, rugMotif, SkyView, TINTS, TRIM_H, type Themed } from './season.ts';
 import { artCanvas, buildDirectory, buildPlate, buildSign, buildWaySign, signColor } from './signs.ts';
-import { floorSurface, skylineCanvas, wallSurface } from './textures.ts';
+import { floorSurface, wallSurface } from './textures.ts';
 
 /** Peças com texto próprio: a face é um canvas só delas. */
 const WRITTEN = new Set(['room_nameplate', 'floor_directory', 'corridor_sign', 'quota_wall', 'quota_board']);
@@ -131,6 +133,10 @@ export class Stage {
   private contact: THREE.InstancedMesh | null = null;
   private floorKey = '';
   private skyKey = '';
+  private sky: SkyView | null = null;
+  /** Quando a vista da janela foi redesenhada pela última vez, em segundos. */
+  private skyAt = 0;
+  private season: Season = 'none';
   private brandKey = '';
   private lights: LightWant[] = [];
   private hidden = new Set<string>();
@@ -319,7 +325,7 @@ export class Stage {
       this.updateCut(); this.dirty = true;
     }
     this.controls.update();
-    this.animateWalls(dt); this.animateLifts(dt); this.animateQuotas(dt, t);
+    this.animateWalls(dt); this.animateLifts(dt); this.animateQuotas(dt, t); this.animateSky(t);
     if (this.live && this.onFrame) {
       this.owed = Math.min(0.1, this.owed + dt);
       // Com a câmera mexendo o ritmo é o do monitor; a folga de 10% não deixa perder a vez por um triz.
@@ -335,6 +341,18 @@ export class Stage {
     if (this.quality === 'full' && LOOK[this.doc.time].bloom > 0) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.onDraw?.();
+  }
+
+  /** Neve, aurora e fogos lá fora, devagar: só no visual completo, com gente na cena e movimento liberado. */
+  private animateSky(t: number): void {
+    if (!this.sky?.moves || !this.live || this.quality !== 'full' || this.calm.matches || t - this.skyAt < 0.2) return;
+    this.skyAt = t; this.sky.paint(t); this.mats.skyMoved(); this.dirty = true;
+  }
+  /** Cenário de época em vigor. É só da tela: o documento não muda. */
+  setSeason(s: Season): void {
+    if (s === this.season) return;
+    this.season = s;
+    if (this.doc) { this.syncLook(); this.sync(this.doc); }
   }
 
   setCut(c: CutMode): void { this.cut = c; this.updateCut(); this.dirty = true; }
@@ -443,7 +461,8 @@ export class Stage {
     Object.assign(this.sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: R * 2 + 24 });
     this.sun.shadow.camera.updateProjectionMatrix();
     this.bloom.strength = L.bloom;
-    if (this.skyKey !== time) { this.skyKey = time; this.mats.setSky(skylineCanvas(time), L.view); }
+    const sky = `${time}|${this.season}`;
+    if (this.skyKey !== sky) { this.skyKey = sky; this.sky = new SkyView(time, this.season); this.mats.setSky(this.sky.canvas, L.view); }
     this.aoMat.opacity = time === 'night' ? 0.55 : 0.4;
   }
 
@@ -496,15 +515,40 @@ export class Stage {
     const seen = new Set<string>();
     for (const wall of this.doc.walls) {
       seen.add(wall.id);
-      const h = heightOf(this.doc, wall), holes = this.holesOf(wall), key = JSON.stringify([wall, h, holes, this.doc.time, this.doc.style.palette.metal]);
+      const h = heightOf(this.doc, wall), holes = this.holesOf(wall), busy = this.season === 'none' ? [] : this.busyTop(wall, h, holes), key = JSON.stringify([wall, h, holes, this.doc.time, this.doc.style.palette.metal, this.season, busy]);
       const old = this.wallViews.get(wall.id);
       if (old?.key === key) continue;
       if (old) { this.wallsG.remove(old.group); clear(old.group); }
       const v = this.buildWall(wall, h, key, holes);
+      if (this.season !== 'none' && h > 2) this.trimWall(v, this.season, busy);
       v.f = v.target = old && old.h === h ? old.f : 1;
       this.wallViews.set(wall.id, v); this.wallsG.add(v.group);
     }
     for (const [id, v] of this.wallViews) if (!seen.has(id)) { this.wallsG.remove(v.group); clear(v.group); this.wallViews.delete(id); }
+  }
+  /** Pedaços do alto da parede onde o enfeite não cabe: [de, até, lado]. */
+  private busyTop(wall: Wall, h: number, holes: Hole[]): [number, number, 1 | -1][] {
+    const out: [number, number, 1 | -1][] = [];
+    for (const o of holes) if (o.top > h - TRIM_H) out.push([o.from, o.to, 1], [o.from, o.to, -1]);
+    for (const it of this.doc.wallItems) {
+      if (it.wallId !== wall.id || CATALOG[it.catalogId].pass) continue;
+      const s = wallItemSize(this.doc, it), lift = it.catalogId === 'elevator_door';
+      if (lift) out.push([it.at - 0.6, it.at + 0.28, it.side]); else if (it.y + s.h / 2 > h - TRIM_H) out.push([it.at - s.w / 2 - 0.04, it.at + s.w / 2 + 0.04, it.side]);
+    }
+    return out;
+  }
+  /** Festão do cenário no alto da parede. Some junto quando ela abaixa. */
+  private trimWall(v: WallView, season: Themed, busy: readonly [number, number, 1 | -1][]): void {
+    const { wall, h } = v, L = wallFrame(wall).length, k = new Kit(), pad = wall.shell ? 0.03 : 0.1, glass = wall.kind === 'glass';
+    for (const s of wall.shell || glass ? [1] as const : [1, -1] as const) {
+      const runs = freeRuns([[pad, L - pad]], busy.filter((b) => glass || b[2] === s).map(([a, b]) => [a, b] as const)), wide = runs.reduce<[number, number] | null>((m, r) => (!m || r[1] - r[0] > m[1] - m[0] ? r : m), null);
+      for (const r of runs) garland(k, season, r[0], r[1], h, glass ? 0.03 : wall.shell ? 0 : (INNER_T / 2) * s, s, this.doc.time === 'night', [!glass && r[0] === pad, !glass && r[1] === L - pad], r === wide && !glass && r[1] - r[0] > 2);
+    }
+    for (const m of this.dress(k.build())) { m.userData.trim = true; v.group.add(m); v.full.push(m); }
+  }
+  /** Malhas de enfeite: não entram na mira, para o clique achar o que está atrás. */
+  private dress(parts: Map<Bucket, THREE.BufferGeometry>): THREE.Mesh[] {
+    return [...parts].map(([b, geo]) => { const m = new THREE.Mesh(geo, this.mats.get(b)); m.raycast = () => {}; m.receiveShadow = b !== 'glow'; return m; });
   }
   private buildWall(wall: Wall, h: number, key: string, holes: Hole[]): WallView {
     const f = wallFrame(wall), L = f.length, group = new THREE.Group(), low: THREE.Object3D[] = [], full: THREE.Object3D[] = [];
@@ -517,6 +561,8 @@ export class Stage {
     const T = wall.shell ? WALL_T : INNER_T, ext = wall.shell ? WALL_T : 0;
     const surf = wallSurface(wall.paint);
     const paint = new THREE.MeshStandardMaterial({ map: surf.map, roughness: surf.rough });
+    // O cenário só tinge de leve: a cor escolhida continua sendo a da parede.
+    if (this.season !== 'none') paint.color.lerp(new THREE.Color(TINTS[this.season].wall), 0.38);
     const cap = new THREE.MeshStandardMaterial({ color: wall.shell ? '#343743' : '#e9e6df', roughness: 0.85 });
     const back = wall.shell ? new THREE.MeshStandardMaterial({ color: '#50535f', roughness: 0.95 }) : paint;
     if (wall.kind === 'glass') {
@@ -548,7 +594,8 @@ export class Stage {
         const z = wall.shell ? 0 : (T / 2) * s;
         for (const [x0, x1] of parts) {
           const sk = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.1, 0.025), new THREE.MeshStandardMaterial({ color: wall.paint.finish === 'faixa' ? wall.paint.color2 : wall.paint.color, roughness: 0.7 }));
-          (sk.material as THREE.MeshStandardMaterial).color.multiplyScalar(0.72);
+          const tone = (sk.material as THREE.MeshStandardMaterial).color;
+          if (this.season === 'none') tone.multiplyScalar(0.72); else tone.set(TINTS[this.season].trim);
           sk.position.set((x0 + x1) / 2, 0.05, z + 0.0125 * s); sk.receiveShadow = true; group.add(sk); full.push(sk);
         }
         if (wall.paint.led) {
@@ -592,6 +639,25 @@ export class Stage {
     }
     return g;
   }
+  /** Planta trocada pelo enfeite do cenário. */
+  private propModel(prop: Prop, big: boolean, season: Themed): THREE.Group {
+    const g = new THREE.Group();
+    for (const [b, geo] of propGeometry(prop, big, season)) { const m = new THREE.Mesh(geo, this.mats.get(b)); m.castShadow = true; m.receiveShadow = b !== 'glow'; g.add(m); }
+    return g;
+  }
+  /** O que o cenário põe no lugar deste item. Planta alta: só a primeira de cada sala. */
+  private propsNow(): Map<string, Prop> {
+    const out = new Map<string, Prop>(), rooms = new Set<string>(), { season } = this;
+    if (season !== 'none') for (const it of this.doc.items) {
+      if (it.catalogId !== 'plant_tall' && it.catalogId !== 'plant_small') continue;
+      const r = rectOf(it), room = roomAt(this.doc, (r.x + r.w / 2) * HALF, (r.z + r.d / 2) * HALF)?.id ?? '', tall = it.catalogId === 'plant_tall';
+      if (tall && rooms.has(room)) continue;
+      const p = propOf(season, it.catalogId, rooms.size);
+      if (tall) rooms.add(room);
+      if (p) out.set(it.id, p);
+    }
+    return out;
+  }
   private brandAspect = 1;
   private fitBrand(m: THREE.Object3D): void {
     const [w, h] = m.userData.brand as [number, number], k = Math.min(w, h / this.brandAspect);
@@ -619,14 +685,16 @@ export class Stage {
     g.rotation.y = it.rot * (Math.PI / 2);
   }
   private syncItems(): void {
-    const seen = new Set<string>(), items = this.doc.items;
+    const seen = new Set<string>(), items = this.doc.items, props = this.propsNow(), season = this.season;
     for (const it of items) {
       seen.add(it.id);
-      const pal = this.paletteFor(it.catalogId, it.color), key = JSON.stringify([it.catalogId, it.variant, pal]);
+      const rug = it.catalogId === 'rug_rect' || it.catalogId === 'rug_round', prop = props.get(it.id), themed = rug || prop ? season : 'none';
+      const pal = this.paletteFor(it.catalogId, themed !== 'none' && rug ? TINTS[themed].rug : it.color), key = JSON.stringify([it.catalogId, it.variant, pal, prop, themed]);
       let v = this.itemViews.get(it.id);
       if (v?.key !== key) {
         if (v) { this.itemsG.remove(v.group); clear(v.group, true); }
-        const group = this.model(it.catalogId, it.variant, pal);
+        const group = prop && themed !== 'none' ? this.propModel(prop, it.catalogId === 'plant_tall', themed) : this.model(it.catalogId, it.variant, pal);
+        if (rug && themed !== 'none') group.add(rugMotif(themed, it.catalogId === 'rug_round'));
         group.userData.item = it.id;
         v = { key, group };
         this.itemViews.set(it.id, v); this.itemsG.add(group);
@@ -685,12 +753,13 @@ export class Stage {
     const seen = new Set<string>();
     for (const it of this.doc.wallItems) {
       seen.add(it.id);
-      const key = JSON.stringify([it.catalogId, it.variant, it.sign ?? this.paletteFor(it.catalogId, it.color), it.sign ? [this.doc.style.palette.metal, wallBehind(this.doc, it)] : 0, this.passIn(it), this.writtenOf(it)]);
+      const key = JSON.stringify([it.catalogId, it.variant, it.sign ?? this.paletteFor(it.catalogId, it.color), it.sign ? [this.doc.style.palette.metal, wallBehind(this.doc, it)] : 0, this.passIn(it), this.writtenOf(it), it.catalogId === 'elevator_door' ? this.season : 0]);
       const own = !!it.sign || WRITTEN.has(it.catalogId);
       let v = this.hangViews.get(it.id);
       if (v?.key !== key) {
         if (v) { this.wallItemsG.remove(v.group); clear(v.group, !own); }
         const group = this.hangModel(it); group.userData.wallItem = it.id;
+        if (it.catalogId === 'elevator_door' && this.season !== 'none' && it.y + 1.55 < this.doc.wallHeight) for (const m of this.dress(crownGeometry(this.season))) { m.position.set(-0.16, 1.38, 0.02); group.add(m); }
         v = { key, group, wallId: it.wallId, side: it.side, sign: own, y: it.y, stay: false, drop: it.catalogId === 'corridor_sign' ? 0.38 : 0.24 };
         this.hangViews.set(it.id, v); this.wallItemsG.add(group);
         if (group.userData.leaves) this.slide(group, this.liftOpen(it.id));
@@ -886,6 +955,10 @@ export class Stage {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
     return { x: ((v.x + 1) / 2) * this.size.x, y: ((1 - v.y) / 2) * this.size.y, front: v.z < 1 };
   }
+  /** Portas de elevador abertas agora, com o lugar delas. */
+  openLifts(): { id: string; x: number; y: number; z: number }[] { return [...this.lifts].flatMap(([id, f]) => { const g = f > 0.01 && this.hangViews.get(id)?.group; return g ? [{ id, x: g.position.x, y: g.position.y, z: g.position.z }] : []; }); }
+  /** Lugar na tela de -1 (esquerda) a 1 (direita), ou `null` fora dela. */
+  across(x: number, y: number, z: number): number | null { const v = new THREE.Vector3(x, y, z).project(this.camera); return v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 ? v.x : null; }
   /** Altura atual de uma divisória que abaixa sozinha, em metros. */
   wallTop(id: string): number { const v = this.wallViews.get(id); return v ? v.f * v.h : 0; }
   anchor(s: NonNullable<Selection>): { x: number; y: number; z: number } | null {
@@ -962,6 +1035,8 @@ function clear(g: THREE.Object3D, shared = false): void {
   g.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || m === g) return;
+    // Enfeite do cenário: a forma é só dele, o material é de todos.
+    if (o.userData.trim) { m.geometry.dispose(); return; }
     if (shared) { if (o.userData.own) m.geometry.dispose(); return; }
     m.geometry.dispose();
     for (const k of Array.isArray(m.material) ? m.material : [m.material]) { const t = (k as THREE.MeshBasicMaterial).map; if (t?.userData.own) t.dispose(); k.dispose(); }

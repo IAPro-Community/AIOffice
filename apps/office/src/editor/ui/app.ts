@@ -8,8 +8,11 @@ import {
   addWall, applyStyle, canHang, canPlace, childrenOf, fitOnWall, heightOf, isStyle, nearestFree, nearestHang, rectOf, removeById, roomAt, rotateWithChildren, signWithText, smartRot, uid, wallFrame, wallItemSize,
   type FloorItem, type FloorPaint, type OfficeScene, type OfficeStyle, type Rect, type Room, type Rot, type SignProps, type WallItem, type WallKind,
 } from '../model/scene.ts';
+import { momentOf, seasonAt, type Season } from '../model/season.ts';
+import { StatusBell } from '../model/sound.ts';
 import { Agents } from '../view/agents.ts';
 import { RoomPlates } from '../view/rooms.ts';
+import { SoundBoard } from '../view/sound.ts';
 import { Stage, type Selection } from '../view/stage.ts';
 
 export type Tab = 'planta' | 'salas' | 'moveis' | 'pintura' | 'logo' | 'estilo';
@@ -48,6 +51,8 @@ export class App {
   readonly stage: Stage;
   readonly agents: Agents;
   readonly plates: RoomPlates;
+  readonly board = new SoundBoard();
+  private readonly bell = new StatusBell();
   /** Jeito da cena neste navegador. */
   habits: Habits;
   /** Projetos que a casca conhece, para escolher o dono de uma sala. */
@@ -84,8 +89,9 @@ export class App {
     const mine = store.get(KEY_STYLES);
     this.myStyles = Array.isArray(mine) ? mine.filter(isStyle) : [];
     this.areaPaint = { finish: 'xadrez', color: '#ece9e1', color2: this.doc.style.palette.fabric };
+    this.dress();
     this.stage.sync(this.scene);
-    this.agents.setDoc(this.scene); this.agents.setHabits(this.habits);
+    this.agents.setDoc(this.scene); this.agents.setHabits(this.habits); this.tune();
     this.stage.setGrid(this.mode === 'edit');
     this.plates.sync();
     this.stage.frame(true);
@@ -97,7 +103,9 @@ export class App {
     addEventListener('pagehide', () => this.flush(), { signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); else this.tickClock(); }, { signal });
     const clock = setInterval(() => this.tickClock(), 20_000);
-    signal.addEventListener('abort', () => clearInterval(clock));
+    signal.addEventListener('abort', () => { clearInterval(clock); this.board.dispose(); });
+    // Navegador só solta som depois de um toque na página.
+    for (const e of ['pointerdown', 'keydown'] as const) addEventListener(e, () => { if (this.habits.sound) void this.board.unlock(); }, { signal, capture: true });
   }
 
   get doc(): OfficeScene { return this.history.present; }
@@ -113,14 +121,28 @@ export class App {
   get time(): OfficeScene['time'] { return this.habits.clock ? timeAt(hourOf(new Date(), location.search)) : this.doc.time; }
   private shown: OfficeScene['time'] | null = null;
   private tickClock(): void {
-    if (this.time === this.shown) return;
+    if (this.time === this.shown && this.season === this.worn) return;
     this.relight(); this.onChange('all');
   }
-  private relight(): void { this.shown = this.time; this.stage.sync(this.scene); this.agents.setDoc(this.scene); }
+  /** O cenário que o calendário e a escolha da pessoa pedem agora. */
+  get due(): Season { return seasonAt(momentOf(new Date(), location.search), this.habits.season, this.habits.holidays, this.habits.slots); }
+  /** O que está na tela: montando, sem fantasia, para ver o móvel e a cor como são. */
+  get season(): Season { return this.mode === 'edit' ? 'none' : this.due; }
+  private worn: Season = 'none';
+  private dress(): void { this.worn = this.season; this.stage.setSeason(this.worn); this.agents.setSeason(this.worn); }
+  /** Som ligado, volume e grupos. Desligado, a cena nem procura o que tocar. */
+  private tune(): void {
+    const { sound, sounds } = this.habits;
+    this.board.configure(sound, sounds);
+    this.agents.onCue = sound ? (c) => { this.board.play(c.kind, c); } : null;
+  }
+  /** Todos os agentes, de todos os andares: o sino toca mesmo para quem está em outro. */
+  hear(list: Parameters<StatusBell['next']>[0]): void { const k = this.bell.next(list); if (k) this.board.play(k); }
+  private relight(): void { this.shown = this.time; this.dress(); this.stage.sync(this.scene); this.agents.setDoc(this.scene); }
   setHabits(patch: Partial<Habits>): void {
     this.habits = { ...this.habits, ...patch };
     if (!store.set(KEY_HABITS, this.habits)) this.toast('Não consegui guardar essa escolha neste navegador.', 'erro');
-    this.relight(); this.agents.setHabits(this.habits);
+    this.relight(); this.agents.setHabits(this.habits); this.tune();
     this.onChange('all');
   }
   /** Horário escolhido na mão: o relógio desliga e a escolha fica no andar. */
@@ -178,7 +200,7 @@ export class App {
 
   setMode(m: 'edit' | 'live'): void {
     this.cancel(); this.mode = m; this.select(null);
-    this.stage.setGrid(m === 'edit');
+    this.stage.setGrid(m === 'edit'); this.dress();
     this.agents.setVisible(m === 'live');
     this.showPlates(); this.showSel();
     this.onChange('all');

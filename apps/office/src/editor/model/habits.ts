@@ -1,6 +1,8 @@
 // Jeito da cena que cada navegador guarda para si: relógio, agitação, nomes, balões e luz de sala vazia.
 // Também as regras de tempo que vieram da 2.4.7. Puro: sem DOM nem Three.
 import type { TimeOfDay } from './scene.ts';
+import { readChoice, readSlots, SLOTS, type SeasonChoice, type Slot } from './season.ts';
+import { readSound, SOUND_PREFS, type SoundPrefs } from './sound.ts';
 
 export type Bubbles = 'all' | 'important' | 'none';
 export type Liveliness = 'calm' | 'normal' | 'lively';
@@ -12,17 +14,26 @@ export interface Habits {
   bubbles: Bubbles;
   /** Sala sem ninguém fica de luz apagada. */
   dim: boolean;
+  /** Cenário de época: fixo, ou por data e horário. */
+  season: SeasonChoice;
+  /** No automático, as datas comemorativas também trocam o cenário. */
+  holidays: boolean;
+  slots: readonly Slot[];
+  /** Vem desligado: barulho só com pedido. */
+  sound: boolean;
+  sounds: Readonly<SoundPrefs>;
 }
-export const HABITS: Readonly<Habits> = { clock: true, liveliness: 'normal', names: true, bubbles: 'important', dim: true };
+export const HABITS: Readonly<Habits> = { clock: true, liveliness: 'normal', names: true, bubbles: 'important', dim: true, season: 'auto', holidays: true, slots: SLOTS, sound: false, sounds: SOUND_PREFS };
 export const BUBBLES: readonly Bubbles[] = ['important', 'all', 'none'];
 export const LIVELINESS: readonly Liveliness[] = ['normal', 'lively', 'calm'];
 
 /** O que veio gravado; campo estranho volta ao padrão. */
 export function readHabits(raw: unknown): Habits {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const bool = (k: 'clock' | 'names' | 'dim'): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : HABITS[k]);
+  const bool = (k: 'clock' | 'names' | 'dim' | 'holidays' | 'sound'): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : HABITS[k]);
   return {
-    clock: bool('clock'), names: bool('names'), dim: bool('dim'),
+    clock: bool('clock'), names: bool('names'), dim: bool('dim'), holidays: bool('holidays'), sound: bool('sound'),
+    season: readChoice(o.season), slots: readSlots(o.slots), sounds: readSound(o.sounds),
     liveliness: LIVELINESS.find((v) => v === o.liveliness) ?? HABITS.liveliness,
     bubbles: BUBBLES.find((v) => v === o.bubbles) ?? HABITS.bubbles,
   };

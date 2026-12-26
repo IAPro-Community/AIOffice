@@ -4,10 +4,10 @@ import { elapsed, HABITS, hourOf, readHabits, timeAt, waitOf, waitShown } from '
 describe('jeito da cena', () => {
   it('sem nada gravado, ou com lixo, vale o padrão da 2.4.7', () => {
     for (const raw of [null, 'x', 3, [], { clock: 'sim', bubbles: 'todos', liveliness: 1, names: 0 }]) expect(readHabits(raw)).toEqual(HABITS);
-    expect(HABITS).toMatchObject({ clock: true, names: true, bubbles: 'important', liveliness: 'normal' });
+    expect(HABITS).toMatchObject({ clock: true, names: true, bubbles: 'important', liveliness: 'normal', season: 'auto', holidays: true, sound: false });
   });
   it('campo bom fica, campo ruim volta sozinho ao padrão', () => {
-    expect(readHabits({ clock: false, names: false, dim: false, bubbles: 'none', liveliness: 'calm', outro: 1 })).toEqual({ clock: false, names: false, dim: false, bubbles: 'none', liveliness: 'calm' });
+    expect(readHabits({ clock: false, names: false, dim: false, bubbles: 'none', liveliness: 'calm', season: 'easter', holidays: false, sound: true, sounds: { volume: 0.2 }, outro: 1 })).toEqual({ ...HABITS, season: 'easter', holidays: false, sound: true, sounds: { ...HABITS.sounds, volume: 0.2 }, clock: false, names: false, dim: false, bubbles: 'none', liveliness: 'calm' });
     expect(readHabits({ bubbles: 'all', liveliness: 'turbo' })).toEqual({ ...HABITS, bubbles: 'all' });
   });
 });

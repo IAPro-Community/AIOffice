@@ -6,6 +6,7 @@
  * (projeto, situação) ou de uma escolha explícita do usuário. Nada é sorteado.
  */
 import { OFFICE_ID_PATTERN, type AgentSnapshot } from '@aioffice3/protocol';
+import { readCharacters, type Character } from './characters.ts';
 import { ROOM_ROLES, type DirectoryLine, type RoomInfo, type RoomRole, type RoomTag } from './contracts.ts';
 
 export const FLOOR_MAX = 24;
@@ -42,6 +43,8 @@ export interface BuildingDoc {
   pins: Record<string, Place>;
   /** Quem espera uma resposta do usuário vai para a recepção. */
   waitInReception: boolean;
+  /** Personagens que o usuário montou. Ausente: ninguém mudou de nome nem de cara. */
+  characters?: Character[];
 }
 
 /** Por que um agente está onde está. Aparece para o usuário em palavras simples. */
@@ -128,10 +131,18 @@ export function readBuilding(raw: unknown): BuildingDoc | null {
       if (place && agentId.length <= 200) pins[agentId] = place;
     }
   }
-  return { schemaVersion: 1, name: text(raw.name, BUILDING_NAME_MAX) || 'Meu prédio', floors, pins, waitInReception: raw.waitInReception !== false };
+  const characters = readCharacters(raw.characters);
+  return { schemaVersion: 1, name: text(raw.name, BUILDING_NAME_MAX) || 'Meu prédio', floors, pins, waitInReception: raw.waitInReception !== false, ...(characters.length ? { characters } : {}) };
 }
 
 export const emptyBuilding = (): BuildingDoc => ({ schemaVersion: 1, name: 'Meu prédio', floors: [], pins: {}, waitInReception: true });
+
+/** Troca a lista de personagens; vazia, o campo nem fica gravado. */
+export function withCharacters(b: BuildingDoc, characters: readonly Character[]): BuildingDoc {
+  if (characters === b.characters) return b;
+  const { characters: _old, ...rest } = b;
+  return characters.length ? { ...rest, characters: [...characters] } : rest;
+}
 
 /** Ajusta o prédio gravado aos escritórios que existem: tira andar que sumiu, põe no topo o que faltava. */
 export function reconcile(saved: BuildingDoc | null, offices: readonly { id: string; name: string }[]): BuildingDoc {

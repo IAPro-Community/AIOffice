@@ -18,6 +18,7 @@ import { BUBBLES, LIVELINESS, type Bubbles, type Liveliness } from './model/habi
 import { NAME_MAX, readOffice, uid, type OfficeScene, type TimeOfDay } from './model/scene.ts';
 import { App } from './ui/app.ts';
 import { h, icon } from './ui/dom.ts';
+import { seasonPage, seasonWord, soundPage } from './ui/scenepages.ts';
 import { Panels, TABS, TIME_NAMES } from './ui/panels.ts';
 import { portrait } from './view/figure.ts';
 import { passFloor } from './view/passage.ts';
@@ -51,7 +52,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
   const note = h('p', { class: 'note', role: 'status', hidden: true }, 'Nenhum agente ativo agora.'), dock = h('div', { class: 'dock' }), toastBox = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
   const btn = (k: string, ico: string, label: string, onclick: () => void, extra: Record<string, unknown> = {}): HTMLElement => h('button', { type: 'button', class: 'icon', 'data-k': k, 'aria-label': label, title: label, onclick, ...extra }, icon(ico));
   // A barra de cima é fixa: só o miolo de cada caixa é refeito. O que a casca põe em `topSlot` nunca é tocado.
-  const top = h('header', { class: 'top' }, brand, steps, times, saveEl, modes, topSlot, btn('menu', 'menu', 'Mais opções', () => { fillMenu(); menu.togglePopover(); }));
+  const top = h('header', { class: 'top' }, brand, steps, times, saveEl, modes, topSlot, btn('menu', 'menu', 'Mais opções', () => { page = ''; fillMenu(); menu.togglePopover(); }));
   const pause = h('div', { class: 'pause', role: 'status' });
   const center = h('main', { class: 'center' }, host, pause, dock);
   const ed = h('div', { class: 'ed3' }, top, navSlot, rail, panel, center, toastBox, menu);
@@ -109,13 +110,22 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
     if (s) app.replaceScene({ ...s, id: app.doc.id }, 'Escritório importado.'); else app.toast('Esse arquivo não é um escritório exportado daqui.', 'erro');
   } });
   ed.append(importer);
+  let page: '' | 'season' | 'sound' = '';
   const fillMenu = (): void => {
+    const again = (k: string): void => { fillMenu(); menu.querySelector<HTMLElement>(`[data-turn="${k}"]`)?.focus(); };
+    const open = (p: typeof page): void => { const from = page; page = p; again(p ? 'back' : `open-${from}`); menu.scrollTop = 0; };
+    menu.classList.toggle('page', !!page);
+    if (page) { menu.replaceChildren(...(page === 'season' ? seasonPage : soundPage)(app, () => open(''), again)); return; }
     const row = (ico: string, label: string, f: () => void, extra: Record<string, unknown> = {}): HTMLElement => h('button', { type: 'button', onclick: () => { menu.hidePopover(); f(); }, ...extra }, icon(ico), label);
-    const turn = (ico: string, label: string, k: string, f: () => void): HTMLElement => h('button', { type: 'button', 'data-turn': k, onclick: () => { f(); fillMenu(); menu.querySelector<HTMLElement>(`[data-turn="${k}"]`)?.focus(); } }, icon(ico), label);
+    const turn = (ico: string, label: string, k: string, f: () => void): HTMLElement => h('button', { type: 'button', 'data-turn': k, onclick: () => { f(); again(k); } }, icon(ico), label);
+    const enter = (ico: string, label: string, p: 'season' | 'sound'): HTMLElement => h('button', { type: 'button', 'data-turn': `open-${p}`, onclick: () => open(p) }, icon(ico), h('span', { class: 'grow' }, label), icon('chevron-right'));
     menu.replaceChildren(
       // Em tela estreita o horário sai da barra e mora aqui.
       row('clock', 'Luz pelo relógio', () => app.setHabits({ clock: !app.habits.clock }), { class: 'narrow', 'aria-pressed': String(app.habits.clock) }),
       ...TIMES.map(([t, i]) => row(i, TIME_NAMES[t], () => app.pickTime(t), { class: 'narrow', 'aria-pressed': String(!app.habits.clock && app.doc.time === t) })),
+      ...(options.onCharacters ? [row('user-round-pen', 'Personagens', () => options.onCharacters?.())] : []),
+      enter('party-popper', `Cenário: ${seasonWord(app)}`, 'season'),
+      enter(app.habits.sound ? 'volume-2' : 'volume-x', `Sons: ${app.habits.sound ? 'ligados' : 'desligados'}`, 'sound'),
       row('tag', app.habits.names ? 'Esconder nomes' : 'Mostrar nomes', () => app.setHabits({ names: !app.habits.names })),
       // As de escolha rodam no lugar, sem fechar o menu.
       turn('message-circle', BUBBLE_WORDS[app.habits.bubbles], 'balloons', () => app.setHabits({ bubbles: after(BUBBLES, app.habits.bubbles) })),
@@ -169,6 +179,8 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
   app.agents.onPick = (id) => options.onAgentPick(id);
   app.onLift = () => options.onLiftPick?.();
   app.onQuota = () => options.onQuotaPick?.();
+  app.agents.coinsOf = (id) => options.coins?.(id) ?? 0;
+  app.agents.onMatch = (winner, loser, bet) => options.onMatch?.(winner, loser, bet) ?? 0;
   app.agents.onCount = drawNote;
   small.addEventListener('change', () => { sheet = !small.matches; draw(); }, { signal });
   ed.addEventListener('dragover', (e) => e.preventDefault());
@@ -194,12 +206,14 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
       return true;
     },
     setAgents: (list) => app.agents.setAgents(list),
+    setEveryone: (list) => app.hear(list),
     focusAgent(id) {
       if (id !== null && id !== focused && app.mode !== 'live') app.setMode('live');
       focused = id;
       app.agents.focus(id);
     },
     setTalk: (id, talk) => app.agents.setTalk(id, talk),
+    showCoins: (id, delta) => app.agents.showCoins(id, delta),
     focusRoom: (id) => app.focusRoom(id),
     blankDoc: (name, templateId) => asDoc(floorFrom(app.doc, name, templateId)),
     floorTemplates: () => FLOOR_TEMPLATES.map((t) => ({ ...t })),

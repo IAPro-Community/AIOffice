@@ -7,14 +7,17 @@ import { OFFICE_ID_PATTERN, type AgentSnapshot } from '@aioffice3/protocol';
 import type { OfficeApi } from './api.ts';
 import {
   FLOOR_MAX, MODEL_BUILDING, floorLabel, movedFloor, packBuilding, placeAgents, projectOf, readBuilding, readBuildingFile, reconcile, spotStats,
-  withFloorAt, withFloorDoc, withFloorUse, withoutFloor, withPin, type BuildingDoc, type Place, type Placement, type Spot, type SpotStat,
+  withCharacters, withFloorAt, withFloorDoc, withFloorUse, withoutFloor, withPin, type BuildingDoc, type Place, type Placement, type Spot, type SpotStat,
 } from './building.ts';
+import { handedOver, nameProblem, withCharacter, type Draft } from './characters.ts';
 import type { EditorHandle, FloorTemplate, OfficeDoc, RoomRole } from './contracts.ts';
 import type { OfficeSession } from './session.ts';
 
 const SAVE_DELAY_MS = 600;
 const RETRY_MS = 5000;
 const NOTICE_MS = 7000;
+/** Tempo fora da lista até o personagem passar para outra sessão do projeto. */
+const GONE_MS = 15_000;
 const CLAIMS_KEY = 'aioffice3.claims.v1';
 
 export interface Building {
@@ -51,6 +54,8 @@ export interface Building {
   setFloorUse(floorId: string, role: RoomRole, projectId?: string): void;
   /** Fixa o agente num lugar; `null` solta. */
   pin(agentId: string, place: Place | null): void;
+  /** Dá nome e aparência ao agente; `null` volta ao sorteio. Devolve o motivo, em palavras, se não puder. */
+  setCharacter(agentId: string, draft: Draft | null): string | null;
   setWaitInReception(on: boolean): void;
   /** Texto do arquivo com o prédio inteiro (todos os andares); `null` se não deu para montar. */
   exportFile(): Promise<string | null>;
@@ -99,6 +104,11 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
   let busy = false;
   let saving = false;
   let saveTimer = 0;
+  /** Personagens mexidos aqui e ainda não gravados: se outra janela gravar antes, entram por cima do que ela deixou. */
+  let edits: ((b: BuildingDoc) => BuildingDoc)[] = [];
+  const goneSince = new Map<string, number>();
+  const beside = new Map<string, Set<string>>();
+  let goneTimer = 0;
   const claims = readClaims();
   let claimsText = JSON.stringify([...claims]);
   const listeners = new Set<() => void>();
@@ -132,21 +142,20 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
     const text = JSON.stringify(doc);
     if (text === savedText) return;
     saving = true;
+    const sent = edits.length;
     try {
       const result = await api.saveBuilding(doc as unknown as Record<string, unknown>, revision);
       if (result.ok) {
         revision = result.revision;
         savedText = text;
+        edits = edits.slice(sent);
         if (JSON.stringify(doc) !== text) schedule(SAVE_DELAY_MS);
       } else {
         // Outra janela mexeu no prédio: fica a versão gravada, mais o andar aberto aqui.
-        const [list, fresh] = await Promise.all([api.list(), api.loadBuilding()]);
-        const read = readBuilding(fresh?.doc);
-        revision = fresh?.revision ?? result.revision;
-        savedText = read ? JSON.stringify(read) : '';
-        doc = withFloorDoc(reconcile(read, list.offices), editor.getDoc());
-        place();
-        say('O prédio foi alterado em outra janela. Carreguei a versão gravada.');
+        const mine = JSON.stringify(doc);
+        await reload(result.revision);
+        // As duas janelas chegaram ao mesmo resultado: não há o que avisar.
+        if (JSON.stringify(doc) !== mine) say('O prédio foi alterado em outra janela. Carreguei a versão gravada.');
         schedule(SAVE_DELAY_MS);
       }
     } catch {
@@ -154,6 +163,47 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
     } finally {
       saving = false;
     }
+  }
+  /** Troca o prédio daqui pelo gravado, mantendo os personagens que faltava gravar. */
+  async function reload(least = 0): Promise<void> {
+    const [list, fresh] = await Promise.all([api.list(), api.loadBuilding()]);
+    const read = readBuilding(fresh?.doc);
+    revision = fresh?.revision ?? least;
+    savedText = read ? JSON.stringify(read) : '';
+    doc = edits.reduce((b, edit) => edit(b), withFloorDoc(reconcile(read, list.offices), editor.getDoc()));
+    place();
+    emit();
+  }
+  /** De volta a esta janela: personagem mudado em outra aparece aqui, se não há nada por gravar. */
+  async function catchUp(): Promise<void> {
+    if (document.hidden || busy || saving || JSON.stringify(doc) !== savedText) return;
+    try {
+      const fresh = await api.loadBuilding();
+      if (!fresh || fresh.revision === revision || busy || saving || JSON.stringify(doc) !== savedText) return;
+      saving = true;
+      try { await reload(); } finally { saving = false; }
+      if (JSON.stringify(doc) !== savedText) schedule(SAVE_DELAY_MS);
+    } catch {
+      // A central não respondeu: fica como está.
+    }
+  }
+  /** Personagem de quem saiu do escritório passa para a próxima sessão do mesmo projeto. */
+  function handOver(): void {
+    clearTimeout(goneTimer);
+    const list = doc.characters;
+    if (!list || !agents.length) return;
+    const now = Date.now(), live = agents.filter((a) => a.status !== 'offline'), here = new Set(live.map((a) => a.id));
+    for (const c of list) {
+      if (!here.has(c.owner)) { if (!goneSince.has(c.owner)) goneSince.set(c.owner, now); continue; }
+      goneSince.delete(c.owner);
+      const near = beside.get(c.owner) ?? new Set<string>();
+      for (const a of live) if (a.id !== c.owner) near.add(a.id);
+      beside.set(c.owner, near);
+    }
+    const next = handedOver(list, agents, (id) => now - (goneSince.get(id) ?? now) >= GONE_MS, (id, other) => !!beside.get(id)?.has(other));
+    if (next !== list) change(withCharacters(doc, next));
+    const waits = [...goneSince].filter(([id, at]) => list.some((c) => c.owner === id) && now - at < GONE_MS).map(([, at]) => at + GONE_MS - now);
+    if (waits.length) goneTimer = window.setTimeout(handOver, Math.min(...waits) + 50);
   }
   function schedule(ms: number): void {
     clearTimeout(saveTimer);
@@ -392,6 +442,19 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
     moveFloor: (floorId, delta) => change(movedFloor(doc, floorId, delta)),
     setFloorUse: (floorId, role, projectId) => change(withFloorUse(doc, floorId, role, projectId)),
     pin: (agentId, target) => change(withPin(doc, agentId, target)),
+    setCharacter(agentId, draft) {
+      const agent = agents.find((a) => a.id === agentId);
+      if (!agent) return 'O agente saiu do escritório.';
+      if (draft) {
+        const problem = nameProblem(doc.characters ?? [], agents, agent, draft.name);
+        if (problem) return problem;
+      }
+      const id = `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at = Date.now();
+      const edit = (b: BuildingDoc): BuildingDoc => withCharacters(b, withCharacter(b.characters ?? [], agent, draft, id, at));
+      edits.push(edit);
+      change(edit(doc));
+      return null;
+    },
     setWaitInReception: (on) => change(on === doc.waitInReception ? doc : { ...doc, waitInReception: on }),
     exportFile() {
       return lock(async () => {
@@ -462,12 +525,15 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
       agents = list;
       place();
       emit();
+      handOver();
     },
   };
 
   place();
   if (JSON.stringify(doc) !== savedText) schedule(SAVE_DELAY_MS);
   void learnRooms(doc.floors.filter((f) => f.officeId !== session.id() && !known.has(f.officeId)).map((f) => f.officeId));
+  document.addEventListener('visibilitychange', () => void catchUp());
+  addEventListener('focus', () => void catchUp());
   addEventListener('pagehide', () => {
     clearTimeout(saveTimer);
     void save();

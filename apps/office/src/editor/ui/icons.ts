@@ -37,8 +37,30 @@ import iMessageCircle from 'lucide-static/icons/message-circle.svg?raw';
 import iLightbulb from 'lucide-static/icons/lightbulb.svg?raw';
 import iUsers from 'lucide-static/icons/users.svg?raw';
 import iTriangleAlert from 'lucide-static/icons/triangle-alert.svg?raw';
+import iPartyPopper from 'lucide-static/icons/party-popper.svg?raw';
+import iVolume2 from 'lucide-static/icons/volume-2.svg?raw';
+import iVolumeX from 'lucide-static/icons/volume-x.svg?raw';
+import iUserRoundPen from 'lucide-static/icons/user-round-pen.svg?raw';
+import iBell from 'lucide-static/icons/bell.svg?raw';
+import iKeyboard from 'lucide-static/icons/keyboard.svg?raw';
+import iGamepad2 from 'lucide-static/icons/gamepad-2.svg?raw';
+import iCalendar from 'lucide-static/icons/calendar.svg?raw';
+import iChevronRight from 'lucide-static/icons/chevron-right.svg?raw';
+import iArrowLeft from 'lucide-static/icons/arrow-left.svg?raw';
+import iArrowUpDown from 'lucide-static/icons/arrow-up-down.svg?raw';
 
 export const ICONS: Record<string, string> = {
+  'party-popper': iPartyPopper,
+  'user-round-pen': iUserRoundPen,
+  'volume-2': iVolume2,
+  'volume-x': iVolumeX,
+  'bell': iBell,
+  'keyboard': iKeyboard,
+  'gamepad-2': iGamepad2,
+  'calendar': iCalendar,
+  'chevron-right': iChevronRight,
+  'arrow-left': iArrowLeft,
+  'arrow-up-down': iArrowUpDown,
   'undo-2': iUndo2,
   'redo-2': iRedo2,
   'sun': iSun,

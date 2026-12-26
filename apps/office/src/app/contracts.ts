@@ -7,6 +7,7 @@
  * A casca fala com a central, grava o escritório e busca os agentes.
  * O editor desenha, edita e mostra os bonecos. Ele não fala com a central.
  */
+import type { AppearanceParts } from '@aioffice/shared/appearance.ts';
 import type { AgentSnapshot, AgentStatus, Command, QuotaAccount, Receipt, TimelineResponse } from '@aioffice3/protocol';
 
 /**
@@ -91,6 +92,8 @@ export interface EditorAgent {
   seed: number;
   /** Personagem desenhado (nome da folha de quadros). Sem ele, ou sem a folha, vale o boneco gerado pela semente. */
   character?: string;
+  /** Peças que o usuário escolheu, por cima da aparência da semente. */
+  parts?: AppearanceParts;
   status: AgentStatus;
   /** Frase curta do que faz agora. */
   activity?: string;
@@ -136,6 +139,12 @@ export interface EditorOptions {
   onLiftPick?(): void;
   /** Toque em uma peça de cotas (`quota_wall`, `quota_board`): a casca abre o painel de cotas, com os detalhes. */
   onQuotaPick?(): void;
+  /** "Personagens" no menu: a casca abre a lista de agentes com nome, aparência e vida social. */
+  onCharacters?(): void;
+  /** Moedas do agente, para a aposta do jokenpô. Ausente: jogam só pela honra. */
+  coins?(agentId: string): number;
+  /** Uma partida de jokenpô acabou na cena. Devolve quantas moedas mudaram de mãos. */
+  onMatch?(winnerId: string, loserId: string, bet: number): number;
 }
 
 export interface EditorHandle {
@@ -152,6 +161,8 @@ export interface EditorHandle {
    * Lista vazia: nenhum boneco. `offline` não aparece.
    */
   setAgents(agents: EditorAgent[]): void;
+  /** Estado de todos os agentes, de todos os andares, para os sons de aviso. Lista completa a cada leitura. */
+  setEveryone?(agents: readonly { id: string; status: AgentStatus }[]): void;
   /** Destaca e enquadra um boneco; `null` tira o destaque. */
   focusAgent(agentId: string | null): void;
   /**
@@ -164,7 +175,9 @@ export interface EditorHandle {
   /** Elemento vazio na barra de cima, onde a casca põe o botão "Agentes". */
   readonly topSlot: HTMLElement;
   /** Retrato do boneco para listas (opcional). Devolve um canvas novo a cada chamada. Com `character`, usa o personagem desenhado. */
-  portrait?(seed: number, character?: string): HTMLCanvasElement | null;
+  portrait?(seed: number, character?: string, parts?: AppearanceParts): HTMLCanvasElement | null;
+  /** Moedas que o agente acabou de ganhar ou perder sobem sobre o boneco. Fora deste andar: nada. */
+  showCoins?(agentId: string, delta: number): void;
 
   // ---- Prédio. Tudo opcional: a casca funciona sem, e usa assim que existir. ----
 

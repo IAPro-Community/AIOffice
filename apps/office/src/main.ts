@@ -6,7 +6,9 @@ import { mountBuildingUi, type BuildingUi } from './app/building-ui.ts';
 import { REASON_WORDS, directoryLines, placeLabel, projectOf, roomTags, spotKey, spots } from './app/building.ts';
 import { createAgentsSource } from './app/agents-source.ts';
 import { connectApi } from './app/api.ts';
-import type { EditorAgent, EditorHandle, EditorOptions, MountEditor } from './app/contracts.ts';
+import { characterOf, dress, type DressedAgent } from './app/characters.ts';
+import { mountCharactersUi, type CharactersUi } from './app/characters-ui.ts';
+import type { AgentsSource, EditorAgent, EditorHandle, EditorOptions, MountEditor } from './app/contracts.ts';
 import { mountFallbackEditor } from './app/fallback-editor.ts';
 import { mountQuotasUi, type QuotasUi } from './app/quotas-ui.ts';
 import { createQuotasSource } from './app/quotas.ts';
@@ -16,6 +18,7 @@ import { openOfficeSession, type OfficeSession } from './app/session.ts';
 import { mountWorkspaceUi } from './app/workspace-ui.ts';
 import { createRemoteClient } from './remote/client.ts';
 import { mountRemoteUi } from './remote/ui.ts';
+import { browserStore, Wallets } from './social/wallet.ts';
 import { createTerminalClient } from './terminal/client.ts';
 import { mountTerminalDock, type TerminalDock } from './terminal/dock.ts';
 
@@ -48,18 +51,36 @@ function conflictBanner(session: OfficeSession): void {
   });
 }
 
+/** A mesma lista da central, com o nome e a aparência que o usuário deu a cada agente. */
+function withCharacters(raw: AgentsSource, tower: Building): Omit<AgentsSource, 'list'> & { list(): DressedAgent[] } {
+  let from: unknown, by: unknown, list: DressedAgent[] = [];
+  const read = (): DressedAgent[] => {
+    const agents = raw.list(), characters = tower.doc().characters;
+    if (agents !== from || characters !== by) { from = agents; by = characters; list = dress(agents, characters); }
+    return list;
+  };
+  const listeners = new Set<() => void>();
+  let told = tower.doc().characters;
+  const tell = (): void => { told = tower.doc().characters; for (const fn of listeners) fn(); };
+  raw.subscribe(tell);
+  tower.subscribe(() => { if (tower.doc().characters !== told) tell(); });
+  return { ...raw, list: read, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
+}
+
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
   const bootEl = document.getElementById('boot') as HTMLElement;
 
   const api = await connectApi();
   const session = await openOfficeSession(api);
-  const source = createAgentsSource(api);
+  const raw = createAgentsSource(api);
+  const wallets = new Wallets(browserStore());
 
   let panel: AgentPanel | null = null;
   let building: Building | null = null;
   let map: BuildingUi | null = null;
   let quotasUi: QuotasUi | null = null;
+  let people: CharactersUi | null = null;
   const options: EditorOptions = {
     initialDoc: session.initialDoc,
     onDocChange: (doc) => {
@@ -69,6 +90,9 @@ async function boot(): Promise<void> {
     onAgentPick: (id) => panel?.open(id),
     onLiftPick: () => map?.open(),
     onQuotaPick: () => quotasUi?.open(),
+    onCharacters: () => people?.open(),
+    coins: (id) => wallets.coins(id),
+    onMatch: (winner, loser, bet) => { const paid = wallets.match(winner, loser, bet, Date.now()); people?.refresh(); return paid; },
   };
 
   let editor: EditorHandle;
@@ -89,6 +113,7 @@ async function boot(): Promise<void> {
   const here = editor;
   // Em janela estreita os botões de fora rolam de lado, em vez de empurrar o menu para fora da tela.
   editor.topSlot.classList.add('shell-slot');
+  const source = withCharacters(raw, tower);
 
   // Terminal interativo: só existe com a central ligada. Desligado, o botão explica como ligar.
   const terminal: TerminalDock | null = api.link === 'hub'
@@ -99,8 +124,12 @@ async function boot(): Promise<void> {
     // Cada ordem enviada pelo painel também vira balão sobre o boneco.
     source: withSceneTalk(source, (id, talk) => here.setTalk?.(id, talk)),
     slot: editor.topSlot,
-    onFocus: (id) => here.focusAgent(id),
-    portrait: editor.portrait ? (seed: number, character?: string) => here.portrait?.(seed, character) ?? null : undefined,
+    onFocus: (id) => { here.focusAgent(id); people?.focus(id); },
+    // `custom:…` é um personagem montado aqui: o retrato sai das peças dele.
+    portrait: editor.portrait ? (seed: number, character?: string) => {
+      const mine = character?.startsWith('custom:') ? tower.doc().characters?.find((c) => `custom:${c.id}` === character) : undefined;
+      return here.portrait?.(seed, mine ? undefined : character, mine?.parts) ?? null;
+    } : undefined,
     terminal: terminal ?? undefined,
     place: {
       of(agentId) {
@@ -119,6 +148,20 @@ async function boot(): Promise<void> {
       },
       subscribe: (listener) => tower.subscribe(listener),
     },
+  });
+  const showAgent = (id: string): void => {
+    const at = tower.placements().get(id);
+    if (at && at.floorId !== tower.floorId()) void tower.goTo(at).then((ok) => ok && here.focusAgent(id)); else here.focusAgent(id);
+  };
+  people = mountCharactersUi({
+    agents: () => source.list(),
+    subscribe: (listener) => source.subscribe(listener),
+    portrait: (a) => here.portrait?.(a.appearanceSeed, undefined, a.parts) ?? null,
+    wallet: (id) => wallets.get(id),
+    custom: (id) => !!characterOf(tower.doc().characters, id),
+    save: (id, draft) => tower.setCharacter(id, draft),
+    show: showAgent,
+    talk: (id) => panel?.open(id),
   });
   map = mountBuildingUi(tower, editor.topSlot, editor.navSlot);
 
@@ -153,7 +196,7 @@ async function boot(): Promise<void> {
   const pushAgents = (): void => {
     const floorId = tower.floorId(), at = tower.placements();
     here.setAgents(source.list().filter((a) => a.status !== 'offline' && (at.get(a.id)?.floorId ?? floorId) === floorId).map((a): EditorAgent => ({
-      id: a.id, name: a.name, seed: a.appearanceSeed, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
+      id: a.id, name: a.name, seed: a.appearanceSeed, parts: a.parts, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
       roomId: at.get(a.id)?.roomId,
     })));
     const tags = roomTags(tower.doc(), floorId, tower.stats()), nextTags = JSON.stringify([floorId, tags]);
@@ -173,8 +216,15 @@ async function boot(): Promise<void> {
     }
   };
   tower.subscribe(pushAgents);
-  source.subscribe(() => tower.setAgents(source.list()));
-  tower.setAgents(source.list());
+  const everyone = (): void => {
+    // Pedido terminado vira moeda; quem está neste andar mostra na hora.
+    const paid = wallets.sync(source.list(), Date.now());
+    tower.setAgents(raw.list()); here.setEveryone?.(source.list());
+    for (const p of paid) here.showCoins?.(p.id, p.paid);
+    if (paid.length) people?.refresh();
+  };
+  source.subscribe(everyone);
+  everyone();
   bootEl.hidden = true;
 }
 

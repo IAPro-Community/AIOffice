@@ -85,6 +85,8 @@ export class Materials {
     m.color.setScalar(power);
     m.needsUpdate = true;
   }
+  /** O canvas da vista foi redesenhado. */
+  skyMoved(): void { const { map } = this.get('sky') as THREE.MeshBasicMaterial; if (map) map.needsUpdate = true; }
   setBrand(canvas: HTMLCanvasElement | null): void {
     const m = this.get('brand') as THREE.MeshStandardMaterial;
     m.map?.dispose();

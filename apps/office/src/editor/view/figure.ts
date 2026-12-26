@@ -2,7 +2,9 @@
 // Desenha pela folha de quadros do personagem; sem ela, pelo gerador herdado.
 import * as THREE from 'three';
 import { appearanceFromSeed, avatarCanvas, characterSprite, poseFrameCount, poseFrameDuration, type Appearance, type Dir, type HeldItem, type Pose } from '@aioffice/client/src/art/index.ts';
+import { partsKey, type AppearanceParts } from '@aioffice/shared/appearance.ts';
 import type { TimeOfDay } from '../model/scene.ts';
+import { costumeOf, type Season } from '../model/season.ts';
 import { animOf, facingOf, type Facing } from '../model/sheet.ts';
 import { sheetOf, topRow, type Frame } from './sheets.ts';
 import type { Stage } from './stage.ts';
@@ -27,16 +29,21 @@ export interface Act {
   t: number;
 }
 
-/** Quadros do gerador herdado, divididos entre quem tem a mesma semente. */
+/** Mesma semente e mesmas peças escolhidas: o mesmo boneco. */
+export const looksKey = (seed: number, parts?: AppearanceParts): string => `${seed}/${partsKey(parts)}`;
+
+/** Quadros do gerador herdado, divididos entre quem tem a mesma cara. */
 export class Wardrobe {
   private readonly tex = new Map<string, Frame>();
-  frame(seed: number, look: Appearance, dir: Dir, { pose, held, seated, t }: Pick<Act, 'pose' | 'held' | 'seated' | 't'>): Frame {
-    const f = Math.floor((t * 1000) / poseFrameDuration(pose)) % poseFrameCount(pose), key = `${seed}|${dir}${pose}${f}${held}${seated}`;
+  /** Natal e Halloween vestem todo mundo. */
+  season: Season = 'none';
+  frame(id: string, seed: number, look: Appearance, dir: Dir, { pose, held, seated, t }: Pick<Act, 'pose' | 'held' | 'seated' | 't'>): Frame {
+    const f = Math.floor((t * 1000) / poseFrameDuration(pose)) % poseFrameCount(pose), costume = costumeOf(this.season, seed), key = `${id}|${dir}${pose}${f}${held}${seated}${costume ?? ''}`;
     let e = this.tex.get(key);
-    if (!e) { const sp = characterSprite({ appearance: look, dir, pose, frame: f, held, seated }); e = { map: pixelTexture(sp.canvas), w: sp.canvas.width, h: sp.canvas.height, ax: sp.ax, ay: sp.ay, top: topRow(sp.canvas), k: SCALE }; this.tex.set(key, e); }
+    if (!e) { const sp = characterSprite({ appearance: look, dir, pose, frame: f, held, seated, ...(costume ? { costume } : {}) }); e = { map: pixelTexture(sp.canvas), w: sp.canvas.width, h: sp.canvas.height, ax: sp.ax, ay: sp.ay, top: topRow(sp.canvas), k: SCALE }; this.tex.set(key, e); }
     return e;
   }
-  drop(seed: number): void { for (const [k, f] of this.tex) if (k.startsWith(`${seed}|`)) { f.map.dispose(); this.tex.delete(k); } }
+  drop(id: string): void { for (const [k, f] of this.tex) if (k.startsWith(`${id}|`)) { f.map.dispose(); this.tex.delete(k); } }
 }
 
 export class Figure {
@@ -47,14 +54,15 @@ export class Figure {
   /** Parte do corpo à vista: a porta do elevador abrindo ou fechando. */
   mask = 1;
   private look: Appearance;
+  private id: string;
   private facing: Facing | undefined;
 
-  constructor(private readonly group: THREE.Group, private readonly wardrobe: Wardrobe, shadow: { geo: THREE.BufferGeometry; mat: THREE.Material }, private seed: number, public character?: string) {
-    this.look = appearanceFromSeed(seed);
+  constructor(private readonly group: THREE.Group, private readonly wardrobe: Wardrobe, shadow: { geo: THREE.BufferGeometry; mat: THREE.Material }, private seed: number, public character?: string, parts?: AppearanceParts) {
+    this.look = appearanceFromSeed(seed, { parts }); this.id = looksKey(seed, parts);
     this.blob = new THREE.Mesh(shadow.geo, shadow.mat);
     group.add(this.mesh, this.blob);
   }
-  reseed(seed: number): void { this.seed = seed; this.look = appearanceFromSeed(seed); }
+  dress(seed: number, parts?: AppearanceParts): void { this.seed = seed; this.look = appearanceFromSeed(seed, { parts }); this.id = looksKey(seed, parts); }
 
   show(a: Act, v: Look): void {
     const e = this.frameOf(a, v), m = this.mesh, mat = m.material, h = e.h * e.k * v.stretch;
@@ -72,7 +80,7 @@ export class Figure {
     const rel = Math.atan2(a.face[0], a.face[1]) - v.yaw, sheet = this.character ? sheetOf(this.character) : null;
     if (sheet) { this.facing = a.toYou ? 'S' : facingOf(rel, this.facing); return sheet.frame(this.facing, animOf(a.pose, a.seated), a.t); }
     const c = Math.cos(rel), s = Math.sin(rel);
-    return this.wardrobe.frame(this.seed, this.look, a.toYou ? 'down' : Math.abs(c) >= Math.abs(s) * 0.9 ? (c > 0 ? 'down' : 'up') : s > 0 ? 'right' : 'left', a);
+    return this.wardrobe.frame(this.id, this.seed, this.look, a.toYou ? 'down' : Math.abs(c) >= Math.abs(s) * 0.9 ? (c > 0 ? 'down' : 'up') : s > 0 ? 'right' : 'left', a);
   }
   /** Mostra só a faixa do meio do boneco: é o vão da porta que abre ou fecha. */
   clip(m: number): void {
@@ -86,9 +94,9 @@ export class Figure {
 }
 
 /** Rosto para o painel. Sempre um canvas novo: quem recebe pode pôr na página e estilizar. A folha que chega depois troca o desenho nele mesmo. */
-export function portrait(seed: number, character?: string): HTMLCanvasElement {
+export function portrait(seed: number, character?: string, parts?: AppearanceParts): HTMLCanvasElement {
   const out = document.createElement('canvas'), paint = (src: HTMLCanvasElement): void => { out.width = src.width; out.height = src.height; out.getContext('2d')!.drawImage(src, 0, 0); };
   const sheet = character ? sheetOf(character, () => { const s = sheetOf(character); if (s) paint(s.bust(2)); }) : null;
-  paint(sheet ? sheet.bust(2) : avatarCanvas(seed, { scale: 3 }));
+  paint(sheet ? sheet.bust(2) : avatarCanvas(seed, { scale: 3, ...(parts ? { parts } : {}) }));
   return out;
 }

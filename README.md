@@ -20,6 +20,8 @@ Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D
 | Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | pronto na `main`, entra na próxima versão (a 3.0.0 publicada não tem); vem desligado, liga no menu Recursos |
 | Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | pronto na `main`, entra na próxima versão; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
 | Linha de comando (`aioffice status`, `agents`, `quotas`, `send`) | pronta na `main`, entra na próxima versão |
+| Cenários de época (12, por data e horário ou fixos) e sons do escritório | prontos na `main`, entram na próxima versão. Os sons vêm desligados |
+| Personagens: nome e aparência de cada agente, personalidade, carteira de moedas de brincadeira e jokenpô entre quem está livre | prontos na `main`, entram na próxima versão |
 | Operação do dia: fila de atenção, faixa de atividade, ajuda rápida, busca e filtros na lista de agentes, modelos de fluxo | pronta na `main`, entra na próxima versão. Avisos do sistema vêm desligados |
 | Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
 | Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
@@ -272,6 +274,24 @@ Limites conhecidos:
   Contrato: `apps/office/src/app/contracts.ts`.
 - A central guarda o documento do escritório sem interpretar o conteúdo. Contrato: `packages/protocol/src/api.ts`.
 - Agentes, eventos, comandos e recibos: `packages/protocol/src/agents.ts`.
+
+## Cenário, sons e personagens
+
+Tudo no menu **Mais opções** (☰) da barra de cima.
+
+- **Cenário**: Original, Jardim, Pôr do sol, Aurora, Natal, Halloween, Ano-Novo, Carnaval, Páscoa, Dia dos Namorados,
+  Festa Junina e Independência. Em "Automático" troca pelas datas comemorativas e pelo horário (amanhecer, dia, fim de
+  tarde, noite), com o relógio do aparelho. Aparece no modo Ver. A escolha fica guardada nesta cópia do programa.
+- **Sons**: gerados no próprio programa, sem arquivo de áudio, com volume. Vêm desligados. Com a janela escondida toca
+  só o aviso de "precisa de você".
+- **Personagens**: lista dos agentes com a ficha de cada um. "Editar" muda nome, pele, cabelo, barba, olhos, roupa,
+  sapatos e acessório. O nome e a aparência ficam gravados no prédio (campo `characters`), então valem na cena, na
+  lista de agentes e depois de reabrir. Sessão nova do mesmo projeto herda o personagem da anterior.
+- **Personalidade e carteira**: cada agente tem traços, bordão, amizades e rivalidades. As moedas são de brincadeira:
+  cada pedido terminado paga 5 e o jokenpô entre quem está livre faz elas trocarem de mãos. A carteira fica nesta
+  cópia do programa e não vale nada fora dela.
+- Código: `apps/office/src/editor/{model,view}/{season,sound}.ts`, `editor/ui/scenepages.ts`, `app/characters*.ts` e
+  `apps/office/src/social`.
 
 ## Operação do dia
 
