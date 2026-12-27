@@ -4,7 +4,7 @@
   "main": "apps/desktop/bootstrap.cjs",
   "private": true,
   "type": "module",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "AIOffice: escritório 3D que você monta e mobília, com os agentes de IA trabalhando dentro e uma sala de controle para falar com eles",
   "license": "MIT",
   "repository": {

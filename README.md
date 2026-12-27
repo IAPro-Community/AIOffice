@@ -17,12 +17,12 @@ Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D
 | Cotas das IAs na parede e no painel | pronto |
 | Aplicativo de computador com atualização | pronto (Windows e Linux; macOS depende de assinatura Apple) |
 | Extensão do Chrome: painel lateral, notificações, cotas e conversa | pronta; quem tinha a da 2.x mantém as preferências |
-| Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | pronto na `main`, entra na próxima versão (a 3.0.0 publicada não tem); vem desligado, liga no menu Recursos |
-| Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | pronto na `main`, entra na próxima versão; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
-| Linha de comando (`aioffice status`, `agents`, `quotas`, `send`) | pronta na `main`, entra na próxima versão |
-| Cenários de época (12, por data e horário ou fixos) e sons do escritório | prontos na `main`, entram na próxima versão. Os sons vêm desligados |
-| Personagens: nome e aparência de cada agente, personalidade, carteira de moedas de brincadeira e jokenpô entre quem está livre | prontos na `main`, entram na próxima versão |
-| Operação do dia: fila de atenção, faixa de atividade, ajuda rápida, busca e filtros na lista de agentes, modelos de fluxo | pronta na `main`, entra na próxima versão. Avisos do sistema vêm desligados |
+| Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | na 3.0.1; vem desligado, liga no menu Recursos |
+| Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | na 3.0.1; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
+| Linha de comando (`aioffice status`, `agents`, `quotas`, `send`) | na 3.0.1 |
+| Cenários de época (12, por data e horário ou fixos) e sons do escritório | na 3.0.1. Os sons vêm desligados |
+| Personagens: nome e aparência de cada agente, personalidade, carteira de moedas de brincadeira e jokenpô entre quem está livre | na 3.0.1 |
+| Operação do dia: fila de atenção, faixa de atividade, ajuda rápida, busca e filtros na lista de agentes, modelos de fluxo | na 3.0.1. Avisos do sistema vêm desligados |
 | Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
 | Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
 
@@ -37,9 +37,9 @@ A 3.x é um programa novo que chega pelo atualizador que você já tem.
 | Ferramentas instaladas pela 2.x (Claude Code, Codex) | a 3.x encontra e usa as que já estão na pasta de dados, sem copiar nem alterar |
 | Arquivos e configurações da 2.x | ficam intactos; a 3.x grava só na subpasta `office3` |
 | Escritórios 2D | não são convertidos (o escritório agora é 3D e se monta de novo) |
-| Terminal interativo | não está na 3.0.0; volta na versão seguinte, dentro do escritório, só para o Claude Code. Vem desligado (menu Recursos) |
-| Acesso por rede | não está na 3.0.0; na versão seguinte entra o acesso pelo celular: página própria, pareada por código, sem abrir a central para a rede. Vem desligado |
-| Linha de comando | a da 2.x era a do Maestro e não volta. Depois da 3.0.0 a 3.x ganha a sua, menor: `aioffice status`, `agents`, `quotas` e `send` |
+| Terminal interativo | na 3.0.1 volta dentro do escritório, só para o Claude Code. Vem desligado (menu Recursos) |
+| Acesso por rede | na 3.0.1 entra o acesso pelo celular: página própria, pareada por código, sem abrir a central para a rede. Vem desligado |
+| Linha de comando | a da 2.x era a do Maestro e não volta. A 3.x tem a sua: `aioffice status`, `agents`, `quotas`, `send`, `maestro` e `integrations` |
 | Instalação automática das ferramentas (Claude Code, Codex) | ainda não existe na 3.x; ela usa as que já estão instaladas |
 
 ## Rodar a partir do código

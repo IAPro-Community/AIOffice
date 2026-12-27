@@ -4,6 +4,10 @@ All notable changes to AIOffice will be documented in this file.
 
 ## [Não lançado]
 
+## [v3.0.1] - 2026-12-27
+
+Primeira versão da linha 3.x para quem está na 2.4.7: a atualização sai de dentro do aplicativo e mantém os dados.
+
 ### Adicionado
 
 - Terminal do Claude Code dentro do escritório, em abas, com cores e redimensionamento. "Abrir no terminal" no painel de um agente traz a conversa dele para a tela. Vem desligado; liga no menu Recursos.
