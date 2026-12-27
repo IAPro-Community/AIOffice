@@ -4,7 +4,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell, utility
 import electronUpdater from 'electron-updater';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
+import { canListen, HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
+import { dumpResult, dumpScript, placeResult, placeScript, readWindowPort, releasePreviousHub, windowMove, writeWindowPort } from './port-memory.mjs';
 import { CARRY_PAGE, carryMarkerFile, previousPorts, readResult, readScript, translatePrevious, writeScript } from './previous-browser.mjs';
 import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
 import { effectiveFeatures, featureEnvironment, featureQuestion, FEATURE_NAMES, readFeatures, settingsFile, writeFeatures } from './settings.mjs';
@@ -100,11 +101,19 @@ async function startHub() {
   if (!existsSync(entry)) throw new Error('A central do AIOffice não foi encontrada no aplicativo. Monte o projeto com npm run build.');
   if (!existsSync(appFile(join('apps', 'office', 'dist', 'index.html')))) throw new Error('A tela do AIOffice não foi encontrada no aplicativo. Monte o projeto com npm run build.');
   hubExit = undefined;
-  const port = await pickHubPort(process.env);
+  const userData = app.getPath('userData');
+  // A pasta de dados padrão é só deste aplicativo (uma janela por perfil); uma pasta escolhida por fora pode ter outro dono.
+  if (!(typeof process.env.AIOFFICE_V3_DATA === 'string' && process.env.AIOFFICE_V3_DATA.trim())) {
+    const left = await releasePreviousHub({ dataDir: hubDataDir(userData, process.env), canListen }).catch(() => ({ state: 'none' }));
+    if (left.state === 'released') writeLog('warn', `A central da última vez tinha ficado ligada na porta ${left.port}; saiu a pedido e devolveu a porta.`);
+    if (left.state === 'stuck') writeLog('warn', `A central da última vez ficou ligada na porta ${left.port} e não saiu a tempo; o aplicativo abre em outra porta.`);
+  }
+  // Volta para a porta da última vez quando dá: a janela guarda as escolhas da pessoa presas ao endereço.
+  const port = await pickHubPort(process.env, HUB_HOST, readWindowPort(userData)?.port);
   // Programas que o AIOffice 2.x baixou continuam valendo: a central recebe só as pastas, lidas sem alterar nada.
-  const toolDirs = legacyToolDirs(app.getPath('userData'));
+  const toolDirs = legacyToolDirs(userData);
   if (toolDirs.length) writeLog('info', `Ferramentas herdadas do AIOffice 2.x: ${toolDirs.length} pasta(s).`);
-  const env = hubEnvironment({ userDataDir: app.getPath('userData'), port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs });
+  const env = hubEnvironment({ userDataDir: userData, port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs });
   mkdirSync(env.AIOFFICE_V3_DATA, { recursive: true, mode: 0o700 });
   hub = utilityProcess.fork(appFile(join('apps', 'desktop', 'hub-service.mjs')), [entry], {
     env,
@@ -183,20 +192,33 @@ async function hubJson(path) {
 }
 
 /**
- * Primeira abertura depois de vir da 2.x: traz o que a janela antiga guardava (ordem das salas e dos agentes,
- * jeito da cena, sons e carteiras). A 2.x abria a tela em outro endereço, então a 3.x não enxergava nada disso.
- * Uma janela escondida abre uma página em branco, respondida aqui mesmo, no endereço antigo e depois no novo:
- * lê de um, grava no outro só o que ainda está vazio. Nada da 2.x é alterado e nenhuma porta é aberta.
- * Devolve a função que fecha a janela escondida; ela só pode ser chamada depois que a janela principal existir.
+ * O que a janela guarda (ordem das salas e dos agentes, jeito da cena, sons, carteiras, rascunhos) fica preso ao
+ * endereço em que a tela abriu. Aqui isso acompanha a pessoa em dois casos:
+ * 1. a porta da central mudou desde a última vez: o endereço novo fica igual ao da última vez;
+ * 2. primeira abertura depois da 2.x: o que a janela antiga guardava é convertido e entra só onde está vazio.
+ * Uma janela escondida abre uma página em branco, respondida aqui mesmo, num endereço e depois no outro.
+ * Nenhuma porta é aberta e nada da 2.x é alterado. Devolve a função que fecha a janela escondida; ela só pode
+ * ser chamada depois que a janela principal existir.
  */
-async function carryPreviousBrowser() {
+async function carryWindowMemory() {
+  const nothing = () => undefined;
+  if (SMOKE) return nothing;
   const userData = app.getPath('userData');
+  const current = Number(new URL(hubUrl).port);
+  const move = windowMove(readWindowPort(userData), current);
+  const remember = (memo) => {
+    try { writeWindowPort(userData, memo); } catch (error) { writeLog('warn', `Não deu para anotar a porta da janela: ${error instanceof Error ? error.message : String(error)}`); }
+  };
+  if (move.mode === 'first') remember({ port: current });
+  const moving = move.mode === 'mirror' || move.mode === 'fill';
   const marker = carryMarkerFile(userData);
-  if (SMOKE || existsSync(marker) || !existsSync(join(userData, 'habblaud'))) return () => undefined;
-  let envText = '';
-  try { envText = readFileSync(join(userData, '.env'), 'utf8'); } catch { /* a 2.x só cria esse arquivo quando alguém muda uma opção */ }
-  const ports = previousPorts(envText, Number(new URL(hubUrl).port));
-  if (!ports.length) return () => undefined;
+  let ports = [];
+  if (!existsSync(marker) && existsSync(join(userData, 'habblaud'))) {
+    let envText = '';
+    try { envText = readFileSync(join(userData, '.env'), 'utf8'); } catch { /* a 2.x só cria esse arquivo quando alguém muda uma opção */ }
+    ports = previousPorts(envText, current);
+  }
+  if (!moving && !ports.length) return nothing;
   const store = session.defaultSession;
   const blank = '<!doctype html><meta charset="utf-8"><title>AIOffice</title>';
   store.protocol.handle('http', (request) => {
@@ -210,35 +232,60 @@ async function carryPreviousBrowser() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const close = () => { if (!window.isDestroyed()) window.destroy(); };
-  const work = async () => {
+  const page = async (origin, script) => {
+    await window.loadURL(`${origin}${CARRY_PAGE}`);
+    return window.webContents.executeJavaScript(script);
+  };
+  const follow = async () => {
+    const values = dumpResult(await page(`http://${HUB_HOST}:${move.from}`, dumpScript()));
+    const found = Object.keys(values).length;
+    // Endereço antigo vazio: não há o que trazer, e o novo fica como está.
+    const placed = found ? placeResult(await page(hubUrl, placeScript(values, move.mode))) : { written: 0, removed: 0, failed: [] };
+    if (placed.failed.length) throw new Error(`${placed.failed.length} item(ns) não couberam`);
+    remember({ port: current });
+    writeLog('info', `A porta da central mudou de ${move.from} para ${current}; a memória da janela veio junto: ${found} item(ns), ${placed.written} gravado(s), ${placed.removed} retirado(s).`);
+  };
+  const fromPrevious = async () => {
     let previous = {};
     let from;
     for (const port of ports) {
-      await window.loadURL(`http://${HUB_HOST}:${port}${CARRY_PAGE}`);
-      previous = readResult(await window.webContents.executeJavaScript(readScript()));
+      previous = readResult(await page(`http://${HUB_HOST}:${port}`, readScript()));
       if (Object.keys(previous).length) { from = port; break; }
     }
     let written = [];
     if (from !== undefined) {
       const [agents, building] = await Promise.all([hubJson('/api/agents'), hubJson('/api/building')]);
       const values = translatePrevious(previous, { agents: agents?.agents, characters: building?.doc?.characters });
-      if (Object.keys(values).length) {
-        await window.loadURL(`${hubUrl}${CARRY_PAGE}`);
-        written = JSON.parse(await window.webContents.executeJavaScript(writeScript(values)));
-      }
+      if (Object.keys(values).length) written = JSON.parse(await page(hubUrl, writeScript(values)));
     }
     mkdirSync(dirname(marker), { recursive: true, mode: 0o700 });
     writeFileSync(marker, `${JSON.stringify({ at: new Date().toISOString(), found: Object.keys(previous), written }, null, 2)}\n`, { mode: 0o600 });
     writeLog('info', `Bagagem da janela da 2.x: ${Object.keys(previous).length} item(ns) encontrado(s), ${written.length} trazido(s).`);
   };
-  let timer;
+  const deadline = Date.now() + CARRY_TIMEOUT_MS;
+  const attempt = async (work) => {
+    let timer;
+    try {
+      await Promise.race([work(), new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('demorou demais')), Math.max(1, deadline - Date.now())); })]);
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
-    await Promise.race([work(), new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('demorou demais')), CARRY_TIMEOUT_MS); })]);
-  } catch (error) {
-    // Sem aviso gravado: tenta de novo na próxima abertura. O aplicativo abre do mesmo jeito.
-    writeLog('warn', `Não deu para trazer agora o que a janela da 2.x guardava: ${error instanceof Error ? error.message : String(error)}`);
+    let failure = moving ? await attempt(follow) : undefined;
+    if (failure) {
+      // A memória continua no endereço antigo. Na próxima abertura nesta porta entra só o que faltar, sem passar por cima.
+      remember({ port: move.from, failedTo: current });
+      writeLog('warn', `A porta da central mudou de ${move.from} para ${current} e não deu para trazer a memória da janela agora: ${failure}`);
+    } else if (ports.length) {
+      failure = await attempt(fromPrevious);
+      // Sem aviso gravado: tenta de novo na próxima abertura. O aplicativo abre do mesmo jeito.
+      if (failure) writeLog('warn', `Não deu para trazer agora o que a janela da 2.x guardava: ${failure}`);
+    }
   } finally {
-    clearTimeout(timer);
     try { store.protocol.unhandle('http'); } catch { /* já estava solto */ }
   }
   return close;
@@ -578,7 +625,7 @@ if (!hasSingleInstance) {
     installApplicationMenu();
     setupIpc();
     await startHub();
-    const closeCarry = await carryPreviousBrowser().catch(() => () => undefined);
+    const closeCarry = await carryWindowMemory().catch(() => () => undefined);
     createMainWindow();
     // Só agora: fechar a única janela aberta encerraria o aplicativo.
     closeCarry();

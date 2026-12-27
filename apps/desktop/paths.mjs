@@ -85,7 +85,7 @@ export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [] }) {
   };
 }
 
-function canListen(port, host) {
+export function canListen(port, host = HUB_HOST) {
   return new Promise((done) => {
     const probe = createServer();
     probe.once('error', () => done(false));
@@ -106,12 +106,14 @@ function anyFreePort(host) {
 
 /**
  * Porta da central. Uma porta pedida de propósito é respeitada (se estiver ocupada, a central avisa).
- * Sem pedido, usa a padrão quando está livre; senão a próxima livre da faixa em que a extensão do Chrome
- * procura (4850 a 4859); e só então outra qualquer, para o aplicativo abrir de qualquer jeito.
+ * Sem pedido, volta para a da última vez (`last`) se ela for da faixa e estiver livre, porque a janela guarda
+ * as escolhas da pessoa presas ao endereço. Senão usa a padrão; senão a próxima livre da faixa em que a extensão
+ * do Chrome procura (4850 a 4859); e só então outra qualquer, para o aplicativo abrir de qualquer jeito.
  */
-export async function pickHubPort(env = {}, host = HUB_HOST) {
+export async function pickHubPort(env = {}, host = HUB_HOST, last = undefined) {
   const asked = configuredPort(env.AIOFFICE_V3_PORT, 0);
   if (asked) return asked;
+  if (Number.isInteger(last) && last >= HUB_PORT_DEFAULT && last < HUB_PORT_DEFAULT + HUB_PORT_RANGE && await canListen(last, host)) return last;
   for (let port = HUB_PORT_DEFAULT; port < HUB_PORT_DEFAULT + HUB_PORT_RANGE; port += 1) {
     if (await canListen(port, host)) return port;
   }

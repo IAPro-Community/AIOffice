@@ -1,5 +1,18 @@
 # WORKLOG — AIOffice
 
+## 2026-12-26 | AiOffice 3.x | Porta da central: volta para a mesma, central esquecida sai a pedido e a memória da janela acompanha (A15) (Arquiteto, canal AiOffice)
+- Problema: a tela guarda as escolhas da pessoa (ordem das salas e dos agentes, cena, sons, carteiras, rascunhos) no armazenamento da janela, preso ao endereço `127.0.0.1:<porta>`. Se a 3.x abrisse em outra porta (outra central ou outro programa na 4850), a janela nascia vazia. E a 3.x não tirava do caminho uma central dela mesma que tivesse ficado ligada.
+- Medido antes de mexer: no Linux, matar o aplicativo à força derruba a central junto em menos de 1 s e a porta fica livre. Central esquecida por queda não aparece assim; o risco de verdade é a porta mudar.
+- Feito, só em `apps/desktop`, sem dependência nova e sem mandar sinal a processo nenhum:
+  - `paths.mjs`: `pickHubPort` volta para a porta da última vez quando ela está livre e na faixa que a extensão procura. `canListen` exportada.
+  - `port-memory.mjs` (novo): nota `office3/window-port.json` com a porta em que a janela guardou as coisas; aviso `office3/desktop-hub.json` (pid, porta e senha de uma partida só, modo 0600) e pedido `office3/desktop-hub.stop`; decisão do que fazer com a memória (`windowMove`) e os textos que leem e gravam o armazenamento.
+  - `hub-service.mjs`: a central aberta pelo aplicativo deixa o aviso, apaga na saída e sai sozinha quando encontra o pedido com a senha dela.
+  - `main.mjs`: antes de escolher a porta, `releasePreviousHub` olha o aviso (só na pasta de dados padrão): central morta ou porta livre, limpa; porta ocupada por outra coisa, não toca; central nossa ligada, pede a saída e espera até 6 s. `carryWindowMemory` (no lugar de `carryPreviousBrowser`): se a porta mudou, a janela escondida lê o endereço da última vez e deixa o novo igual, só nas chaves do AIOffice; depois roda a bagagem da 2.x se ainda faltar. Falhou: fica anotado e na próxima abertura entra só o que faltar. Prazo total de 8 s; o aplicativo abre do mesmo jeito.
+  - `electron-builder.config.cjs`: `port-memory.mjs` e `paths.mjs` também fora do pacote compactado, porque a central os carrega do disco. `desktop:verify` confere a sintaxe do arquivo novo.
+- 9 testes novos (8 em `test/port-memory.test.mjs`, 1 em `test/paths.test.mjs`), um deles com uma central de mentira ligada de verdade e encerrada pelo pedido.
+- Ensaios: as janelas de ensaio apareciam na tela do Fernando; o roteiro (`porta.mjs`, fora do repositório) passou a abrir o aplicativo fora da tela.
+- Sem commit de versão, sem etiqueta, sem release. Instalação 2.4.7 e pastas de dados intactas.
+
 ## 2026-12-26 | AiOffice 3.x | Subida de verdade da 2.4.7 para a 3.x ensaiada; bagagem da janela antiga (Arquiteto, canal AiOffice)
 - Ensaio que faltava: a 2.4.7 publicada (DEB oficial, aberto como pasta solta, como nesta máquina) rodou num perfil descartável com 3 sessões fictícias; dentro dela dei apelido a uma sala, criei personagem, mudei a ordem das salas e dos agentes, escolhi cenário, liguei o som e deixei saldos na carteira. Depois troquei a pasta do programa pela 3.x, guardando a 2.4.7 em `aioffice.anterior`, com o mesmo perfil.
 - Resultado antes da correção: nomes das sessões, apelido da sala e personagem chegaram (trabalho do Agentes na central). Ordem das salas, ordem dos agentes, carteira e escolhas de cena e som **não** chegaram. Causa: a 2.x guarda isso no armazenamento da janela, preso ao endereço `127.0.0.1:<porta da 2.x>`; a 3.x abre em outra porta e a janela nova nasce vazia.

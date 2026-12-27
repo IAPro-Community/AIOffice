@@ -1,5 +1,21 @@
 # VERIFY — AIOffice
 
+## 2026-12-26 | AiOffice 3.x | Porta da central: volta para a mesma, central esquecida sai a pedido e a memória da janela acompanha (A15) (Arquiteto, canal AiOffice)
+- `npm run desktop:verify`: saída 0. Extensão 51/51, central 162/162, tela 369/369 (34 arquivos), central compilada 1/1, aplicativo 74/74 (65 + 9 novos). **657 testes, 0 falhas, 0 pulados.** DEB gerado com saída 0.
+- Ensaio no aplicativo empacotado (DEB deste estado, pasta e perfil temporários, 5 agentes de exemplo), dentro de uma rede isolada só do ensaio, para não disputar as portas 4850 e 4851 do computador:
+  - Perfil novo: abriu na 4850; nota com a porta e aviso da central gravados; 0 erros na página. Na tela: nomes desligados, cenário trocado; carteira com saldo marcado.
+  - Fechar e abrir: mesma porta, aviso da central apagado na saída, nenhuma mudança anotada, escolhas no lugar.
+  - 4850 tomada por outro programa (que não é central): abriu na 4851 com "A porta da central mudou de 4850 para 4851; a memória da janela veio junto". Na tela e no armazenamento: nomes desligados, cenário e saldo iguais. Uma chave de outro programa no endereço antigo não foi copiada.
+  - Reabrir com a 4850 ainda tomada: 4851 de novo, sem nova mudança. 4850 liberada: continuou na 4851.
+  - Mudanças feitas na 4851 (movimento "Animada", cenário, saldo, uma chave a mais) e 4851 tomada: abriu na 4850 igual à 4851 (3 itens gravados). Chave retirada na 4850 e volta para a 4851: 1 item retirado, o resto igual. A chave de outro programa na 4850 continuou lá.
+  - Central esquecida de mentira (a central do pacote ligada sozinha na 4851, com a pasta de dados do aplicativo): ao abrir, "A central da última vez tinha ficado ligada na porta 4851; saiu a pedido e devolveu a porta."; o processo saiu, o aplicativo abriu na 4851 em 0,8 s, escolhas no lugar.
+  - Morte à força do aplicativo: 0 processos e nenhuma porta em uso 1,5 s depois; o aviso velho ficou; ao reabrir, mesma porta, aviso novo, nenhuma linha de central esquecida, 0 erros na página.
+  - Registro do ensaio inteiro (15 aberturas): 0 erros; aviso só o da central esquecida. Aberturas de 0,6 a 2,6 s.
+- Um susto no ensaio, conferido: numa das voltas o cenário apareceu como "Natal". O histórico de gravações do perfil mostra que a troca foi feita na tela, na porta de origem, antes da mudança, com a janela de ensaio visível na tela do computador; a mudança copiou o que havia. Refiz a sequência duas vezes (uma com a janela fora da tela) e não se repetiu.
+- Varredura do que muda: sem e-mail, caminho pessoal ou segredo.
+- **Não conferido:** Windows, macOS e AppImage; uma central esquecida de verdade (no Linux ela não sobra quando o aplicativo morre; foi imitada); central esquecida que não responde ao pedido dentro de 6 s (só no teste automático); dados de verdade do Fernando.
+- Portas 4747, 4850 e 4851 do computador não usadas. Central de aceite e instalação 2.4.7 com seus dados não tocadas. Perfil temporário apagado.
+
 ## 2026-12-26 | AiOffice 3.x | Subida de verdade da 2.4.7 para a 3.x ensaiada; bagagem da janela antiga (Arquiteto, canal AiOffice)
 - `npm run desktop:verify`: saída 0. Extensão 51/51, central 162/162, tela 369/369 (34 arquivos), central compilada 1/1, aplicativo 65/65 (57 + 8 novos). **648 testes, 0 falhas, 0 pulados.** DEB gerado com saída 0.
 - Ensaio 1, pacote 3.x de antes da correção, perfil descartável com a 2.4.7 publicada: aplicativo abriu ("Starting AIOffice 3.0.0", cópia em pasta), 0 erros na página. Chegaram 3 nomes de sessão, o apelido da sala e o personagem. Não chegaram ordem das salas, ordem dos agentes, carteira (todos em 100) e cena e som (nenhuma chave no endereço novo). Arquivos da 2.x iguais byte a byte antes e depois.

@@ -35,6 +35,9 @@ module.exports = {
     'apps/hub/package.json',
     'apps/office/dist/**/*',
     'apps/desktop/hub-service.mjs',
+    // O que o processo auxiliar importa precisa estar no disco ao lado dele.
+    'apps/desktop/port-memory.mjs',
+    'apps/desktop/paths.mjs',
     // Terminal interativo: a central carrega estas três peças do disco, e a node-pty traz um binário.
     'node_modules/node-pty/**/*',
     'node_modules/@xterm/headless/**/*',
@@ -49,6 +52,7 @@ module.exports = {
     'apps/desktop/preload.cjs',
     'apps/desktop/hub-service.mjs',
     'apps/desktop/paths.mjs',
+    'apps/desktop/port-memory.mjs',
     'apps/desktop/previous-browser.mjs',
     'apps/desktop/security.mjs',
     'apps/desktop/settings.mjs',

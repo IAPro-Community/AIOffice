@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import test from 'node:test';
 import {
-  configuredPort, DATA_FOLDER, HUB_PORT_DEFAULT, HUB_PORT_RANGE, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort,
+  canListen, configuredPort, DATA_FOLDER, HUB_HOST, HUB_PORT_DEFAULT, HUB_PORT_RANGE, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort,
 } from '../paths.mjs';
 
 test('the hub data lives in its own folder inside the application data, next to the 2.x files', () => {
@@ -188,4 +188,23 @@ test('only the AIOffice hub counts as a healthy answer', () => {
   assert.equal(isHubHealth({ ok: false, name: 'aioffice-hub' }), false);
   assert.equal(isHubHealth(undefined), false);
   assert.equal(isHubHealth('ok'), false);
+});
+
+test('the app goes back to the port of last time when it is free and in the range the extension looks at', async (t) => {
+  const free = [];
+  for (let port = HUB_PORT_DEFAULT; port < HUB_PORT_DEFAULT + HUB_PORT_RANGE && free.length < 2; port += 1) if (await canListen(port)) free.push(port);
+  if (free.length < 2) { t.skip('menos de duas portas livres na faixa nesta máquina'); return; }
+  const [first, second] = free;
+  assert.equal(await pickHubPort({}), first);
+  assert.equal(await pickHubPort({}, HUB_HOST, second), second);
+  assert.equal(await pickHubPort({ AIOFFICE_V3_PORT: '4999' }, HUB_HOST, second), 4999, 'a port asked on purpose still wins');
+  assert.equal(await pickHubPort({}, HUB_HOST, 5999), first, 'a port outside the range is not followed');
+  assert.equal(await pickHubPort({}, HUB_HOST, Number.NaN), first);
+  const holder = createServer();
+  await new Promise((done, fail) => holder.once('error', fail).listen(second, HUB_HOST, done));
+  try {
+    assert.equal(await pickHubPort({}, HUB_HOST, second), first, 'a busy port of last time falls back to the usual order');
+  } finally {
+    await new Promise((done) => holder.close(done));
+  }
 });

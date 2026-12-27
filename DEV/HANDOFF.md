@@ -1,5 +1,13 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.x | Porta da central: volta para a mesma, central esquecida sai a pedido e a memória da janela acompanha (A15) (Arquiteto, canal AiOffice)
+- A15 fechado no que dá para conferir aqui: a 3.x volta para a porta da última vez, tira do caminho uma central dela mesma que tenha ficado ligada (a pedido, sem matar processo) e, se a porta mudar mesmo assim, a memória da janela vai junto. O limite que eu tinha deixado no A12 ("se a 3.x abrir em outra porta a janela nasce vazia") acabou.
+- **Design e 3D:** chave nova no armazenamento da janela precisa começar com `aioffice3.`, `aioffice-`, `aioffice.` ou `habblaud.` para acompanhar a mudança de porta. Outro prefixo fica para trás. A lista está em `apps/desktop/port-memory.mjs` (`WINDOW_KEY_PREFIXES`).
+- **Agentes:** nada muda na central. O aviso e o pedido de saída ficam no invólucro `apps/desktop/hub-service.mjs`, só quando é o aplicativo que liga a central. Central ligada por `npm run dev` ou pela linha de comando não deixa aviso e nunca é encerrada.
+- Vale saber: se duas portas forem usadas em vezes diferentes, vale a memória da última usada; a outra é igualada a ela na próxima mudança.
+- Lista do Arquiteto depois disto: 7 `tem`, 5 `parte`, 4 `falta` (A15 passou de `parte` para `tem`).
+- Próximo do Arquiteto: A9, A10, A11 e A7 com Agentes e Design; A13. A troca única da 2.4.7 instalada nesta máquina continua esperando o OK do Fernando.
+
 ## 2026-12-26 | AiOffice 3.x | Subida de verdade da 2.4.7 para a 3.x ensaiada; bagagem da janela antiga (Arquiteto, canal AiOffice)
 - A atualização a partir da 2.4.7 foi ensaiada com o pacote publicado. Depois da correção chegam à 3.x: nomes de sessão, apelidos de sala, personagens (central) e ordem das salas, ordem dos agentes, cena e som e carteira (janela). A12 segue em `parte` pelo que falta abaixo.
 - **Design:** paleta do painel (Mata e outras), aviso do navegador e painéis abertos da 2.x não têm igual na 3.x, então não vêm. Se entrarem na tela, a conversão está em `apps/desktop/previous-browser.mjs` (`translatePrevious`) e eu ligo.
