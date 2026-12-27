@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AIOffice — painel e notificações",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "minimum_chrome_version": "120",
   "description": "Acompanhe os agentes do AIOffice 3 no painel lateral do Chrome: atividade ao vivo, cotas, conversa e instruções.",
   "icons": {

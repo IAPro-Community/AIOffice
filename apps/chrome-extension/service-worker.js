@@ -16,7 +16,7 @@ import { normalizeCursors, normalizeFeed, normalizeOfficeSnapshot } from './offi
  * Versão deste arquivo, igual à do manifesto. O painel compara as duas: quando a pasta da extensão é trocada
  * com o Chrome fechado, o Chrome mantém o fundo antigo no ar até a extensão ser recarregada.
  */
-const BUILD = '3.0.0';
+const BUILD = '3.0.1';
 /** Formato do que fica guardado no navegador. A extensão 2.x não gravava este número. */
 const DATA_VERSION = 3;
 const MAX_SEEN_IDS = 800;
