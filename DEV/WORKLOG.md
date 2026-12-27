@@ -1,5 +1,10 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 publicada (Arquiteto, canal AiOffice)
+- `main` em `94231e6`, etiqueta `v3.0.1`, release publicada para Windows e Linux, com o OK do Fernando no cartão de confirmação (publicar, trocar o aplicativo dele e aceitar as 21 linhas abertas).
+- Aplicativo do Fernando trocado para a 3.0.1 em pasta de nome estável; 2.4.7 guardada ao lado.
+- Central de aceite antiga da porta 4850 (minha, de 26/12) parada: a linha de comando do aplicativo instalado falava com ela.
+
 ## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 preparada (Arquiteto, canal AiOffice)
 - Versão 3.0.1 nos pacotes, na extensão do Chrome e no `package-lock.json`; seção `[v3.0.1]` no `CHANGELOG.md`; `README.md` fala da 3.0.1. Os modelos das integrações seguem em 3.0.0 de propósito, para não refazer o que já está ligado.
 - Ramo `v301` com pedido de integração aberto; nada publicado, nenhuma etiqueta criada.

@@ -1,9 +1,11 @@
 # HANDOFF — AIOffice
 
-## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 pronta para publicar, esperando o OK do Fernando (Arquiteto, canal AiOffice)
-- **Estado:** `main` tem as integrações automáticas; o ramo `v301` tem só a troca de versão e passou no ensaio de publicação. Nenhuma etiqueta `v3*`, a 2.4.7 segue como a última versão publicada.
-- **Para publicar** (só com o OK do Fernando em cartão de confirmação): avançar `main` até o ramo `v301`, criar a etiqueta `v3.0.1`, esperar o fluxo publicar, conferir os arquivos e ensaiar a atualização de verdade saindo de uma cópia descartável da 2.4.7.
+## 2026-12-27 | AiOffice 3.x | 3.0.1 no ar e instalada na máquina do Fernando (Arquiteto, canal AiOffice)
+- **Estado:** release `v3.0.1` é a última; `main` em `94231e6` mais estas notas. Na máquina do Fernando o atalho abre a 3.0.1 em `~/.local/opt/aioffice`; voltar para a 2.4.7 é reapontar `~/.local/bin/aioffice` e a linha `Exec` de `~/.local/share/applications/aioffice.desktop` para `~/.local/opt/aioffice-2.4.7/aioffice`.
+- **Só o Fernando:** abrir o Codex, digitar `/hooks` e confiar nos dois ganchos do AIOffice, uma vez. Sem isso o Codex não chama os ganchos.
+- **Para a próxima versão:** a linha de comando escolhe a primeira central que responde entre 4850 e 4859; com outra central numa porta menor ela fala com a errada. Fazer a linha de comando preferir a central do próprio aplicativo (`desktop-hub.json`).
 - **Ao mudar de versão,** a extensão do Chrome muda junto (`manifest.json`, `package.json`, `BUILD` em `service-worker.js`); a verificação recusa versões diferentes.
+- **Segue aberto:** as 21 linhas da lista de paridade, aceitas por escrito para esta publicação; a próxima atualização (3.0.1 para a seguinte) trocando a pasta sozinha; Vite de teste na porta 4851, que não é meu.
 
 ## 2026-12-27 | AiOffice 3.x | Integrações ligadas sozinhas no aplicativo instalado, Codex junto (Arquiteto, canal AiOffice)
 - No aplicativo instalado as integrações ligam sozinhas ao abrir, Codex junto; a central avulsa segue só a pedido. Nada publicado: sem etiqueta `v3*`, sem release; a 2.4.7 segue sendo a versão pública.
