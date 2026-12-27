@@ -1,5 +1,10 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 pronta para publicar, esperando o OK do Fernando (Arquiteto, canal AiOffice)
+- **Estado:** `main` tem as integrações automáticas; o ramo `v301` tem só a troca de versão e passou no ensaio de publicação. Nenhuma etiqueta `v3*`, a 2.4.7 segue como a última versão publicada.
+- **Para publicar** (só com o OK do Fernando em cartão de confirmação): avançar `main` até o ramo `v301`, criar a etiqueta `v3.0.1`, esperar o fluxo publicar, conferir os arquivos e ensaiar a atualização de verdade saindo de uma cópia descartável da 2.4.7.
+- **Ao mudar de versão,** a extensão do Chrome muda junto (`manifest.json`, `package.json`, `BUILD` em `service-worker.js`); a verificação recusa versões diferentes.
+
 ## 2026-12-27 | AiOffice 3.x | Integrações ligadas sozinhas no aplicativo instalado, Codex junto (Arquiteto, canal AiOffice)
 - No aplicativo instalado as integrações ligam sozinhas ao abrir, Codex junto; a central avulsa segue só a pedido. Nada publicado: sem etiqueta `v3*`, sem release; a 2.4.7 segue sendo a versão pública.
 - **Um passo que é do Codex:** depois de ligado, o Codex mostra os dois ganchos do AIOffice como não confiados. A pessoa abre o Codex, digita `/hooks` e confia, uma vez. Se o comando do gancho mudar (aplicativo em outra pasta depois de uma atualização, ou modelos em versão nova), o Codex pede a confiança de novo.

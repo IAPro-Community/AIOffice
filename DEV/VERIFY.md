@@ -1,5 +1,11 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 preparada e pacotes do ensaio conferidos (Arquiteto, canal AiOffice)
+- **Verificação completa** (`npm run desktop:verify`, Linux) com a versão 3.0.1 em todos os pacotes e na extensão, saída 0: extensão 54/54, central 202/202, tela 437/437 em 42 arquivos, central compilada 1/1, aplicativo 118 de 119 com 1 pulado.
+- **Ensaio de publicação** (`workflow_dispatch` do `release-desktop.yml`, não publica nada) no ramo `v301`: os quatro trabalhos com sucesso (verificação no Windows, pacote Linux, pacote Windows, montagem dos arquivos). O teste de fumaça dos dois pacotes confirmou as integrações do OMP e do Antigravity ligando sozinhas ao abrir, desligadas depois de removidas e ligadas de novo sob pedido. O primeiro ensaio falhou porque a extensão do Chrome ainda estava em 3.0.0; corrigido.
+- **Pacote Linux do ensaio (DEB 3.0.1) aberto de uma pasta de usuário**, casa descartável e ferramentas de mentira: `auto-app.mjs` e `auto-migrado.mjs` com saída 0 e os mesmos resultados do bloco abaixo (as quatro integrações ligadas sem clique, Codex junto; remoção lembrada; refeitas depois da troca de pasta; conteúdo de outros donos preservado).
+- **Não conferido:** atualização de verdade saindo da 2.4.7 (precisa da versão publicada), instalador do Windows aberto por uma pessoa, macOS, AppImage.
+
 ## 2026-12-27 | AiOffice 3.x | Integrações ligadas sozinhas no aplicativo instalado, Codex junto (Arquiteto, canal AiOffice)
 - **Verificação completa** (`npm run desktop:verify`, Linux), saída 0: extensão 54/54, central 202/202, tela 437/437 em 42 arquivos, central compilada 1/1, aplicativo 118 de 119 com 1 pulado. **812 passaram, 0 falharam, 1 pulado.** Testes novos: três na central (ligar sozinho e respeitar a remoção, inclusive depois de reabrir e depois de o executável mudar de lugar; memória ilegível e arquivo alterado por fora; sem ferramentas nada é gravado) e um no aplicativo (quem pede a ligação automática).
 - **Pacote Linux montado desta revisão**, teste de fumaça fora da tela, saída 0: central, tela e terminal; ponte do Chrome; integrações: OMP e Antigravity ligaram sozinhos ao abrir, o gancho gravado rodou com o executável do pacote, os dois ficaram desligados depois de removidos e de reabrir o aplicativo, e ligaram de novo a pedido.

@@ -1,5 +1,9 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 preparada (Arquiteto, canal AiOffice)
+- Versão 3.0.1 nos pacotes, na extensão do Chrome e no `package-lock.json`; seção `[v3.0.1]` no `CHANGELOG.md`; `README.md` fala da 3.0.1. Os modelos das integrações seguem em 3.0.0 de propósito, para não refazer o que já está ligado.
+- Ramo `v301` com pedido de integração aberto; nada publicado, nenhuma etiqueta criada.
+
 ## 2026-12-27 | AiOffice 3.x | Integrações ligadas sozinhas no aplicativo instalado, Codex junto (Arquiteto, canal AiOffice)
 - Pedido do Fernando: a integração do Codex tem de ficar ligada e funcionando, sem religar à mão. O "só a pedido" da rodada 2 ficava abaixo da 2.4.7, que ligava sozinha Claude, OMP e Antigravity (o gancho do Codex, na 2.4.7, só existia pelo código-fonte, com `npm run codex:install`; não vinha no aplicativo instalado).
 - Central (`apps/hub/src/integrations.ts`): opção `auto`. Ao abrir, depois de retomar o que já estava ligado, instala a integração de cada ferramenta presente que estiver `missing`, e refaz a `outdated` só quando a mudança é do próprio aplicativo (versão dos modelos, executável em outra pasta depois de uma atualização, contas). Arquivo alterado por fora fica como está, à espera da pessoa. Uma de cada vez; erro aparece na tela e não é repetido na mesma abertura.
