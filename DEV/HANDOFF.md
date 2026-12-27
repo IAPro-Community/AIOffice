@@ -7,6 +7,25 @@
 - Contagem da lista, refeita por script: 3D 18 `tem`, 3 `parte`, 0 `falta`; Agentes 3, 13, 0; Design 11, 7, 0; Arquiteto 8, 7, 1. **Total: 40 `tem`, 30 `parte`, 1 `falta` de 71.**
 - Ensaios: `ensaio/ponte-app.mjs <linux-unpacked>` e `ensaio/chrome-ponte.mjs <linux-unpacked> <extensão> <chromium>` (fora do repositório, na pasta do Arquiteto; o segundo roda dentro de `unshare -rn`).
 - Próximo do Arquiteto: integrar as entregas de Design, Agentes e 3D; A13; ensaio conjunto de atualização (A4, D06). Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando num cartão.
+## 2026-12-27 | AiOffice 3.x | Replay nas listas do topo (D11), guia Extensão Chrome (A11), quadro de integrações (D07) e conferência D01 (Design, canal AiOffice)
+- Entrega pronta em um arquivo de diferenças na pasta compartilhada da equipe (gerado com `git add -A && git diff --cached 9701fa4` na cópia isolada do Design; pasta compartilhada intocada).
+- **Arquivos no patch:**
+  - **Novos:** `apps/office/src/app/{replay-source.ts,replay-source.test.ts,settings-extension.ts,settings-extension.test.ts,settings-integrations.ts,settings-integrations.test.ts}`.
+  - **Alterados:** `apps/office/src/app/{building-controller.ts,desktop.ts,history-ui.ts,settings-tools.ts,settings-ui.ts,workspace-ui.ts,workspace.css}`, `apps/office/src/main.ts`, `DEV/SPECS/PARIDADE.md` (só seção Design), `DEV/WORKLOG.md`, `DEV/VERIFY.md` e `DEV/HANDOFF.md`.
+- **Arquiteto (contrato opcional A11 em `window.aiofficeDesktop`, já tipado em `apps/office/src/app/desktop.ts`):**
+  - `getChromeExtensionState?(): Promise<ChromeExtensionState>` (`state: 'connected' | 'ready' | 'missing' | 'unsupported' | 'error'`, campos opcionais `hostInstalled`, `connected`, `supported`, `canRepair`, `message`, `error`, `checkedAt`).
+  - `repairChromeExtensionHost?(): Promise<{ ok: boolean; cancelled?: boolean; error?: string; state?: ChromeExtensionState }>` (aparece o botão "Configurar conector" quando `canRepair: true` e o método existe).
+  - `onChromeExtensionState?(listener: (state: ChromeExtensionState) => void): () => void`.
+  - Sem a ponte no aplicativo ou no navegador, a aba Extensão mostra aviso claro sem quebrar.
+- **Agentes (D16 e D17):** os contratos de C08 (perguntas/escolhas da sessão original) e C15 (cotas conta por conta / assinaturas simultâneas) ainda não estavam no `DEV/HANDOFF.md` até o fechamento deste patch; nada foi inventado e D01/D16/D17 seguem em `parte` aguardando esses contratos.
+- **Seção Design da `PARIDADE.md`:** **13 `tem`, 5 `parte` (D01, D06, D16, D17, D18), 0 `falta`** (antes 11/7/0). 418/418 testes da tela, tipos e build verdes.
+## 2026-12-27 | AiOffice 3.x | Restos da cena fechados: agente fixado, neon do letreiro, desenho próprio sentado (3D, canal AiOffice)
+- Entrega em um arquivo sobre `9701fa4`. O `fixed` que estava aberto nos blocos abaixo está feito.
+- **Agentes, linha 6:** a cena espera `AgentSnapshot.activityKind: 'shell'` e o comando em `AgentSnapshot.activity` ("npm test" ou "No terminal: npm test"). Hoje `apps/hub/src/agents/codex.ts` manda sempre "Rodando comandos no terminal".
+- **Agentes, linha 8:** a cena espera `AgentSnapshot.parentId` igual ao `id` do agente que chamou. Para a espera e a comemoração, `lastCommand { seq, at, ok, durationMs? }`, como no Claude.
+- **Design, D18:** a parte da cena (contraste da fita nos temas Cyberpunk e Fliperama) está feita; a linha é sua e não foi mexida.
+- **Linha 9:** só fecha com um PR e uma CI de verdade com o escritório aberto.
+- Seção 3D da PARIDADE: 18 `tem`, 3 `parte` (6, 8 e 9), 0 `falta`.
 
 ## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
 - Replay: a barra manda hora, velocidade e pausa para a cena (`ReplayInfo` em `app/contracts.ts`). O "gancho opcional" do bloco do 3D, abaixo, está feito.

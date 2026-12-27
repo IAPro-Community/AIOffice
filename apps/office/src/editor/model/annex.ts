@@ -112,7 +112,8 @@ function garden(put: (key: string, id: string, u: number, v: number, look: Look)
 
 // ---------------------------------------------------------------- quem usa cada vaga
 
-export interface Guest { id: string; status?: string; projectId?: string; projectName?: string; roomId?: string }
+/** `fixed`: a pessoa escolheu a sala dele. A ala não o leva, não abre por causa dele e não o conta. */
+export interface Guest { id: string; status?: string; projectId?: string; projectName?: string; roomId?: string; fixed?: boolean }
 const projectOf = (a: Guest): string => a.projectId ?? a.projectName ?? '';
 /** Sala em que cai quem não tem sala de projeto: a mesma escolha do prédio, contando só este andar. */
 export const spareRoom = (rooms: readonly RoomInfo[]): RoomInfo | undefined => rooms.find((r) => r.role === 'general') ?? rooms.find((r) => r.role === 'reception') ?? rooms[0];
@@ -133,7 +134,7 @@ export class Wing {
     const kinds = new Map(rooms.map((r) => [r.id, r.role]));
     for (const a of list) {
       const p = projectOf(a);
-      if (!p || a.status === 'offline') continue;
+      if (!p || a.fixed || a.status === 'offline') continue;
       if (!here.has(p) || a.projectName) here.set(p, a.projectName ?? here.get(p) ?? p);
       if (a.roomId !== undefined && kinds.get(a.roomId) === 'project') housed.add(p);
       else if (this.lost(a, spare) && a.status !== 'waiting_user' && a.status !== 'idle' && a.status !== 'done') need.add(p);
@@ -149,7 +150,7 @@ export class Wing {
     return this.key !== was;
   }
   /** Está na sala de sobra porque o projeto não tem sala. Quem espera você na recepção está onde devia. */
-  private lost(a: Guest, spare: RoomInfo | undefined): boolean { return !!spare && a.roomId === spare.id && !(a.status === 'waiting_user' && spare.role === 'reception'); }
+  private lost(a: Guest, spare: RoomInfo | undefined): boolean { return !!spare && !a.fixed && a.roomId === spare.id && !(a.status === 'waiting_user' && spare.role === 'reception'); }
   /** Sala da ala para este agente, ou a que ele já tinha. */
   roomOf(a: Guest, rooms: readonly RoomInfo[]): string | undefined {
     const i = this.lost(a, spareRoom(rooms)) ? this.slots.findIndex((s) => s.room && s.project === projectOf(a)) : -1;

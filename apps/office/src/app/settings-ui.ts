@@ -3,10 +3,23 @@
  * Concentra avisos do sistema, sons e cenários ao vivo, guia interativo da Extensão do Chrome,
  * gestão de Ferramentas de IA (Codex CLI, Claude Code, oh-my-pi), Orquestrador-Maestro e Sobre.
  */
-import type { AgentSnapshot } from '@aioffice3/protocol';
+import type { AgentSnapshot, QuotaAccount } from '@aioffice3/protocol';
 import { createAboutSection, type AboutSection } from './about.ts';
 import type { DesktopBridge, DesktopFeatures } from './desktop.ts';
 import { parentIdOf, providerName } from '../agents/words.ts';
+import {
+  CHROME_EXTENSIONS_PAGE,
+  CHROME_EXTENSION_ZIP_URL,
+  CHROME_INSTALL_GUIDE_URL,
+  RELEASES_URL,
+  createChromeExtensionController,
+  resolveChromeExtensionBridge,
+  summarizeExtensionConnection,
+} from './settings-extension.ts';
+import {
+  INTEGRATION_CAPABILITIES,
+  buildIntegrationsModel,
+} from './settings-integrations.ts';
 import {
   createToolsController,
   formatMaestroSummary,
@@ -17,10 +30,7 @@ import {
   type ProviderToolItem,
 } from './settings-tools.ts';
 
-export const CHROME_EXTENSION_ZIP_URL =
-  'https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Chrome-Extension.zip';
-export const RELEASES_URL = 'https://github.com/IAPro-Community/AIOffice/releases';
-export const CHROME_EXTENSIONS_PAGE = 'chrome://extensions';
+export { CHROME_EXTENSION_ZIP_URL, RELEASES_URL, CHROME_EXTENSIONS_PAGE };
 
 export type SettingsTab = 'general' | 'scene' | 'extension' | 'tools' | 'about';
 
@@ -29,6 +39,11 @@ export interface SettingsDialogOptions {
   /** Versão da central que respondeu, para a aba Sobre. */
   hubVersion?: string;
   agents(): readonly AgentSnapshot[];
+  /** Estado ao vivo da conexão (para o quadro "O que cada fonte oferece", separado do replay). */
+  stale?: () => boolean;
+  isReplaying?: () => boolean;
+  quotas?: () => readonly QuotaAccount[];
+  quotasNow?: () => number;
   desktop?: DesktopBridge | null;
   fetchImpl?: MaestroFetch;
   notifyEnabled(): boolean;
@@ -128,8 +143,10 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
 
   const desktop = options.desktop ?? null;
   const toolsBridge = resolveToolsBridge(options.desktop);
+  const extBridge = resolveChromeExtensionBridge(options.desktop);
   let toolsManagedHost: HTMLElement | null = null;
   let toolsSessionHost: HTMLElement | null = null;
+  let extStatusHost: HTMLElement | null = null;
   let lastSessionKey = '';
 
   const toolsCtrl = createToolsController({
@@ -141,12 +158,20 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
     },
   });
 
+  const extCtrl = createChromeExtensionController({
+    desktop: options.desktop,
+    onChange: () => {
+      if (openState && activeTab === 'extension') renderExtensionStatus();
+    },
+  });
+
   function refreshDesktop(): void {
     aboutSection?.refresh();
     if (desktop?.getFeatures) {
       void desktop.getFeatures().then((f) => {
         features = f;
         if (openState && activeTab === 'general') render();
+        else if (openState && activeTab === 'tools') renderToolsSession(true);
       }).catch(() => undefined);
     }
   }
@@ -177,6 +202,7 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
               activeTab = t.key;
               if (prev === 'tools' && activeTab !== 'tools') toolsCtrl.stopPolling();
               if (activeTab === 'tools') void toolsCtrl.load();
+              if (activeTab === 'extension') void extCtrl.load();
               render();
             },
           },
@@ -353,12 +379,78 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
     ].filter((n): n is HTMLElement => !!n);
   }
 
+  function renderExtensionStatus(): void {
+    if (!extStatusHost) return;
+    const st = extCtrl.state();
+    const summary = summarizeExtensionConnection(st, options.link);
+    const canCheck = st.bridgeAvailable;
+    const canRepairBtn = summary.canRepair && typeof extBridge?.repairChromeExtensionHost === 'function';
+
+    const children: (HTMLElement | null)[] = [
+      el('h3', {}, 'Estado da ligação com o aplicativo'),
+      el(
+        'div',
+        { class: `ws-ext-status ws-tone-${summary.tone}`, role: summary.tone === 'warn' ? 'alert' : 'status' },
+        el('strong', {}, summary.headline),
+        el('p', { class: 'ws-set-hint' }, summary.detail),
+      ),
+      st.notice ? el('p', { class: 'ws-set-status', role: 'status' }, st.notice) : null,
+      canCheck
+        ? el(
+          'div',
+          { class: 'ws-set-row' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ws-action',
+              disabled: st.loading || st.repairing,
+              onclick: () => void extCtrl.load(),
+            },
+            st.loading ? 'Verificando…' : 'Verificar ligação',
+          ),
+          canRepairBtn
+            ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'ws-action ws-primary',
+                disabled: st.loading || st.repairing,
+                onclick: () => void extCtrl.repair(),
+              },
+              st.repairing ? 'Configurando…' : 'Configurar conector',
+            )
+            : null,
+        )
+        : !st.inDesktopApp
+          ? el(
+            'div',
+            { class: 'ws-set-row' },
+            el(
+              'a',
+              {
+                class: 'ws-action ws-link-btn',
+                href: RELEASES_URL,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+              },
+              'Baixar AIOffice de computador',
+            ),
+          )
+          : null,
+    ];
+    extStatusHost.replaceChildren(...children.filter((n): n is HTMLElement => n !== null));
+  }
+
   function renderExtension(): HTMLElement[] {
+    extStatusHost = el('section', { class: 'ws-set-sec', 'data-sec': 'chrome-extension-status' });
+    renderExtensionStatus();
     return [
+      extStatusHost,
       el(
         'section',
-        { class: 'ws-set-sec' },
-        el('h3', {}, 'Extensão do Chrome (painel lateral)'),
+        { class: 'ws-set-sec', 'data-sec': 'chrome-extension-download' },
+        el('h3', {}, 'Pacote da Extensão do Chrome'),
         el(
           'p',
           { class: 'ws-set-hint' },
@@ -377,20 +469,35 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
             },
             'Baixar extensão (.zip)',
           ),
+          el(
+            'a',
+            {
+              class: 'ws-action ws-link-btn',
+              href: CHROME_INSTALL_GUIDE_URL,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            'Ver guia oficial do Chrome',
+          ),
+        ),
+        el(
+          'p',
+          { class: 'ws-set-hint' },
+          'Instalação em modo de desenvolvedor: o Chrome não carrega a extensão diretamente do ZIP.',
         ),
       ),
       el(
         'section',
-        { class: 'ws-set-sec' },
+        { class: 'ws-set-sec', 'data-sec': 'chrome-extension-steps' },
         el('h3', {}, 'Como instalar no Chrome'),
         el(
           'ol',
           { class: 'ws-steps' },
-          el('li', {}, 'Baixe o ZIP acima e extraia em uma pasta fixa (o Chrome lê dessa pasta sempre que abre).'),
+          el('li', {}, 'Baixe o ZIP pelo botão acima e extraia para uma pasta permanente (o Chrome lê dessa pasta sempre que abre).'),
           el(
             'li',
             {},
-            el('span', {}, 'Abra este endereço no Chrome:'),
+            el('span', {}, 'No Chrome, abra este endereço:'),
             el(
               'div',
               { class: 'ws-copy-row' },
@@ -400,16 +507,17 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
                 {
                   type: 'button',
                   class: 'ws-action',
+                  'aria-label': 'Copiar endereço chrome://extensions',
                   onclick: () => void copyChromeAddress(),
                 },
                 'Copiar endereço',
               ),
             ),
-            copyStatusText ? el('p', { class: 'ws-set-status', role: 'status' }, copyStatusText) : null,
+            copyStatusText ? el('p', { class: 'ws-set-status', role: 'status', 'aria-live': 'polite' }, copyStatusText) : null,
           ),
           el('li', {}, 'Ative o Modo do desenvolvedor no canto superior direito da página de Extensões.'),
-          el('li', {}, 'Clique em Carregar sem compactação e escolha a pasta extraída (com manifest.json).'),
-          el('li', {}, 'Fixe o ícone do AIOffice na barra do Chrome para abrir o painel lateral.'),
+          el('li', {}, 'Clique em Carregar sem compactação e escolha a pasta extraída que contém manifest.json.'),
+          el('li', {}, 'Fixe o ícone do AIOffice na barra do Chrome e abra o painel lateral.'),
         ),
       ),
       el(
@@ -536,8 +644,8 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
           el(
             'div',
             { class: 'ws-set-banner-copy' },
-            el('strong', {}, 'Reiniciar para ativar'),
-            el('span', {}, 'Reinicie o aplicativo para ativar a ferramenta instalada nas sessões.'),
+            el('strong', {}, 'Reiniciar a central para ativar'),
+            el('span', {}, 'Reinicie a central para ativar a ferramenta instalada nas sessões.'),
           ),
           canRestartFn
             ? el(
@@ -548,7 +656,7 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
                 disabled: anyBusy,
                 onclick: () => void toolsCtrl.restartApp(),
               },
-              st.activeToolAction?.kind === 'restart' ? 'Reiniciando…' : 'Reiniciar para ativar',
+              st.activeToolAction?.kind === 'restart' ? 'Reiniciando…' : 'Reiniciar a central',
             )
             : null,
         )
@@ -659,32 +767,109 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
 
   function renderToolsSession(force = false): void {
     if (!toolsSessionHost) return;
-    const providers = summarizeProviders(options.agents());
-    const key = providers.map((p) => `${p.provider}:${p.count}:${p.interactive}:${p.subagents}`).join('|');
+    const agents = options.agents();
+    const quotas = options.quotas?.() ?? [];
+    const quotasNow = options.quotasNow?.() ?? Date.now();
+    const stale = options.stale?.() ?? false;
+    const replaying = options.isReplaying?.() ?? false;
+    const model = buildIntegrationsModel({
+      link: options.link,
+      stale,
+      replaying,
+      agents,
+      quotas,
+      quotasNow,
+      features,
+    });
+    const key = JSON.stringify([
+      model.connection,
+      model.providers.map((p) => [p.provider, p.statusLabel, p.sessionsLabel, p.capabilities]),
+      model.inactive,
+    ]);
     if (!force && key === lastSessionKey) return;
     lastSessionKey = key;
+
     toolsSessionHost.replaceChildren(
-      el('h3', {}, 'Ferramentas de IA vistas nesta sessão'),
-      providers.length
-        ? el(
+      el('h3', {}, 'O que cada fonte oferece'),
+      el(
+        'p',
+        { class: 'ws-set-hint' },
+        'Descoberta, mensagens, terminal, histórico, aprovações e uso por ferramenta. Uma fonte sem sessões observadas continua pronta para detectar a próxima.',
+      ),
+      el(
+        'div',
+        { class: `ws-int-conn ws-tone-${model.connection.tone}` },
+        el(
+          'div',
+          { class: 'ws-int-conn-head' },
+          el('strong', {}, 'Central local'),
+          el('span', { class: `ws-tool-ver${model.connection.tone === 'ok' ? ' ws-ver-ok' : ''}` }, model.connection.label),
+        ),
+        el('p', { class: 'ws-set-hint' }, model.connection.note),
+      ),
+      el(
+        'div',
+        { class: 'ws-int-grid' },
+        ...model.providers.map((prov) =>
+          el(
+            'article',
+            { class: `ws-int-card ws-tool-${prov.statusTone}`, 'data-int-provider': prov.provider },
+            el(
+              'div',
+              { class: 'ws-tool-card-head' },
+              el('strong', {}, prov.name),
+              el('span', { class: `ws-tool-ver${prov.statusTone === 'ok' ? ' ws-ver-ok' : ''}` }, prov.statusLabel),
+            ),
+            el('p', { class: 'ws-int-sessions' }, prov.sessionsLabel),
+            el(
+              'dl',
+              { class: 'ws-int-caps' },
+              ...INTEGRATION_CAPABILITIES.flatMap(({ key: capKey, label }) => [
+                el('dt', {}, label),
+                el('dd', {}, prov.capabilities[capKey]),
+              ]),
+            ),
+            el(
+              'details',
+              { class: 'ws-details ws-int-notes' },
+              el('summary', {}, 'Requisitos e observações'),
+              el('p', { class: 'ws-set-hint' }, prov.notes),
+            ),
+          ),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'ws-int-subsec', 'data-sec': 'integrations-mcp' },
+        el('h4', { class: 'ws-int-subtitle' }, 'Clientes MCP · ainda não nesta versão'),
+        el('p', { class: 'ws-set-hint' }, model.mcp.summary),
+        el(
+          'dl',
+          { class: 'ws-int-caps' },
+          ...INTEGRATION_CAPABILITIES.flatMap(({ key: capKey, label }) => [
+            el('dt', {}, label),
+            el('dd', {}, model.mcp.capabilities[capKey]),
+          ]),
+        ),
+        el('p', { class: 'ws-set-hint' }, model.mcp.note),
+      ),
+      el(
+        'div',
+        { class: 'ws-int-subsec', 'data-sec': 'integrations-inactive' },
+        el('h4', { class: 'ws-int-subtitle' }, 'Integrações ainda incompletas'),
+        el(
           'ul',
           { class: 'ws-tool-list' },
-          ...providers.map((p) =>
+          ...model.inactive.map((item) =>
             el(
               'li',
               { class: 'ws-tool-row' },
-              el('strong', {}, p.label),
-              el(
-                'span',
-                { class: 'ws-tool-meta' },
-                `${p.count} ${p.count === 1 ? 'agente' : 'agentes'}${p.subagents ? ` (${p.subagents} sub)` : ''} · ${
-                  p.interactive > 0 ? 'conversa por cópia' : 'somente observação'
-                }`,
-              ),
+              el('strong', {}, item.name),
+              el('span', { class: 'ws-tool-meta' }, item.note),
             ),
           ),
-        )
-        : el('p', { class: 'ws-set-hint' }, 'Nenhum agente ativo detectado agora. Abra uma sessão do Claude Code, Codex, OMP ou Antigravity nesta máquina.'),
+        ),
+      ),
     );
   }
 
@@ -727,6 +912,7 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
       card.hidden = false;
       refreshDesktop();
       if (activeTab === 'tools') void toolsCtrl.load();
+      if (activeTab === 'extension') void extCtrl.load();
       render();
       card.querySelector<HTMLElement>('.ws-x')?.focus();
     },

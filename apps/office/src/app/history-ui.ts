@@ -41,6 +41,8 @@ export interface HistoryUiOptions {
   onOpenAgent(agentId: string): void;
   /** `how`: hora do quadro, velocidade e pausa, para a cena acompanhar a barra. */
   onReplayAgents?: (agents: EditorAgent[] | null, how?: ReplayInfo) => void;
+  /** Quadro bruto do replay (ou `null` ao voltar ao vivo), para as listas do topo acompanharem o instante reproduzido. */
+  onReplayFrame?: (frame: ReplayFrame | null, how?: ReplayInfo) => void;
   onReplayStateChange?: (active: boolean, label?: string) => void;
   onClose?: () => void;
 }
@@ -358,8 +360,10 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
   function sendReplayFrame(): void {
     if (!replayActive || !replayFrames.length) return;
     const frame = replayFrames[replayIndex];
+    const how: ReplayInfo = { replay: true, at: frame.at, speed: replaySpeed, playing: replayPlaying };
     const rooms = options.floorRooms?.() ?? [];
-    options.onReplayAgents?.(replayFrameToEditorAgents(frame, rooms), { replay: true, at: frame.at, speed: replaySpeed, playing: replayPlaying });
+    options.onReplayFrame?.(frame, how);
+    options.onReplayAgents?.(replayFrameToEditorAgents(frame, rooms), how);
   }
 
   function tickReplay(): void {
@@ -447,6 +451,7 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
     replayIndex = 0;
     replayBar.hidden = true;
     document.body.classList.remove('ws-replay-active');
+    options.onReplayFrame?.(null);
     options.onReplayAgents?.(null);
     options.onReplayStateChange?.(false);
   }

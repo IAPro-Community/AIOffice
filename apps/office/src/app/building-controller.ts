@@ -64,6 +64,8 @@ export interface Building {
   /** O andar aberto mudou (nome, salas). */
   onFloorDoc(doc: OfficeDoc): void;
   setAgents(agents: readonly AgentSnapshot[]): void;
+  /** Sobrepõe temporariamente as contagens e salas do prédio durante o Replay (D11), sem alterar dados nem gravações ao vivo. */
+  setReplayAgents(agents: readonly AgentSnapshot[] | null): void;
 }
 
 function readClaims(): Map<string, string> {
@@ -99,6 +101,9 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
   let agents: readonly AgentSnapshot[] = [];
   let placements = new Map<string, Placement>();
   let stats = new Map<string, SpotStat>();
+  let replayAgents: readonly AgentSnapshot[] | null = null;
+  let replayPlacements: Map<string, Placement> | null = null;
+  let replayStats: Map<string, SpotStat> | null = null;
   let notice: string | undefined;
   let noticeTimer = 0;
   let busy = false;
@@ -124,9 +129,21 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
     emit();
   };
 
+  const placeReplay = (): void => {
+    if (replayAgents === null) {
+      replayPlacements = null;
+      replayStats = null;
+      return;
+    }
+    const scratch = new Map(claims);
+    replayPlacements = placeAgents(doc, replayAgents, scratch);
+    replayStats = spotStats(doc, replayAgents, replayPlacements, scratch);
+  };
+
   const place = (): void => {
     placements = placeAgents(doc, agents, claims);
     stats = spotStats(doc, agents, placements, claims);
+    if (replayAgents !== null) placeReplay();
     const text = JSON.stringify([...claims]);
     if (text === claimsText) return;
     claimsText = text;
@@ -324,8 +341,8 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
   const building: Building = {
     doc: () => doc,
     floorId: () => session.id(),
-    placements: () => placements,
-    stats: () => stats,
+    placements: () => replayPlacements ?? placements,
+    stats: () => replayStats ?? stats,
     projects() {
       const out = new Map<string, string>();
       for (const a of agents) {
@@ -524,8 +541,13 @@ export async function openBuilding(api: OfficeApi, session: OfficeSession, edito
     setAgents(list) {
       agents = list;
       place();
-      emit();
+      if (replayAgents === null) emit();
       handOver();
+    },
+    setReplayAgents(list) {
+      replayAgents = list;
+      placeReplay();
+      emit();
     },
   };
 

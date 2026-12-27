@@ -9,6 +9,30 @@
 - **Achado no ensaio e corrigido:** fora da tela, o aplicativo caía logo depois de ligar em segundo plano, ao tentar desenhar o ícone sem tela. Agora o ícone não é criado nesse caso.
 - **Desvio do caminho real no ensaio com navegador:** o ajudante foi registrado à mão no perfil temporário e chamou o aplicativo por um atalho que acrescenta as opções de rodar fora da tela.
 - **Não conferido:** nada disto no Windows (registro pelo instalador, arquivo `.bat`, ajudante chamando o `AIOffice.exe`, ícone); o ícone e o menu dele numa tela de verdade; o painel preso na lateral de um Chrome comum; macOS.
+## 2026-12-27 | AiOffice 3.x | D11, A11 (tela), D01 e D07 sobre `9701fa4` (Design, canal AiOffice)
+- Base isolada em `9701fa4`, Node local:
+  - `npm test -w @aioffice3/office`: **418/418 testes passando** em **40 arquivos** (7 novos em `replay-source.test.ts`, `settings-extension.test.ts` e `settings-integrations.test.ts`), 0 falhas.
+  - `npm run typecheck`: limpo em todos os workspaces (`protocol`, `hub`, `office`).
+  - `npm run build`: build desktop + mobile (`apps/office`) e `apps/hub` verdes.
+- Conferência real no navegador (`openbot_browser`) contra central descartável sintética em `127.0.0.1:4893` (4 agentes ao vivo, 3 contas de cota, Terminal, Celular, Sobre, dia sintético de replay com 3 quadros incluindo `end: true`; servidor encerrado e aba fechada ao fim; 2.4.7 e dados do Fernando não tocados):
+  - **D01 (barra superior comprimida da `main` em Ver e Montar, pior caso):**
+    - `761 px`: Montar 16 botões (`slot` 482/482), Ver 14 botões (`slot` 482/482) — **0 escondidos**.
+    - `1360 px`: Montar 16 botões (`slot` 559/559), Ver 14 botões (`slot` 559/559) — **0 escondidos**.
+    - `1906 px`: Montar 20 botões (`slot` 913/913), Ver 18 botões (`slot` 913/913) — **0 escondidos**.
+    - `2560 px`: Montar 20 botões (`slot` 1420/1420), Ver 18 botões (`slot` 1420/1420) — **0 escondidos**.
+  - **D11 (replay nas listas do topo):** antes: Agentes `4`, Precisam `1`, salas `Projeto Alpha 2 · Recepção 1 · Copa 1`. No quadro 0 (`09:00`): Agentes `2`, Precisam `1` (`Replay (09:00)`), salas `Projeto Alpha 1 · Recepção 1` (`Copa` vazia), gaveta Agentes só com `Claude Code · Projeto Alpha` e `Codex · Projeto Alpha` (sem ao vivo), Fila de atenção com relógio do replay. No quadro `end` (`09:30`): Agentes `0`, Precisam `0`, salas todas vazias. Ao clicar "Voltar ao vivo": Agentes `4`, Precisam `1`, salas iguais ao início, Atividade e gaveta Agentes com 0 sobras de replay.
+  - **A11 (aba Extensão):** aviso claro de modo navegador, botões "Baixar AIOffice de computador", "Baixar extensão (.zip)", "Ver guia oficial do Chrome", 5 passos, copiar `chrome://extensions` e nota da 2.x; 0 estouro horizontal em 1360 px e 390×844 px. Contrato opcional `getChromeExtensionState`/`repairChromeExtensionHost`/`onChromeExtensionState` validado em teste unitário (`settings-extension.test.ts`).
+  - **D07 (quadro "O que cada fonte oferece"):** 4 provedores (`Claude Code`, `Codex`, `OMP`, `Antigravity`) × 6 capacidades, Clientes MCP e Integrações incompletas (`OpenCode`, `Devin`), 0 códigos internos visíveis, 0 estouro em 1360 px e 390×844 px.
+  - **D18 (mobile `390×844 px`):** Configurações > Ferramentas (`0` px estouro), Configurações > Extensão (`0` px estouro) e barra Replay (`0` px estouro).
+- **Não conferido:** ponte real da extensão no aplicativo empacotado (A11 — Arquiteto), quadro de integrações e replay no aplicativo empacotado, replay de um dia real, contas simultâneas/reais (C15), perguntas da sessão original (C08), versão publicada para "Baixar"/"Instalar" (D06), contraste da fita neon no Cyberpunk/Fliperama (3D), celular físico, leitor de tela, Windows/macOS e comparação lado a lado com a 2.4.7 instalada.
+## 2026-12-27 | AiOffice 3.x | Restos da cena fechados: agente fixado, neon do letreiro, desenho próprio sentado (3D, canal AiOffice)
+- Cópia própria em cima de `9701fa4`: tela **419/419** em 37 arquivos (eram 411), tipos limpos, build do computador e do celular verdes. Extensão, central e aplicativo não foram rodados: nada mudou neles.
+- **Agente fixado:** na tela, com projeto inventado sem sala: o colega foi para a sala automática e o fixado ficou na Reunião; solto, foi também.
+- **Letreiro à noite, medido na tela (contraste típico / pior décimo):** Cyberpunk 4,0/2,3 → 6,7/4,2; Fliperama 2,2/1,5 → 4,5/3,2. O tema Loft não piorou.
+- **Desenho próprio, com o manequim de teste:** ao lado de um boneco comum em cadeira, sofá, banqueta, puff e banco, de 4 lados: mesma altura, coxas no assento, pés no chão. Pia e fliperama vistos de 3 lados: dois braços.
+- **Pedido de 26/12, repetido no aplicativo de desenvolvimento com agentes inventados:** pingue-pongue sempre com dois, um de cada lado, bola com sombra, plateia; fliperama termina com recorde ou quase; mãos lavadas com água e espuma.
+- **Codex inventado:** `npm test` mostra o ícone de testes, `No terminal: npm run build` mostra terminal; subagente com selo SUB senta ao lado de quem o chamou.
+- **Não conferido:** aplicativo empacotado; Codex real; PR e CI reais; lado a lado com a 2.4.7; personagem com desenho próprio de verdade (o projeto não tem nenhum); celular real.
 
 ## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
 - `npm run desktop:verify` no código final, saída 0: extensão 51/51, central 169/169, tela 411/411 (37 arquivos), central compilada 1/1, aplicativo 101/101. **733 testes, 0 falhas, 0 pulados.**

@@ -82,12 +82,19 @@ export function screenOf(status: AgentStatus, kind: ActivityKind | undefined, se
   if (status === 'shell') return ms >= WAIT_FROM ? 'progress' : 'terminal';
   return status !== 'working' ? 'idle' : kindOf(kind, activity) === 'web' ? 'browser' : SCREEN[kind ?? 'think'];
 }
+const TESTS = /(?:^|[\s"'`(])(?:--)?(?:testes?|tests?|testar|testando|testing|unittest|vitest|jest|pytest|playwright|phpunit|mocha|rspec)(?=$|[\s"'`),:!?…]|\.(?:\s|$))/iu;
+/** Mexer em arquivo de teste, ou instalar a ferramenta, não é rodar os testes. */
+const NOT_RUN = /^(?:cd|ls|cat|mkdir|rm|cp|mv|git|gh|rg|grep|sed|awk|head|tail|find|touch|echo|diff|wc)\s|\s(?:i|install|add|ci)(?:\s|$)/iu;
+/** Vale para a frase ("Rodar os testes") e para o comando inteiro ("cd app && npm test"). */
+export function runsTests(activity: string): boolean {
+  return activity.replace(/^[^:]*terminal:\s*/iu, '').split(/&&|\|\||[;|\n]/).map((p) => p.trim().replace(/^\$\s*/, '')).some((p) => !NOT_RUN.test(p) && TESTS.test(p));
+}
 /**
  * Testes e página da web são casos de comando, leitura, busca ou ferramenta que a 2.4.7 já separava. A central manda o tipo geral
  * e a frase do que o agente faz; a frase desempata. Sem palavra clara, fica o ícone do tipo geral.
  */
 export function kindOf(kind: ActivityKind | undefined, activity = ''): ActivityKind | 'test' | 'web' | undefined {
-  if (kind === 'shell' && /(^|[^\p{L}\p{N}])(testes?|tests?|testar|testando|testing|vitest|jest|pytest|playwright)($|[^\p{L}\p{N}])/iu.test(activity)) return 'test';
+  if (kind === 'shell' && runsTests(activity)) return 'test';
   if ((kind === 'read' || kind === 'search' || kind === 'tool') && /(^|[^\p{L}\p{N}])(na web|da web|web_?search|web_?fetch|browser|navegador)($|[^\p{L}\p{N}])/iu.test(activity)) return 'web';
   return kind;
 }

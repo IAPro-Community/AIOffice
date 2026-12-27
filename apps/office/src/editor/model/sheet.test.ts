@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mannequinSheet } from '../lab/mannequin.ts';
-import { animOf, AROUND, cellOf, checkSheet, facingOf, FOOT_Y, readSheet, SHEET_FORMAT, SHEET_H, SHEET_W } from './sheet.ts';
+import { animOf, AROUND, cellOf, checkSheet, clothesOf, facingOf, FOOT_Y, handsOut, readSheet, SHEET_FORMAT, SHEET_H, SHEET_W } from './sheet.ts';
 
 const ok = { format: SHEET_FORMAT, id: 'piloto-01', name: 'Piloto' };
 
@@ -31,5 +31,14 @@ describe('folha de quadros', () => {
     for (let y = 0; y < 96; y++) for (let x = 64; x < 128; x++) d[(y * SHEET_W + x) * 4 + 3] = 0;
     expect(checkSheet(d, SHEET_W, SHEET_H)).toEqual([expect.stringContaining('S idle 1: o pé'), 'S idle 2: quadro vazio.']);
     expect(checkSheet(d, 10, 10)).toHaveLength(1);
+  });
+  it('lê a cor da calça, do sapato, da pele e da manga no próprio desenho, para sentar e lavar as mãos como os outros', () => {
+    const d = mannequinSheet(), near = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]) <= b[i] * 0.27 + 1), c = clothesOf(d);
+    expect(near(c.thigh, [58, 66, 98]) && near(c.shin, [58, 66, 98]) && near(c.shoe, [40, 36, 48]), JSON.stringify(c)).toBe(true);
+    expect(near(c.skin, [236, 190, 156]) && near(c.sleeve, [236, 140, 60]), JSON.stringify(c)).toBe(true);
+    // Na pia e no fliperama as mãos vão à frente; sentado, quem manda é o quadro de digitar.
+    expect([handsOut('use', false), handsOut('use', true), handsOut('stand', false)]).toEqual([true, false, false]);
+    // Folha vazia não quebra: a roupa cai numa cor comum.
+    expect(clothesOf(new Uint8ClampedArray(SHEET_W * SHEET_H * 4)).shin).toEqual([58, 66, 98]);
   });
 });

@@ -111,6 +111,8 @@ export interface EditorAgent {
    * até a sala nova passando pelas portas. Ausente: qualquer lugar do andar.
    */
   roomId?: string;
+  /** A pessoa fixou este agente na sala: a cena não o leva para a sala automática do projeto. */
+  fixed?: boolean;
   /** Subagente: o `id` de quem delegou. Ele senta perto e, ao acabar, entrega o resultado a esse agente. */
   parentId?: string;
   /** Tipo do trabalho de agora: escolhe o ícone do balão e a tela do monitor. */

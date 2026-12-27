@@ -72,10 +72,12 @@ async function bridgeSmoke() {
   for (const file of windows ? [script, bat] : [script]) if (!existsSync(file)) throw new Error(`Chrome bridge file is missing from the packaged app: ${file}`);
   const plain = { ...env };
   for (const name of ['AIOFFICE_DESKTOP_SMOKE', 'AIOFFICE_DESKTOP_SMOKE_USERDATA', 'AIOFFICE_DESKTOP_SMOKE_SCREENSHOT']) delete plain[name];
-  // Fora do modo de teste o aplicativo usa a pasta normal dele, que aqui cai dentro da pasta temporária.
-  const realLogFile = join(windows ? appData : target === 'linux' ? xdgConfig : join(home, 'Library', 'Application Support'), 'AIOffice', 'aioffice.log');
+  // Fora do modo de teste o aplicativo usaria a pasta normal dele (no Windows, a do sistema, que não obedece às
+  // variáveis de ambiente). O teste aponta a mesma pasta temporária da primeira parte.
+  plain.AIOFFICE_DESKTOP_TEST_USERDATA = userData;
+  const realLogFile = join(userData, 'aioffice.log');
   const readLog = () => (existsSync(realLogFile) ? readFileSync(realLogFile, 'utf8') : '');
-  // No Windows a primeira parte do teste escreveu no mesmo arquivo: só conta o que vier daqui em diante.
+  // A primeira parte do teste escreveu no mesmo arquivo: só conta o que vier daqui em diante.
   const already = readLog().length;
   const realLog = () => readLog().slice(already);
   const count = (text) => realLog().split(text).length - 1;

@@ -1,7 +1,7 @@
 // Folhas de quadros dos bonecos: acha os arquivos, corta os quadros e entrega prontos para a cena.
 // Formato em model/sheet.ts. Sem folha, ou com folha errada, quem pede recebe `null` e usa o gerador herdado.
 import * as THREE from 'three';
-import { ANIMS, CELL_H, CELL_W, cellOf, FOOT_X, FOOT_Y, readSheet, SHEET_H, SHEET_W, type AnimName, type Facing, type SheetInfo } from '../model/sheet.ts';
+import { ANIMS, CELL_H, CELL_W, cellOf, clothesOf, type Cloth, FOOT_X, FOOT_Y, readSheet, SHEET_H, SHEET_W, TORSO, type AnimName, type Facing, type SheetInfo } from '../model/sheet.ts';
 import { pixelTexture } from './textures.ts';
 
 /** Um quadro pronto para virar plano. `ax`, `ay`: ponto do chão, em pixels; `k`: metros por pixel; `top`: linhas vazias acima da cabeça. */
@@ -37,10 +37,37 @@ export class Sheet {
     }
     return f;
   }
+  /** Em pé, com as mãos à frente: pernas do quadro parado, tronco do quadro que digita. `bare`: sem braço nenhum, porque a cena põe os dela até a torneira. */
+  hands(facing: Facing, t: number, bare = false): Frame {
+    const n = bare ? 0 : Math.floor((t * 1000) / this.info.ms.type) % ANIMS.type.frames, legs = cellOf(facing, 'idle', 0), top = bare ? legs : cellOf(facing, 'type', n), key = `${bare ? 'pia' : 'mãos'}${top.x},${top.y},${top.flip}`;
+    let f = this.cells.get(key);
+    if (!f) {
+      const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true })!, floor = FOOT_Y + 1, at = floor - TORSO.stand, up = bare ? 0 : TORSO.stand - TORSO.sit, knee = floor - TORSO.wrist; c.width = CELL_W; c.height = CELL_H; g.imageSmoothingEnabled = false;
+      g.drawImage(this.image, legs.x, legs.y + knee, CELL_W, CELL_H - knee, 0, knee, CELL_W, CELL_H - knee);
+      // As mãos penduradas do quadro parado ficam nesta faixa: a calça logo abaixo delas sobe até o quadril.
+      g.drawImage(this.image, legs.x, legs.y + knee, CELL_W, 1, 0, at, CELL_W, knee - at);
+      if (bare) {
+        const neck = floor - TORSO.neck, w = TORSO.wide;
+        g.drawImage(this.image, top.x, top.y, CELL_W, neck, 0, 0, CELL_W, neck);
+        g.drawImage(this.image, top.x + FOOT_X - w, top.y + neck, w * 2, at - neck, FOOT_X - w, neck, w * 2, at - neck);
+      } else g.drawImage(this.image, top.x, top.y + up, CELL_W, at, 0, 0, CELL_W, at);
+      f = { map: pixelTexture(c), w: CELL_W, h: CELL_H, ax: FOOT_X, ay: floor, top: topRow(c), k: K, flip: top.flip }; this.cells.set(key, f);
+    }
+    return f;
+  }
   private cut(x: number, y: number): HTMLCanvasElement {
     const c = document.createElement('canvas'); c.width = CELL_W; c.height = CELL_H;
     c.getContext('2d', { willReadFrequently: true })!.drawImage(this.image, x, y, CELL_W, CELL_H, 0, 0, CELL_W, CELL_H);
     return c;
+  }
+  private dyes: Record<Cloth, THREE.Color> | null = null;
+  /** Cores da roupa e da pele, para as pernas de quem senta e os braços na pia. */
+  get cloth(): Record<Cloth, THREE.Color> {
+    if (this.dyes) return this.dyes;
+    const c = document.createElement('canvas'); c.width = SHEET_W; c.height = SHEET_H;
+    const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(this.image, 0, 0);
+    const got = clothesOf(g.getImageData(0, 0, SHEET_W, SHEET_H).data);
+    return (this.dyes = Object.fromEntries(Object.entries(got).map(([k, [r, gr, b]]) => [k, new THREE.Color().setRGB(r / 255, gr / 255, b / 255, THREE.SRGBColorSpace)])) as Record<Cloth, THREE.Color>);
   }
   /** Rosto e ombros, de frente. */
   bust(scale: number): HTMLCanvasElement {

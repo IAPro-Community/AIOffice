@@ -473,7 +473,7 @@ export function createToolsController(options: ToolsControllerOptions): ToolsCon
             ? { ...t, installed: true, state: 'installed', phase: 'complete', progress: 100, ...(version ? { version } : {}), error: undefined }
             : t,
         );
-        toolsNotice = res.restartRequired === true ? 'Instalação concluída. Reinicie o aplicativo para ativar.' : 'Ferramenta instalada.';
+        toolsNotice = res.restartRequired === true ? 'Instalação concluída. Reinicie a central para ativar.' : 'Ferramenta instalada.';
         await loadTools();
       } else if (res.cancelled === true) {
         tools = tools.map((t) => (t.id === id ? { ...t, state: 'cancelled', phase: undefined, progress: 0, error: undefined } : t));

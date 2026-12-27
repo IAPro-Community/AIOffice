@@ -4,6 +4,7 @@ import { characterSprite, type Appearance } from '@aioffice/client/src/art/index
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Costume } from '../model/season.ts';
 import type { Perch } from '../model/seating.ts';
+import type { Cloth } from '../model/sheet.ts';
 
 /** Metros por ponto do desenho herdado. */
 export const SCALE = 0.86 / 16;
@@ -20,7 +21,9 @@ function dyes(look: Appearance, costume?: Costume): { thigh: Dye; shin: Dye; sho
   return { thigh: at(9, 28), shin: at(7, 29), shoe: at(6, 30) };
 }
 
-const shades = (c: string): Dye => { const base = new THREE.Color(c); return { lt: base.clone().multiplyScalar(1.2).lerp(LIGHT, 0.025), base, dk: base.clone().multiplyScalar(0.6) }; };
+/** Cores de quem tem folha própria. */
+export type Wear = Readonly<Record<Cloth, THREE.Color>>;
+const shades = (c: string | THREE.Color): Dye => { const base = new THREE.Color(c); return { lt: base.clone().multiplyScalar(1.2).lerp(LIGHT, 0.025), base, dk: base.clone().multiplyScalar(0.6) }; };
 type Box = (w: number, h: number, d: number, x: number, y: number, z: number, c: Dye, tilt?: number) => void;
 /** Caixas pintadas com contorno, no traço do desenho herdado. */
 function carve(build: (box: Box) => void): THREE.BufferGeometry {
@@ -40,8 +43,8 @@ function carve(build: (box: Box) => void): THREE.BufferGeometry {
 }
 
 /** Frente = +z, com o quadril no zero e o chão em y = 0. */
-export function legsOf(look: Appearance, p: Perch, costume?: Costume): THREE.BufferGeometry {
-  const { thigh, shin, shoe } = dyes(look, costume), reach = p.knee - p.hip;
+export function legsOf(look: Appearance, p: Perch, costume?: Costume, wear?: Wear): THREE.BufferGeometry {
+  const { thigh, shin, shoe } = wear ? { thigh: shades(wear.thigh), shin: shades(wear.shin), shoe: shades(wear.shoe) } : dyes(look, costume), reach = p.knee - p.hip;
   return carve((box) => {
     box(0.42, 0.13, 0.2, 0, p.h, -0.02, thigh);
     for (const x of [-0.125, 0.125]) {
@@ -55,8 +58,8 @@ export function legsOf(look: Appearance, p: Perch, costume?: Costume): THREE.Buf
 /** Ombro (à frente da placa do corpo, para não atravessar as costas), borda da pia e altura das mãos debaixo da água, em metros. */
 const SHOULDER = 0.78, FRONT = 0.15, RIM = 0.21, HANDS = 0.98;
 /** Braços por cima da pia, com as mãos juntas a `reach` metros do corpo. */
-export function armsOf(look: Appearance, reach: number): THREE.BufferGeometry {
-  const skin = shades(look.skin), top = shades(look.top), rise = HANDS - SHOULDER, up = Math.hypot(rise, RIM - FRONT), cuff = RIM + (reach - RIM) * 0.45;
+export function armsOf(look: Appearance, reach: number, wear?: Wear): THREE.BufferGeometry {
+  const skin = shades(wear?.skin ?? look.skin), top = shades(wear?.sleeve ?? look.top), rise = HANDS - SHOULDER, up = Math.hypot(rise, RIM - FRONT), cuff = RIM + (reach - RIM) * 0.45;
   return carve((box) => {
     for (const s of [-1, 1]) {
       box(0.09, 0.09, up, s * 0.17, SHOULDER + rise / 2, (FRONT + RIM) / 2, top, -Math.atan2(rise, RIM - FRONT));

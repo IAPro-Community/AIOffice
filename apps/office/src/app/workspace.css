@@ -38,6 +38,7 @@
 .ws-conn-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ws-ok); box-shadow: 0 0 0 2px rgba(79, 209, 139, .22); }
 .ws-conn-local { background: var(--ws-warn); box-shadow: 0 0 0 2px rgba(255, 197, 92, .22); }
 .ws-conn-stale { background: var(--ws-crit); box-shadow: 0 0 0 2px rgba(255, 138, 138, .26); }
+.ws-conn-replay { background: var(--ws-violet); box-shadow: 0 0 0 2px rgba(195, 166, 255, .28); }
 
 .ws-badge {
   min-width: 20px;
@@ -383,6 +384,54 @@
 .ws-tone-ok { border-left-color: var(--ws-ok); }
 .ws-tone-busy { border-left-color: var(--ws-accent); }
 .ws-tone-warn { border-left-color: var(--ws-warn); }
+.ws-tone-info { border-left-color: var(--ws-accent); }
+
+/* Estado da Extensão do Chrome (A11) e Quadro de Integrações (D07) */
+.ws-ext-status {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--ws-bg2);
+  border: 1px solid var(--ws-line);
+  border-left: 3px solid var(--ws-accent);
+}
+.ws-ext-status strong { font-size: 13px; color: var(--ws-text); }
+.ws-int-conn {
+  display: grid;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--ws-bg2);
+  border: 1px solid var(--ws-line);
+  border-left: 3px solid var(--ws-accent);
+}
+.ws-int-conn-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.ws-int-grid { display: grid; gap: 8px; }
+.ws-int-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--ws-bg2);
+  border: 1px solid var(--ws-line);
+  border-left: 3px solid var(--ws-line2);
+}
+.ws-int-card.ws-tool-ok { border-left-color: var(--ws-ok); }
+.ws-int-card.ws-tool-warn { border-left-color: var(--ws-warn); }
+.ws-int-sessions { margin: 0; font-size: 12.5px; color: var(--ws-muted); }
+.ws-int-caps {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(86px, auto) minmax(0, 1fr);
+  gap: 4px 10px;
+  font-size: 12.5px;
+}
+.ws-int-caps dt { margin: 0; color: var(--ws-muted); font-weight: 600; }
+.ws-int-caps dd { margin: 0; color: var(--ws-text); overflow-wrap: anywhere; }
+.ws-int-notes p { margin-top: 5px; }
+.ws-int-subsec { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--ws-line); }
+.ws-int-subtitle { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--ws-text); }
 
 /* Controles ao vivo da cena (aparência, cenários e sons) embutidos em Configurações (D05, D13) */
 .ws-scene-embed { display: grid; gap: 10px; }

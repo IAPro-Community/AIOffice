@@ -2,11 +2,12 @@
 // abre a tela (apps/office) numa janela e cuida das atualizações. Só fala com 127.0.0.1.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, session, shell, Tray, utilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
+import { execFile } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { canListen, HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, npmCliPath, pickHubPort, providerToolsDir, waitForFreePort } from './paths.mjs';
 import { dumpResult, dumpScript, placeResult, placeScript, readWindowPort, releasePreviousHub, windowMove, writeWindowPort } from './port-memory.mjs';
-import { BACKGROUND_FLAG, STOP_FLAG } from './native-messaging.mjs';
+import { BACKGROUND_FLAG, chromeHelperState, NATIVE_REGISTRY_KEY, registryDefaultValue, STOP_FLAG } from './native-messaging.mjs';
 import { LOGIN_IDS, openProviderTerminal } from './provider-login.mjs';
 import { createProviderTools } from './provider-tools.mjs';
 import { CARRY_PAGE, carryMarkerFile, previousPorts, readResult, readScript, translatePrevious, writeScript } from './previous-browser.mjs';
@@ -448,6 +449,19 @@ function openMainWindow() {
   mainWindow.focus();
 }
 
+/** Situação da ponte com a extensão do Chrome, para a aba Extensão das Configurações. Só leitura. */
+function chromeExtensionState() {
+  return chromeHelperState({
+    resourcesPath: process.resourcesPath,
+    fileExists: existsSync,
+    readRegistry: () => new Promise((resolve) => {
+      execFile('reg', ['query', NATIVE_REGISTRY_KEY, '/ve'], { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+        resolve(error ? undefined : registryDefaultValue(stdout));
+      });
+    }),
+  });
+}
+
 /** Ícone ao lado do relógio enquanto o AIOffice roda sem janela: abrir a janela ou parar tudo. */
 function createBackgroundTray() {
   if (tray) return;
@@ -655,6 +669,7 @@ function setupIpc() {
   ipcMain.handle('desktop:get-features', (event) => { trusted(event); return effectiveFeatures(features, process.env); });
   // A tela só pede; quem decide é a pessoa, na pergunta que o aplicativo mostra.
   ipcMain.handle('desktop:set-feature', (event, name, on) => { trusted(event); return setFeature(name, on); });
+  ipcMain.handle('desktop:get-chrome-extension-state', (event) => { trusted(event); return chromeExtensionState(); });
   ipcMain.handle('desktop:pick-folder', (event) => { trusted(event); return pickFolder(); });
   // Ferramentas (Codex CLI, Claude Code, OMP): a tela lista e pede; instalar, entrar na conta e reiniciar passam por pergunta.
   ipcMain.handle('desktop:get-provider-tools', (event) => { trusted(event); return providerTools ? providerTools.list() : []; });

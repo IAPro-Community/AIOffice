@@ -211,3 +211,55 @@ export function createNativeHost({
     },
   };
 }
+
+/** Onde o Chrome do Windows procura o ajudante deste usuário. */
+export const NATIVE_REGISTRY_KEY = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`;
+
+/** O caminho gravado na chave, tirado da saída do `reg query` (o nome do valor muda com o idioma do Windows). */
+export function registryDefaultValue(output) {
+  const match = /REG_SZ[ \t]+([^\r\n]+)/.exec(String(output ?? ''));
+  return match ? match[1].trim() : undefined;
+}
+
+/**
+ * O que a tela mostra sobre a ponte com a extensão, na aba Extensão das Configurações. Só lê: o registro é
+ * feito pelo instalador do Windows. Nos outros sistemas a ponte não existe, como na 2.x.
+ */
+export async function chromeHelperState({ platform = process.platform, resourcesPath, readRegistry, fileExists, now = () => Date.now() }) {
+  const base = { connected: false, canRepair: false, checkedAt: now() };
+  if (platform !== 'win32') {
+    return {
+      ...base,
+      state: 'unsupported',
+      supported: false,
+      hostInstalled: false,
+      message: 'Neste sistema a extensão acompanha os agentes enquanto o AIOffice estiver aberto, mas não liga o aplicativo fechado. Essa parte só existe no Windows, como na 2.x.',
+    };
+  }
+  const separator = String(resourcesPath ?? '').endsWith('\\') ? '' : '\\';
+  const manifest = `${resourcesPath}${separator}aioffice-native-host.json`;
+  const launcher = `${resourcesPath}${separator}aioffice-native-host.bat`;
+  let registered;
+  try {
+    registered = await readRegistry();
+  } catch {
+    registered = undefined;
+  }
+  const same = typeof registered === 'string' && registered.toLowerCase() === manifest.toLowerCase();
+  if (same && fileExists(manifest) && fileExists(launcher)) {
+    return {
+      ...base,
+      state: 'ready',
+      supported: true,
+      hostInstalled: true,
+      message: 'Abrir o painel do AIOffice no Chrome liga o aplicativo em segundo plano, com um ícone ao lado do relógio. O painel também abre a janela e para o AIOffice.',
+    };
+  }
+  return {
+    ...base,
+    state: 'missing',
+    supported: true,
+    hostInstalled: false,
+    message: 'O ajudante da extensão não está registrado para esta cópia do AIOffice. Quem registra é o instalador do Windows: instale de novo por cima para refazer. Enquanto isso, a extensão acompanha os agentes com o AIOffice aberto.',
+  };
+}

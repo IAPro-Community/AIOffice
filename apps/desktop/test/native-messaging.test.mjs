@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import {
+import { chromeHelperState, NATIVE_REGISTRY_KEY, registryDefaultValue,
   BACKGROUND_FLAG,
   NATIVE_EXTENSION_ORIGIN,
   NATIVE_HOST_NAME,
@@ -290,4 +290,29 @@ test('instalador e pacote: o ajudante vai junto, fora do pacote compactado, e é
   const main = readFileSync(join(desktopDir, 'main.mjs'), 'utf8');
   assert.match(main, /process\.argv\.includes\(BACKGROUND_FLAG\)/);
   assert.match(main, /process\.argv\.includes\(STOP_FLAG\)/);
+});
+
+test('aba Extensão: no Windows diz se o ajudante está registrado para esta cópia; nos outros sistemas avisa que não existe', async () => {
+  assert.equal(registryDefaultValue('\r\nHKEY_CURRENT_USER\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.iapro.aioffice\r\n    (Padrão)    REG_SZ    C:\\Users\\Ana Maria\\AppData\\Local\\Programs\\AIOffice\\resources\\aioffice-native-host.json\r\n\r\n'),
+    'C:\\Users\\Ana Maria\\AppData\\Local\\Programs\\AIOffice\\resources\\aioffice-native-host.json');
+  assert.equal(registryDefaultValue('ERRO: O sistema não pôde encontrar a chave'), undefined);
+  assert.equal(NATIVE_REGISTRY_KEY, 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.iapro.aioffice');
+
+  const resourcesPath = 'C:\\Programas\\AIOffice\\resources';
+  const files = new Set([`${resourcesPath}\\aioffice-native-host.json`, `${resourcesPath}\\aioffice-native-host.bat`]);
+  const ask = (registered, exists = (file) => files.has(file)) => chromeHelperState({ platform: 'win32', resourcesPath, readRegistry: async () => registered, fileExists: exists, now: () => 7 });
+
+  const ready = await ask('c:\\programas\\aioffice\\RESOURCES\\aioffice-native-host.json');
+  assert.deepEqual([ready.state, ready.hostInstalled, ready.supported, ready.canRepair, ready.checkedAt], ['ready', true, true, false, 7]);
+  assert.equal((await ask(undefined)).state, 'missing', 'sem registro');
+  assert.equal((await ask('D:\\Outra\\resources\\aioffice-native-host.json')).state, 'missing', 'registro de outra cópia');
+  assert.equal((await ask(`${resourcesPath}\\aioffice-native-host.json`, () => false)).state, 'missing', 'arquivos apagados');
+  const failing = await chromeHelperState({ platform: 'win32', resourcesPath, readRegistry: async () => { throw new Error('reg'); }, fileExists: () => true });
+  assert.equal(failing.state, 'missing');
+
+  for (const platform of ['linux', 'darwin']) {
+    const other = await chromeHelperState({ platform, resourcesPath: '/opt/AIOffice/resources', readRegistry: async () => { throw new Error('não deve consultar'); }, fileExists: () => true });
+    assert.deepEqual([other.state, other.supported, other.hostInstalled, other.canRepair], ['unsupported', false, false, false]);
+    assert.match(other.message, /só existe no Windows/);
+  }
 });

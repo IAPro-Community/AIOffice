@@ -80,6 +80,19 @@ describe('quem usa cada vaga', () => {
     g.next(all, rooms, () => cap); expect(g.roomOf(all[3], rooms)).toBe('ger');
     g.next([w('a', 'a', 'pa')], rooms, () => cap); expect(g.closing).toEqual([0, 1, 2]);
   });
+  it('quem a pessoa fixou fica na sala escolhida, e a ala nem abre nem fecha por causa dele', () => {
+    const g = new Wing(), pin = { ...w('1', 'x'), fixed: true }, free = w('2', 'x');
+    expect(g.next([pin], rooms, () => cap)).toBe(false); expect(g.used).toBe(false); expect(g.roomOf(pin, rooms)).toBe('ger');
+    // O colega de projeto que ninguém fixou ganha a sala; o fixado continua onde estava e conta lá.
+    const list = [pin, free]; expect(g.next(list, rooms, () => cap)).toBe(true);
+    expect([g.roomOf(pin, rooms), g.roomOf(free, rooms)]).toEqual(['ger', roomId(0)]);
+    expect(g.tags([{ roomId: 'ger', count: 2, waiting: false }], list, rooms)).toEqual([{ roomId: 'ger', count: 1, waiting: false }, { roomId: roomId(0), project: 'X', count: 1, waiting: false }]);
+    // Fixado na sala de outro projeto não tira a sala dos colegas; sem os colegas, a sala dele fecha.
+    const away = { ...w('1', 'x', 'pa'), fixed: true }; g.next([away, free], rooms, () => cap); expect(g.closing).toEqual([]); expect(g.roomOf(away, rooms)).toBe('pa');
+    g.next([away], rooms, () => cap); expect(g.closing).toEqual([0]);
+    // Soltou: volta a valer a regra de todos.
+    g.next([free, w('1', 'x')], rooms, () => cap); expect(g.closing).toEqual([]); expect(g.roomOf(w('1', 'x'), rooms)).toBe(roomId(0));
+  });
   it('as placas contam certo e a memória guarda só o projeto de cada vaga', () => {
     const g = new Wing(), list = [w('1', 'x'), w('2', 'x'), w('3', 'q', 'pa')]; g.next(list, rooms, () => cap);
     expect(g.tags([{ roomId: 'ger', count: 2, waiting: false }, { roomId: 'pa', count: 1, waiting: false }], list, rooms)).toEqual([{ roomId: 'ger', count: 0, waiting: false }, { roomId: 'pa', count: 1, waiting: false }, { roomId: roomId(0), project: 'X', count: 2, waiting: false }]);

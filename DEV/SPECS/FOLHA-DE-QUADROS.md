@@ -37,6 +37,7 @@ Colunas, da esquerda para a direita:
 - **Meio:** a linha vertical entre as colunas 31 e 32 (x = 32) passa entre os pés. Sentado, ela passa pelo **quadril**, e os pés avançam para onde ele olha.
 - **Altura:** em pé, cerca de **80 px** do chão ao topo da cabeça (topo em y ≈ 13). Personagem mais alto ou mais baixo: desenhe com mais ou menos pixels, até 90. A escala é a mesma para todos (80 px = 1,70 m).
 - **Sentado:** o quadril fica perto de 26 px do chão (y ≈ 67). As mãos digitando ficam perto de 39 px do chão (y ≈ 54), acima do tampo da mesa, que está a 35 px.
+- **O que a cena troca:** sentado num móvel, o desenho é usado do quadril para cima e as pernas viram pernas de verdade, dobradas no assento, com as cores lidas do quadro 7 da linha E. Na pia, os braços também são da cena, com as cores do rosto e da manga do quadro 1 da linha S. Em pé, as mãos penduradas ficam entre 31 e 38 px do chão.
 - **Folga:** nada encosta nas bordas do quadro, nem a mão levantada.
 - **Sem cadeira, sem mesa, sem objeto e sem sombra no chão:** isso vem da cena. Luz de cima e da esquerda.
 - Desenhe de frente, na altura dos olhos. A cena compensa a câmera alta.

@@ -60,6 +60,33 @@ export function cellOf(facing: Facing, anim: AnimName, frame: number): { x: numb
   return { x: (a.from + (((frame % a.frames) + a.frames) % a.frames)) * CELL_W, y: DRAWN.indexOf(drawn) * CELL_H, flip: facing in MIRROR };
 }
 
+/** Linhas do chão ao quadril de quem senta: daí para baixo a cena troca o desenho por pernas de verdade, dobradas no assento. */
+export const HIP_ROWS = 24;
+/** Em pé com as mãos à frente (pia, fliperama): o tronco de quem digita, erguido até o quadril de quem está em pé. Linhas do chão ao quadril, sentado e em pé; `wrist`: abaixo das mãos penduradas; `neck`: acima dos ombros; `wide`: meia largura do tronco sem os braços. */
+export const TORSO = { sit: 27, stand: 38, wrist: 30, neck: 59, wide: 10 } as const;
+/** Pose que a folha não traz, montada com dois quadros dela. */
+export const handsOut = (pose: string, seated: boolean): boolean => !seated && pose === 'use';
+export type Cloth = 'thigh' | 'shin' | 'shoe' | 'skin' | 'sleeve';
+/** Onde ler cada cor: linha da folha, coluna e o pedaço do quadro (x, y, largura, altura). Pernas no perfil de quem senta; rosto e manga de frente. */
+const PATCH: Readonly<Record<Cloth, readonly [number, number, number, number, number, number]>> = {
+  thigh: [2, 6, 35, 65, 8, 7], shin: [2, 6, 42, 74, 9, 10], shoe: [2, 6, 49, 88, 8, 5], skin: [0, 0, 27, 21, 11, 9], sleeve: [0, 0, 41, 40, 7, 8],
+};
+/** Cores da roupa lidas do próprio desenho, de 0 a 255: a mais comum de cada pedaço, sem contar o contorno escuro quando há outra. */
+export function clothesOf(data: Uint8ClampedArray | Uint8Array): Record<Cloth, [number, number, number]> {
+  const read = ([row, col, x0, y0, w, h]: readonly [number, number, number, number, number, number]): [number, number, number] | null => {
+    const seen = new Map<number, number>();
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const i = ((row * CELL_H + y) * SHEET_W + col * CELL_W + x) * 4;
+      if (data[i + 3] < 128) continue;
+      const c = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2]; seen.set(c, (seen.get(c) ?? 0) + (data[i] + data[i + 1] + data[i + 2] < 72 ? 0.001 : 1));
+    }
+    const best = [...seen].sort((a, b) => b[1] - a[1])[0];
+    return best ? [best[0] >> 16, (best[0] >> 8) & 255, best[0] & 255] : null;
+  };
+  const thigh = read(PATCH.thigh) ?? [58, 66, 98], shin = read(PATCH.shin) ?? thigh, skin = read(PATCH.skin) ?? [236, 190, 156];
+  return { thigh, shin, shoe: read(PATCH.shoe) ?? shin, skin, sleeve: read(PATCH.sleeve) ?? skin };
+}
+
 /** O que está errado numa folha pronta, em frases para quem desenhou. Vazio: pode entrar na cena. */
 export function checkSheet(data: Uint8ClampedArray | Uint8Array, w: number, h: number): string[] {
   if (w !== SHEET_W || h !== SHEET_H) return [`A imagem tem ${w}×${h}; precisa ter ${SHEET_W}×${SHEET_H}.`];

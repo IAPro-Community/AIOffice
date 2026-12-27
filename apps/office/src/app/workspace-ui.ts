@@ -3,10 +3,11 @@
  * notificações nativas e painel de Ajuda ("?"). Tudo com prefixo ws- para conviver com o editor e a gaveta.
  */
 import './workspace.css';
-import type { AgentSnapshot } from '@aioffice3/protocol';
+import type { AgentSnapshot, QuotaAccount } from '@aioffice3/protocol';
 import type { AgentsSource, EditorAgent, ReplayInfo, RoomInfo } from './contracts.ts';
 import type { DesktopBridge } from './desktop.ts';
 import { STATUS_WORDS, clock, parentIdOf, providerName, since } from '../agents/words.ts';
+import { formatClockFull, formatClockShort, type ReplayFrame } from './history-model.ts';
 import { createHistoryUi, type HistoryTab } from './history-ui.ts';
 import { createSettingsDialog, type SettingsTab } from './settings-ui.ts';
 import {
@@ -38,6 +39,13 @@ export interface WorkspaceUiOptions {
   onOpenPhone?: () => void;
   renderSceneSettings?: (host: HTMLElement, section: 'appearance' | 'season' | 'sound') => void;
   onReplayAgents?: (agents: EditorAgent[] | null, how?: ReplayInfo) => void;
+  /** Quadro bruto do replay (ou `null` ao voltar ao vivo), para sincronizar listas e salas do topo. */
+  onReplayFrame?: (frame: ReplayFrame | null, how?: ReplayInfo) => void;
+  /** Leitura ao vivo separada do replay, usada pelo quadro de integrações em Configurações. */
+  liveAgents?: () => readonly AgentSnapshot[];
+  liveStale?: () => boolean;
+  quotas?: () => readonly QuotaAccount[];
+  quotasNow?: () => number;
 }
 
 export interface WorkspaceUi {
@@ -120,6 +128,14 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   let activitySeq = 0;
   let activity: ActivityEntry[] = [];
   let prevMap: Map<string, AgentSignature> = new Map();
+  // Estado separado para o Replay (D11): preserva Atividade e avisos ao vivo intactos ao voltar ao vivo.
+  let replayActive = false;
+  let replayAt: number | null = null;
+  let replayLabel = '';
+  let replayUnread = 0;
+  let replayActivitySeq = 0;
+  let replayActivity: ActivityEntry[] = [];
+  let replayPrevMap: Map<string, AgentSignature> = new Map();
   let attnCursor = 0;
   let notifyOn = loadNotifyPref();
   const notified = new Set<string>();
@@ -233,7 +249,32 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     floorRooms: options.floorRooms,
     onOpenAgent: options.onOpenAgent,
     onReplayAgents: options.onReplayAgents,
+    onReplayFrame: (frame, how) => {
+      if (frame) {
+        replayActive = true;
+        replayAt = how?.at ?? frame.at;
+      } else {
+        replayActive = false;
+        replayAt = null;
+        replayLabel = '';
+        replayUnread = 0;
+        replayActivity = [];
+        replayPrevMap = new Map();
+      }
+      options.onReplayFrame?.(frame, how);
+      renderTopAndAttention();
+      renderFeed();
+      settings.refresh();
+    },
     onReplayStateChange: (active, label) => {
+      replayActive = active;
+      replayLabel = active ? (label ?? '') : '';
+      if (!active) {
+        replayAt = null;
+        replayUnread = 0;
+        replayActivity = [];
+        replayPrevMap = new Map();
+      }
       histReplayDot.hidden = !active;
       histBtn.classList.toggle('ws-has-attn', active);
       histBtn.title = active
@@ -243,11 +284,15 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     onClose: () => histBtn.setAttribute('aria-expanded', 'false'),
   });
 
-  // ---------- diálogo unificado: Configurações (D05, D08, D13) ----------
+  // ---------- diálogo unificado: Configurações (D05, D07, D08, A11, D13) ----------
   const settings = createSettingsDialog({
     link: options.link,
     hubVersion: options.hubVersion,
-    agents: () => source.list(),
+    agents: () => (options.liveAgents ? options.liveAgents() : source.list()),
+    stale: () => (options.liveStale ? options.liveStale() : source.stale()),
+    isReplaying: () => replayActive,
+    quotas: options.quotas,
+    quotasNow: options.quotasNow,
     desktop: options.desktop,
     notifyEnabled: () => notifyOn,
     toggleNotify: () => toggleNotify(),
@@ -444,6 +489,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   }
 
   function maybeNotify(agents: readonly AgentSnapshot[]): void {
+    if (replayActive) return;
     if (!notifyOn || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     if (!document.hidden) return;
     const candidates = detectNotifyEvents(prevMap, agents);
@@ -471,7 +517,8 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   }
 
   function jumpNextAttention(): void {
-    const queue = buildAttentionQueue(source.list());
+    const clockNow = replayActive && replayAt ? replayAt : Date.now();
+    const queue = buildAttentionQueue(source.list(), clockNow);
     if (!queue.length) return;
     const item = queue[attnCursor % queue.length];
     attnCursor = (attnCursor + 1) % queue.length;
@@ -480,12 +527,19 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
 
   function renderTopAndAttention(): void {
     const agents = source.list();
+    const clockNow = replayActive && replayAt ? replayAt : Date.now();
     const c = computeTopCounters(agents);
-    const queue = buildAttentionQueue(agents);
+    const queue = buildAttentionQueue(agents, clockNow);
 
-    const connState = options.link === 'local' ? 'local' : source.stale() ? 'stale' : 'hub';
+    const connState = replayActive ? 'replay' : options.link === 'local' ? 'local' : source.stale() ? 'stale' : 'hub';
     connDot.className = `ws-conn-dot ws-conn-${connState}`;
-    const connWord = connState === 'hub' ? 'Central ativa' : connState === 'stale' ? 'Central sem resposta' : 'Modo demonstração';
+    const connWord = replayActive
+      ? `Replay (${replayAt ? formatClockShort(replayAt) : 'passado'})`
+      : connState === 'hub'
+        ? 'Central ativa'
+        : connState === 'stale'
+          ? 'Central sem resposta'
+          : 'Modo demonstração';
     attnBadge.textContent = String(c.attention);
     attnText.textContent = c.attention === 1 ? 'precisa' : 'precisam';
     attnBtn.classList.toggle('ws-has-attn', c.attention > 0);
@@ -532,7 +586,13 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
         `Por projeto (${c.rooms})`,
       ),
     );
-    const linkWord = options.link === 'local' ? 'Modo demonstração (central desligada)' : source.stale() ? 'Central sem resposta' : 'Central ativa';
+    const linkWord = replayActive
+      ? `Replay${replayLabel ? ` · ${replayLabel}` : ''}${replayAt ? ` · ${formatClockFull(replayAt)}` : ''}`
+      : options.link === 'local'
+        ? 'Modo demonstração (central desligada)'
+        : source.stale()
+          ? 'Central sem resposta'
+          : 'Central ativa';
     attnMeta.textContent = `${linkWord} · ${c.rooms} ${c.rooms === 1 ? 'projeto' : 'projetos'} · ${c.agents} ${c.agents === 1 ? 'agente' : 'agentes'} · ${c.working} trabalhando${c.subagents ? ` · ${c.subagents} sub` : ''}`;
     attnActions.hidden = attnTab !== 'queue';
     attnNextBtn.disabled = queue.length === 0;
@@ -589,7 +649,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
               { class: 'ws-item-top' },
               el('strong', {}, agent.name),
               parentIdOf(agent) ? el('span', { class: 'ws-tag ws-tag-long_shell' }, 'Subagente') : null,
-              el('span', { class: 'ws-time' }, `${STATUS_WORDS[agent.status]} · ${since(agent.statusSince)}`),
+              el('span', { class: 'ws-time' }, `${STATUS_WORDS[agent.status]} · ${since(agent.statusSince, clockNow)}`),
             ),
             el('div', { class: 'ws-item-meta' }, providerName(agent.provider)),
             el(
@@ -628,7 +688,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
             { class: 'ws-item-top' },
             el('strong', {}, item.name),
             el('span', { class: `ws-tag ws-tag-${item.kind}` }, ATTENTION_LABEL[item.kind]),
-            el('span', { class: 'ws-time' }, since(item.since)),
+            el('span', { class: 'ws-time' }, since(item.since, clockNow)),
           ),
           el('div', { class: 'ws-item-meta' }, `${item.project} · ${item.provider}`),
           el('div', { class: 'ws-item-msg' }, item.summary),
@@ -638,10 +698,12 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   }
 
   function renderFeed(): void {
-    feedDot.hidden = feedOpen || unreadFeed === 0;
-    feedDot.textContent = unreadFeed > 9 ? '9+' : String(unreadFeed);
+    const activeUnread = replayActive ? replayUnread : unreadFeed;
+    const activeList = replayActive ? replayActivity : activity;
+    feedDot.hidden = feedOpen || activeUnread === 0;
+    feedDot.textContent = activeUnread > 9 ? '9+' : String(activeUnread);
     if (!feedOpen) return;
-    const visible = feedFilter === 'all' ? activity : activity.filter((entry) => entry.category === feedFilter);
+    const visible = feedFilter === 'all' ? activeList : activeList.filter((entry) => entry.category === feedFilter);
     if (!visible.length) {
       feedBody.replaceChildren(el('li', { class: 'ws-feed-empty' }, 'Nenhuma atividade registrada para este filtro ainda.'));
       return;
@@ -722,7 +784,8 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
 
   function openActivity(): void {
     feedOpen = true;
-    unreadFeed = 0;
+    if (replayActive) replayUnread = 0;
+    else unreadFeed = 0;
     feedBar.hidden = false;
     document.body.classList.add('ws-feed-open');
     feedBtn.setAttribute('aria-expanded', 'true');
@@ -758,6 +821,21 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
 
   function syncFromSource(): void {
     const agents = source.list();
+    if (replayActive) {
+      const clockNow = replayAt ?? Date.now();
+      const diff = diffActivityEvents(replayPrevMap, agents, clockNow, replayActivitySeq);
+      replayPrevMap = diff.nextMap;
+      replayActivitySeq = diff.nextSeq;
+      if (diff.entries.length) {
+        const hadEntries = replayActivity.length > 0;
+        replayActivity = [...diff.entries.slice().reverse(), ...replayActivity].slice(0, MAX_ACTIVITY_ENTRIES);
+        if (hadEntries && !feedOpen) replayUnread += diff.entries.length;
+      }
+      renderTopAndAttention();
+      renderFeed();
+      settings.refresh();
+      return;
+    }
     maybeNotify(agents);
     const diff = diffActivityEvents(prevMap, agents, Date.now(), activitySeq);
     prevMap = diff.nextMap;

@@ -10,7 +10,7 @@ import type { DirectoryLine, RoomTag } from '../../app/contracts.ts';
 import type { QuotaAccount } from '@aioffice3/protocol';
 import type { ScreenMode } from '@aioffice/client/src/art/index.ts';
 import { CATALOG } from '../model/catalog.ts';
-import { wallBehind } from '../model/ink.ts';
+import { ledCuts, ledGlow, ledLevel, ledRuns, ledShades, wallBehind, type Shade } from '../model/ink.ts';
 import { lighter, Pulse, type Quality } from '../model/pulse.ts';
 import { quotaMood, quotaViews, STATE_COLOR, type QuotaView } from '../model/quota.ts';
 import { roomColor } from '../model/rooms.ts';
@@ -74,6 +74,15 @@ function softBox(): THREE.Texture {
   }
   g.putImageData(img, 0, 0);
   return new THREE.CanvasTexture(c);
+}
+/** Brilho da fita de LED na parede: malha dividida onde ele enfraquece, para as letras do letreiro ficarem sobre a cor da parede. */
+function washOf(shades: readonly Shade[], x0: number, x1: number, y0: number, y1: number): THREE.BufferGeometry {
+  const xs = ledCuts(shades, x0, x1, false), ys = ledCuts(shades, y0, y1, true), pos: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [];
+  for (const y of ys) for (const x of xs) { const k = ledLevel(shades, x, y); pos.push(x, y, 0); uv.push((x - x0) / (x1 - x0), (y - y0) / (y1 - y0)); col.push(k, k, k); }
+  for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) { const a = j * xs.length + i, b = a + xs.length; ix.push(a, a + 1, b + 1, a, b + 1, b); }
+  const g = new THREE.BufferGeometry(); g.setIndex(ix);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  return g;
 }
 function fade(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = 4; c.height = 64;
@@ -523,7 +532,7 @@ export class Stage {
     const seen = new Set<string>();
     for (const wall of this.doc.walls) {
       seen.add(wall.id);
-      const h = heightOf(this.doc, wall), holes = this.holesOf(wall), busy = this.season === 'none' ? [] : this.busyTop(wall, h, holes), key = JSON.stringify([wall, h, holes, this.doc.time, this.doc.style.palette.metal, this.season, busy]);
+      const h = heightOf(this.doc, wall), holes = this.holesOf(wall), busy = this.season === 'none' ? [] : this.busyTop(wall, h, holes), key = JSON.stringify([wall, h, holes, this.doc.time, this.doc.style.palette.metal, this.season, busy, wall.paint.led ? [ledShades(this.doc, wall.id, 1), ledShades(this.doc, wall.id, -1)] : 0]);
       const old = this.wallViews.get(wall.id);
       if (old?.key === key) continue;
       if (old) { this.wallsG.remove(old.group); clear(old.group); }
@@ -607,14 +616,12 @@ export class Stage {
           sk.position.set((x0 + x1) / 2, 0.05, z + 0.0125 * s); sk.receiveShadow = true; group.add(sk); full.push(sk);
         }
         if (wall.paint.led) {
-          const y = wall.kind === 'half' ? h - 0.05 : h - 0.14, on = this.doc.time === 'day' ? 1.2 : 2.1;
-          const strip = new THREE.Mesh(new THREE.BoxGeometry(L - 0.1, 0.035, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(wall.paint.led).multiplyScalar(on) }));
-          strip.position.set(L / 2, y, z + 0.03 * s);
-          group.add(strip); full.push(strip);
+          const y = wall.kind === 'half' ? h - 0.05 : h - 0.14, day = this.doc.time === 'day', shades = ledShades(this.doc, wall.id, s as 1 | -1), hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(wall.paint.led).multiplyScalar(day ? 1.2 : 2.1) });
+          for (const [x0, x1] of ledRuns(shades, L, y)) { const strip = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.035, 0.04), hot); strip.position.set((x0 + x1) / 2, y, z + 0.03 * s); group.add(strip); full.push(strip); }
           const H = Math.min(1.5, h * 0.55);
           for (const [x0, x1] of parts) {
-            const glow = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, H), new THREE.MeshBasicMaterial({ map: this.fadeTex, color: wall.paint.led, transparent: true, opacity: this.doc.time === 'day' ? 0.16 : 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-            glow.position.set((x0 + x1) / 2, y - H / 2, z + 0.006 * s); group.add(glow); full.push(glow);
+            const glow = new THREE.Mesh(washOf(shades, x0, x1, y - H, y), new THREE.MeshBasicMaterial({ map: this.fadeTex, color: wall.paint.led, vertexColors: true, transparent: true, opacity: ledGlow(day), blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+            glow.position.z = z + 0.006 * s; group.add(glow); full.push(glow);
           }
         }
       }
@@ -776,7 +783,7 @@ export class Stage {
     const seen = new Set<string>();
     for (const it of this.doc.wallItems) {
       seen.add(it.id);
-      const key = JSON.stringify([it.catalogId, it.variant, it.sign ?? this.paletteFor(it.catalogId, it.color), it.sign ? [this.doc.style.palette.metal, wallBehind(this.doc, it)] : 0, this.passIn(it), this.writtenOf(it), it.catalogId === 'elevator_door' ? this.season : 0]);
+      const key = JSON.stringify([it.catalogId, it.variant, it.sign ?? this.paletteFor(it.catalogId, it.color), it.sign ? [this.doc.style.palette.metal, wallBehind(this.doc, it), this.doc.walls.find((w) => w.id === it.wallId)?.paint.led] : 0, this.passIn(it), this.writtenOf(it), it.catalogId === 'elevator_door' ? this.season : 0]);
       const own = !!it.sign || WRITTEN.has(it.catalogId);
       let v = this.hangViews.get(it.id);
       if (v?.key !== key) {
@@ -829,14 +836,15 @@ export class Stage {
     }
     for (const it of doc.wallItems) {
       const l = CATALOG[it.catalogId].light, g = this.hangViews.get(it.id)!.group;
-      const spec = it.sign?.finish === 'neon' ? { x: 0, y: 0, z: 0.55, power: 0.4 } : l;
+      // Longe da parede: clareia a sala sem fazer uma mancha atrás das próprias letras.
+      const spec = it.sign?.finish === 'neon' ? { x: 0, y: 0, z: 1.1, power: 0.4 } : l;
       if (!spec) continue;
       const p = new THREE.Vector3(spec.x, spec.y, Math.max(0.35, spec.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
       if (this.isDim(p.x, p.z)) continue;
       const color = it.sign ? signColor(it.sign, doc.style.palette.accent) : it.catalogId === 'neon_tube' ? it.color ?? doc.style.palette.accent : it.catalogId === 'quota_wall' ? this.quotaLight() : '#ffc27a';
       out.push({ x: p.x, y: p.y, z: p.z, color, power: spec.power, rank: it.sign ? 0 : 2 });
     }
-    for (const w of doc.walls) if (w.paint.led && w.kind === 'solid') { const f = wallFrame(w); out.push({ x: f.ox + f.ux * f.length / 2 + f.nx * 0.7, y: doc.wallHeight - 0.5, z: f.oz + f.uz * f.length / 2 + f.nz * 0.7, color: w.paint.led, power: 1.1, rank: 3 }); }
+    for (const w of doc.walls) if (w.paint.led && w.kind === 'solid') { const f = wallFrame(w), far = ledLevel(ledShades(doc, w.id, 1), f.length / 2, doc.wallHeight - 0.5) < 1; out.push({ x: f.ox + f.ux * f.length / 2 + f.nx * (far ? 1.5 : 0.7), y: doc.wallHeight - 0.5, z: f.oz + f.uz * f.length / 2 + f.nz * (far ? 1.5 : 0.7), color: w.paint.led, power: far ? 0.6 : 1.1, rank: 3 }); }
     for (let i = out.length - 1; i >= 0; i--) if (out[i].rank === 3 && this.isDim(out[i].x, out[i].z)) out.splice(i, 1);
     out.sort((a, b) => a.rank - b.rank || b.power - a.power);
     this.lights = out.slice(0, SPEND[this.quality].lamps);

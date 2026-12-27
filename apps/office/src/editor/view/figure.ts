@@ -6,9 +6,9 @@ import { partsKey, type AppearanceParts } from '@aioffice/shared/appearance.ts';
 import type { TimeOfDay } from '../model/scene.ts';
 import { costumeOf, type Season } from '../model/season.ts';
 import type { Perch } from '../model/seating.ts';
-import { animOf, facingOf, type Facing } from '../model/sheet.ts';
+import { animOf, facingOf, handsOut, HIP_ROWS, type Facing } from '../model/sheet.ts';
 import { LAP, legsOf, armsOf, SCALE } from './legs.ts';
-import { sheetOf, topRow, type Frame } from './sheets.ts';
+import { sheetOf, topRow, type Frame, type Sheet } from './sheets.ts';
 import type { Stage } from './stage.ts';
 import { pixelTexture } from './textures.ts';
 
@@ -48,15 +48,15 @@ export class Wardrobe {
     return e;
   }
   /** Pernas de quem senta, uma por roupa e tipo de assento. */
-  legs(id: string, seed: number, look: Appearance, p: Perch): THREE.BufferGeometry {
-    const costume = costumeOf(this.season, seed), key = `${id}|${p.h}/${p.hip}/${p.knee}${costume ?? ''}`;
+  legs(id: string, seed: number, look: Appearance, p: Perch, own?: Sheet | null): THREE.BufferGeometry {
+    const costume = costumeOf(this.season, seed), key = `${id}|${p.h}/${p.hip}/${p.knee}${own ? `folha:${own.info.id}` : costume ?? ''}`;
     let g = this.laps.get(key);
-    if (!g) { g = legsOf(look, p, costume); this.laps.set(key, g); }
+    if (!g) { g = legsOf(look, p, costume, own?.cloth); this.laps.set(key, g); }
     return g;
   }
-  arms(id: string, look: Appearance, reach: number): THREE.BufferGeometry {
-    const key = `${id}|arms${reach.toFixed(2)}`; let g = this.laps.get(key);
-    if (!g) { g = armsOf(look, reach); this.laps.set(key, g); }
+  arms(id: string, look: Appearance, reach: number, own?: Sheet | null): THREE.BufferGeometry {
+    const key = `${id}|arms${reach.toFixed(2)}${own ? `folha:${own.info.id}` : ''}`; let g = this.laps.get(key);
+    if (!g) { g = armsOf(look, reach, own?.cloth); this.laps.set(key, g); }
     return g;
   }
   drop(id: string): void { for (const [k, g] of this.laps) if (k.startsWith(`${id}|`)) { g.dispose(); this.laps.delete(k); } for (const [k, f] of this.tex) if (k.startsWith(`${id}|`)) { f.map.dispose(); this.tex.delete(k); } }
@@ -91,27 +91,25 @@ export class Figure {
     mat.map = e.map; mat.color.set(v.tint);
     // Virado para a esquerda é o mesmo desenho ao contrário.
     m.scale.set(e.w * e.k * (e.flip ? -1 : 1), h, 1); m.rotation.y = v.yaw;
-    const ox = (e.w / 2 - e.ax) * e.k * (e.flip ? -1 : 1), seat = a.seated ? a.perch : undefined, own = !!(this.character && sheetOf(this.character)), perch = own ? undefined : seat;
-    // Folha própria já traz as pernas desenhadas, com o quadril no meio do quadro. De frente, o desenho vem um pouco na direção de quem olha,
-    // pela mesma linha do olhar: fica igual na tela e o assento não esconde as canelas.
-    const l = Math.hypot(a.face[0], a.face[1]) || 1, fx = a.face[0] / l, fz = a.face[1] / l, near = own && seat ? Math.max(0, fx * Math.sin(v.yaw) + fz * Math.cos(v.yaw)) * (seat.knee + 0.1) : 0;
-    // Sentado, o desenho termina no quadril e pousa no assento; daí para baixo são as pernas, viradas para onde ele olha.
-    this.crop(perch ? (e.h - e.ay + LAP) / e.h : 0);
-    const up = (e.ay - e.h / 2) * e.k * v.stretch, lift = (perch ? perch.h + 0.05 - LAP * e.k * v.stretch : seat ? 0.02 + Math.max(0, seat.h - 0.47) + near * Math.sqrt(v.stretch * v.stretch - 1) : a.seated ? 0.12 : 0.02) + a.rise;
-    const hip = seat?.hip ?? 0;
-    m.position.set(a.x + fx * hip + Math.cos(v.yaw) * ox + Math.sin(v.yaw) * near, up + lift, a.z + fz * hip - Math.sin(v.yaw) * ox + Math.cos(v.yaw) * near);
-    const reach = !seat && !own ? a.reach : undefined;
+    const ox = (e.w / 2 - e.ax) * e.k * (e.flip ? -1 : 1), perch = a.seated ? a.perch : undefined, own = this.character ? sheetOf(this.character) : null, lap = own ? HIP_ROWS : LAP;
+    const l = Math.hypot(a.face[0], a.face[1]) || 1, fx = a.face[0] / l, fz = a.face[1] / l;
+    // Sentado, o desenho termina no quadril e pousa no assento; daí para baixo são as pernas, viradas para onde ele olha. Vale igual para quem tem folha própria.
+    this.crop(perch ? (e.h - e.ay + lap) / e.h : 0);
+    const up = (e.ay - e.h / 2) * e.k * v.stretch, lift = (perch ? perch.h + 0.05 - lap * e.k * v.stretch : a.seated ? 0.12 : 0.02) + a.rise;
+    const hip = perch?.hip ?? 0;
+    m.position.set(a.x + fx * hip + Math.cos(v.yaw) * ox, up + lift, a.z + fz * hip - Math.sin(v.yaw) * ox);
+    const reach = !perch ? a.reach : undefined;
     this.legs.visible = !!(perch || reach) && this.mask > 0.5;
-    if (perch) { this.legs.geometry = this.wardrobe.legs(this.id, this.seed, this.look, perch); this.legs.material.color.set(v.tint); this.legs.position.set(a.x + fx * hip, a.rise, a.z + fz * hip); this.legs.rotation.y = Math.atan2(fx, fz); }
+    if (perch) { this.legs.geometry = this.wardrobe.legs(this.id, this.seed, this.look, perch, own); this.legs.material.color.set(v.tint); this.legs.position.set(a.x + fx * hip, a.rise, a.z + fz * hip); this.legs.rotation.y = Math.atan2(fx, fz); }
     // Esfrega as mãos debaixo da água.
-    if (reach) { const rub = Math.sin(a.t * 14) * 0.012; this.legs.geometry = this.wardrobe.arms(this.id, this.look, reach); this.legs.material.color.set(v.tint); this.legs.position.set(a.x + fz * rub, a.rise, a.z - fx * rub); this.legs.rotation.y = Math.atan2(fx, fz); }
+    if (reach) { const rub = Math.sin(a.t * 14) * 0.012; this.legs.geometry = this.wardrobe.arms(this.id, this.look, reach, own); this.legs.material.color.set(v.tint); this.legs.position.set(a.x + fz * rub, a.rise, a.z - fx * rub); this.legs.rotation.y = Math.atan2(fx, fz); }
     m.visible = this.mask > 0.02; this.blob.visible = this.mask > 0.5;
     this.blob.position.set(a.x + fx * hip, 0.045 + (a.rise > 0.01 && !a.perch ? lift : 0), a.z + fz * hip);
     this.top = up + lift + h / 2 - e.top * e.k * v.stretch;
   }
   private frameOf(a: Act, v: Look): Frame {
     const rel = Math.atan2(a.face[0], a.face[1]) - v.yaw, sheet = this.character ? sheetOf(this.character) : null;
-    if (sheet) { this.facing = a.toYou ? 'S' : facingOf(rel, this.facing); return sheet.frame(this.facing, animOf(a.pose, a.seated), a.t); }
+    if (sheet) { this.facing = a.toYou ? 'S' : facingOf(rel, this.facing); return handsOut(a.pose, a.seated) ? sheet.hands(this.facing, a.t, !!a.reach) : sheet.frame(this.facing, animOf(a.pose, a.seated), a.t); }
     const c = Math.cos(rel), s = Math.sin(rel);
     return this.wardrobe.frame(this.id, this.seed, this.look, a.toYou ? 'down' : Math.abs(c) >= Math.abs(s) * 0.9 ? (c > 0 ? 'down' : 'up') : s > 0 ? 'right' : 'left', a);
   }

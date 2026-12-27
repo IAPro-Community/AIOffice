@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('aiofficeDesktop', Object.freeze({
   cancelProviderInstall: () => ipcRenderer.invoke('desktop:cancel-provider-install'),
   openProviderLogin: (id) => ipcRenderer.invoke('desktop:open-provider-login', String(id)),
   restartAfterProviderInstall: () => ipcRenderer.invoke('desktop:restart-after-provider-install'),
+  // Ponte com a extensão do Chrome: só a situação, para a aba Extensão das Configurações.
+  getChromeExtensionState: () => ipcRenderer.invoke('desktop:get-chrome-extension-state'),
   onUpdateState: (listener) => {
     if (typeof listener !== 'function') throw new TypeError('listener must be a function');
     const wrapped = (_event, state) => listener(state);

@@ -44,6 +44,34 @@ export interface ProviderToolResult {
   restartRequired?: boolean;
 }
 
+/** Estado da ligação e do conector local da extensão do Chrome com o aplicativo (A11). */
+export type ChromeExtensionHostState = 'connected' | 'ready' | 'missing' | 'unsupported' | 'error';
+
+export interface ChromeExtensionState {
+  state: ChromeExtensionHostState;
+  /** Conector local registrado para a extensão acordar ou abrir o aplicativo. */
+  hostInstalled?: boolean;
+  /** A extensão está conectada agora ao aplicativo ou à central. */
+  connected?: boolean;
+  /** Este sistema suporta o conector local da extensão. */
+  supported?: boolean;
+  /** Dá para configurar ou reparar o conector pelo aplicativo. */
+  canRepair?: boolean;
+  /** Mensagem legível para mostrar na aba Extensão (opcional). */
+  message?: string;
+  /** Motivo de erro em texto claro (opcional). */
+  error?: string;
+  /** Epoch em ms da última verificação (opcional). */
+  checkedAt?: number;
+}
+
+export interface ChromeExtensionActionResult {
+  ok: boolean;
+  cancelled?: boolean;
+  error?: string;
+  state?: ChromeExtensionState;
+}
+
 export interface DesktopBridge {
   /** Versão do aplicativo, sistema e como esta instalação se atualiza. */
   getStatus?(): Promise<unknown>;
@@ -65,6 +93,12 @@ export interface DesktopBridge {
   /** Reinicia a central para ela achar o que foi instalado. O aplicativo pergunta antes. */
   restartAfterProviderInstall?(): Promise<ProviderToolResult>;
   onProviderToolsState?(listener: (event: ProviderToolEvent) => void): () => void;
+  /** Estado da ligação e do conector local da extensão do Chrome (A11). */
+  getChromeExtensionState?(): Promise<ChromeExtensionState>;
+  /** Instala ou repara o conector local da extensão do Chrome. O aplicativo pergunta antes. */
+  repairChromeExtensionHost?(): Promise<ChromeExtensionActionResult>;
+  /** Escuta mudanças no estado da ligação da extensão do Chrome. */
+  onChromeExtensionState?(listener: (state: ChromeExtensionState) => void): () => void;
 }
 
 export function desktopBridge(): DesktopBridge | null {

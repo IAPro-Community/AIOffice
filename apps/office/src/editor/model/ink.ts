@@ -11,10 +11,8 @@ const luminance = (hex: string, gain = 1): number => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 /** Razão de contraste da WCAG, de 1 a 21. */
-export const contrast = (a: string, b: string, gainA = 1): number => {
-  const x = luminance(a, gainA), y = luminance(b);
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-};
+const ratio = (x: number, y: number): number => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+export const contrast = (a: string, b: string, gainA = 1): number => ratio(luminance(a, gainA), luminance(b));
 /**
  * Brilho do tubo de neon em relação à cor escolhida: o mais aceso que dá sem estourar.
  * Acima disso o brilho de fim de tarde e noite se espalha e apaga a letra.
@@ -45,4 +43,40 @@ export function signBase(ink: string | undefined, finish: SignFinish, behind: re
   const own = finish === 'placa' ? metal : null, gain = finish === 'neon' ? neonGain(ink) : 1;
   if (!ink || (own ? [own] : behind).every((c) => contrast(ink, c, gain) >= ENOUGH)) return own;
   return best(ink, BOARD_DARK, BOARD_LIGHT, gain);
+}
+
+// ---------------------------------------------------------------- fita de LED no topo da parede
+
+/** Quanto do brilho da fita sobra atrás das letras, e em quantos metros ele volta: para os lados e para cima. */
+const LEFT = 0.06, ASIDE = 0.55, ABOVE = 0.4;
+/** Força do brilho que a fita espalha pela parede. */
+export const ledGlow = (day: boolean): number => (day ? 0.16 : 0.5);
+/** Letreiro pendurado nesta face, em metros ao longo da parede e de altura. */
+export interface Shade { from: number; to: number; low: number; high: number }
+/** Onde a fita abre espaço para o letreiro. A placa já tem base própria, que tapa o brilho. */
+export function ledShades(scene: OfficeScene, wallId: string, side: 1 | -1): Shade[] {
+  return scene.wallItems.filter((i) => i.sign && i.sign.finish !== 'placa' && i.wallId === wallId && i.side === side).map((i) => {
+    const { w, h } = wallItemSize(scene, i);
+    return { from: i.at - w / 2, to: i.at + w / 2, low: i.y - h / 2, high: i.y + h / 2 };
+  });
+}
+/** Brilho da fita neste ponto da parede, de quase nada (atrás e abaixo do letreiro) a 1. */
+export function ledLevel(shades: readonly Shade[], u: number, y: number): number {
+  let k = 1;
+  for (const s of shades) k = Math.min(k, Math.max(0, (s.from - u) / ASIDE, (u - s.to) / ASIDE, (y - s.high) / ABOVE));
+  return LEFT + (1 - LEFT) * k;
+}
+/** Linhas em que o brilho muda entre `a` e `b`, para a malha da parede. */
+export const ledCuts = (shades: readonly Shade[], a: number, b: number, up: boolean): number[] =>
+  [...new Set([a, b, ...shades.flatMap((s) => (up ? [s.high, s.high + ABOVE] : [s.from - ASIDE, s.from, s.to, s.to + ASIDE]))])].filter((v) => v >= a && v <= b).sort((x, y) => x - y);
+/** Pedaços da fita que ficam: ela não passa por trás das letras de um letreiro pendurado lá em cima. */
+export function ledRuns(shades: readonly Shade[], length: number, y: number): [number, number][] {
+  const out: [number, number][] = []; let from = 0.05;
+  for (const s of shades.filter((k) => k.low < y + 0.05 && k.high > y - 0.05).sort((a, b) => a.from - b.from)) { if (s.from - 0.08 > from) out.push([from, s.from - 0.08]); from = Math.max(from, s.to + 0.08); }
+  if (length - 0.05 > from) out.push([from, length - 0.05]);
+  return out;
+}
+/** Contraste da letra com a parede iluminada pela fita, no pior ponto: logo abaixo dela. */
+export function litContrast(ink: string, finish: SignFinish, wall: string, led: string, level: number, day = false): number {
+  return ratio(luminance(ink, finish === 'neon' ? neonGain(ink) : 1), Math.min(1, luminance(wall) + luminance(led) * ledGlow(day) * level));
 }

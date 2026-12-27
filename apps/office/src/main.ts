@@ -12,6 +12,7 @@ import type { AgentsSource, EditorAgent, EditorHandle, EditorOptions, MountEdito
 import { mountFallbackEditor } from './app/fallback-editor.ts';
 import { mountQuotasUi, type QuotasUi } from './app/quotas-ui.ts';
 import { createQuotasSource } from './app/quotas.ts';
+import { createReplayAgentsSource, isReplayAgentId } from './app/replay-source.ts';
 import { withSceneTalk } from './app/scene-talk.ts';
 import { desktopBridge } from './app/desktop.ts';
 import { openOfficeSession, type OfficeSession } from './app/session.ts';
@@ -74,6 +75,7 @@ async function boot(): Promise<void> {
   const api = await connectApi();
   const session = await openOfficeSession(api);
   const raw = createAgentsSource(api);
+  const replay = createReplayAgentsSource(raw);
   const wallets = new Wallets(browserStore());
 
   let panel: AgentPanel | null = null;
@@ -113,11 +115,11 @@ async function boot(): Promise<void> {
   const here = editor;
   // Em janela estreita os botões de fora rolam de lado, em vez de empurrar o menu para fora da tela.
   editor.topSlot.classList.add('shell-slot');
-  const source = withCharacters(raw, tower);
+  const source = withCharacters(replay, tower);
 
   // Terminal interativo: só existe com a central ligada. Desligado, o botão explica como ligar.
   const terminal: TerminalDock | null = api.link === 'hub'
-    ? mountTerminalDock({ client: createTerminalClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name })
+    ? mountTerminalDock({ client: createTerminalClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => replay.liveList().find((a) => a.id === id)?.name })
     : null;
 
   panel = mountAgentPanel({
@@ -130,10 +132,16 @@ async function boot(): Promise<void> {
       const mine = character?.startsWith('custom:') ? tower.doc().characters?.find((c) => `custom:${c.id}` === character) : undefined;
       return here.portrait?.(seed, mine ? undefined : character, mine?.parts) ?? null;
     } : undefined,
-    terminal: terminal ?? undefined,
+    terminal: terminal
+      ? {
+          enabled: () => !replay.isReplaying() && terminal.enabled(),
+          takeover: (id, name) => { if (!replay.isReplaying() && !isReplayAgentId(id)) terminal.takeover(id, name); },
+          subscribe: (fn) => terminal.subscribe(fn),
+        }
+      : undefined,
     social: {
-      wallet: (id) => wallets.get(id),
-      openCharacter: (id) => people?.open(id),
+      wallet: (id) => (isReplayAgentId(id) ? undefined : wallets.get(id)),
+      openCharacter: (id) => { if (!replay.isReplaying() && !isReplayAgentId(id)) people?.open(id); },
     },
     place: {
       of(agentId) {
@@ -145,8 +153,9 @@ async function boot(): Promise<void> {
         const at = tower.placements().get(agentId);
         if (at) void tower.goTo(at).then((ok) => ok && here.focusAgent(agentId));
       },
-      choices: () => spots(tower.doc()).map((s) => ({ key: spotKey(s), label: spotLabel(s) })),
+      choices: () => (replay.isReplaying() ? [] : spots(tower.doc()).map((s) => ({ key: spotKey(s), label: spotLabel(s) }))),
       pin(agentId, key) {
+        if (replay.isReplaying() || isReplayAgentId(agentId)) return;
         const spot = key === null ? null : spots(tower.doc()).find((s) => spotKey(s) === key);
         if (spot !== undefined) tower.pin(agentId, spot && (spot.roomId ? { floorId: spot.floorId, roomId: spot.roomId } : { floorId: spot.floorId }));
       },
@@ -171,12 +180,12 @@ async function boot(): Promise<void> {
 
   // Cotas das IAs: botão na barra de cima, painel com os detalhes e as peças de parede do editor.
   const quotas = createQuotasSource(api);
-  quotasUi = mountQuotasUi({ source: quotas, slot: editor.topSlot, link: api.link, agents: () => source.list(),
+  quotasUi = mountQuotasUi({ source: quotas, slot: editor.topSlot, link: api.link, agents: () => replay.liveList(),
     onWall: (accounts, now) => here.setQuotas?.(accounts, now) });
 
   // Acesso pelo celular: só existe com a central ligada. Vem desligado e nada abre sem pedido de quem está aqui.
   const phone = api.link === 'hub'
-    ? mountRemoteUi({ client: createRemoteClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name })
+    ? mountRemoteUi({ client: createRemoteClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => replay.liveList().find((a) => a.id === id)?.name })
     : null;
 
   // Bloco "Sobre": versão em uso e, no aplicativo, a situação da atualização com o botão de verificar.
@@ -188,6 +197,10 @@ async function boot(): Promise<void> {
   let replayHow: ReplayInfo | undefined;
   mountWorkspaceUi({
     source,
+    liveAgents: () => replay.liveList(),
+    liveStale: () => replay.liveStale(),
+    quotas: () => quotas.accounts(),
+    quotasNow: () => quotas.now(),
     slot: editor.topSlot,
     link: api.link,
     hubVersion: api.hubVersion,
@@ -199,11 +212,23 @@ async function boot(): Promise<void> {
     onOpenCharacters: () => people?.open(),
     onOpenPhone: phone ? () => phone.open() : undefined,
     renderSceneSettings: here.renderSettings,
+    onReplayFrame: (frame) => {
+      if (frame) {
+        replay.pushReplay(frame);
+        tower.setReplayAgents(replay.list());
+      } else {
+        replay.stopReplay();
+        tower.setReplayAgents(null);
+      }
+    },
     onReplayAgents: (agents, how) => {
       replayAgents = agents;
       replayHow = agents !== null ? how : undefined;
       if (agents !== null) here.setAgents(agents, replayHow);
-      else pushAgents();
+      else {
+        everyone();
+        pushAgents();
+      }
     },
   });
 
@@ -218,7 +243,7 @@ async function boot(): Promise<void> {
     } else {
       here.setAgents(source.list().filter((a) => a.status !== 'offline' && (at.get(a.id)?.floorId ?? floorId) === floorId).map((a): EditorAgent => ({
         id: a.id, name: a.name, seed: a.appearanceSeed, parts: a.parts, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
-        roomId: at.get(a.id)?.roomId, parentId: a.parentId, activityKind: a.activityKind, lastCommand: a.lastCommand, githubEvent: a.githubEvent,
+        roomId: at.get(a.id)?.roomId, fixed: at.get(a.id)?.why === 'pin' && !!at.get(a.id)?.roomId, parentId: a.parentId, activityKind: a.activityKind, lastCommand: a.lastCommand, githubEvent: a.githubEvent,
       })));
     }
     const tags = roomTags(tower.doc(), floorId, tower.stats()), nextTags = JSON.stringify([floorId, tags]);
@@ -239,7 +264,8 @@ async function boot(): Promise<void> {
   };
   tower.subscribe(pushAgents);
   const everyone = (): void => {
-    // Pedido terminado vira moeda; quem está neste andar mostra na hora.
+    // Pedido terminado vira moeda; durante o replay não mistura moedas nem sons com o estado ao vivo.
+    if (replay.isReplaying()) return;
     const paid = wallets.sync(source.list(), Date.now());
     tower.setAgents(raw.list()); here.setEveryone?.(source.list());
     for (const p of paid) here.showCoins?.(p.id, p.paid);

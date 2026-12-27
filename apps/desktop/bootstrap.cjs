@@ -9,7 +9,12 @@ const smokeUserData = process.env.AIOFFICE_DESKTOP_SMOKE === '1'
   && isAbsolute(process.env.AIOFFICE_DESKTOP_SMOKE_USERDATA || '')
   ? resolve(process.env.AIOFFICE_DESKTOP_SMOKE_USERDATA)
   : undefined;
-app.setPath('userData', smokeUserData || join(app.getPath('appData'), app.isPackaged ? productName : `${productName}-dev`));
+// Só para testes automáticos do aplicativo fora do modo de teste (segundo plano, ponte do Chrome): no Windows a
+// pasta de dados vem do sistema e não das variáveis de ambiente, então o teste precisa dizer onde ela fica.
+const testUserData = isAbsolute(process.env.AIOFFICE_DESKTOP_TEST_USERDATA || '')
+  ? resolve(process.env.AIOFFICE_DESKTOP_TEST_USERDATA)
+  : undefined;
+app.setPath('userData', smokeUserData || testUserData || join(app.getPath('appData'), app.isPackaged ? productName : `${productName}-dev`));
 
 const userData = app.getPath('userData');
 const logFile = join(userData, 'aioffice.log');

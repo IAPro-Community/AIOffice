@@ -148,7 +148,9 @@ export function buildSign(scene: OfficeScene, it: WallItem, ready: () => void): 
       const { width, height } = big.parameters, u = w / width, v = h / height, at = big.attributes.position, uv = big.attributes.uv;
       for (let i = 0; i < uv.count; i++) { at.setXY(i, at.getX(i) * u, at.getY(i) * v); uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * u, 0.5 + (uv.getY(i) - 0.5) * v); }
     }
-    add(new THREE.MeshBasicMaterial({ map: smoothTexture(glow), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: base ? 0.2 : 0.4 }), 0.012, big).userData.halo = true;
+    // Em parede com fita de LED já há luz de sobra: o brilho da letra é menor, para ela não se misturar ao fundo.
+    const led = scene.walls.find((k) => k.id === it.wallId)?.paint.led;
+    add(new THREE.MeshBasicMaterial({ map: smoothTexture(glow), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: base ? 0.2 : led ? 0.22 : 0.4 }), 0.012, big).userData.halo = true;
     add(new THREE.MeshStandardMaterial({ map, color: '#14151c', transparent: true, alphaTest: 0.4, roughness: 0.6 }), 0.03);
     add(new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.05, color: new THREE.Color().setScalar(neonGain(ink)) }), 0.07);
     return group;

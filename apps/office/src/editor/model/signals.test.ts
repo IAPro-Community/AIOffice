@@ -80,3 +80,12 @@ describe('duração informada e ícones de teste e web', () => {
     expect(screenOf('working', 'search', true, 0, 'Pesquisando na web')).toBe('browser'); expect(screenOf('working', 'search', true, 0, 'Procurando nos arquivos')).toBe('search');
   });
 });
+
+describe('comando de teste, como a central vai mandar do Codex', () => {
+  it('reconhece os comandos que a 2.4.7 reconhecia, sozinhos ou no meio de outros', () => {
+    for (const c of ['npm test', 'npm run test:unit', 'pnpm vitest run', 'npx jest src/a.test.ts', 'python -m pytest -q', 'python3 -m unittest', 'go test ./...', 'cargo test', 'deno test', 'bun test', 'node --test', 'npx playwright test', 'vendor/bin/phpunit; phpunit', 'bundle exec rspec', 'cd app && npm test', '$ npm test', 'No terminal: npm test', "bash -lc 'npm test'"]) expect(kindOf('shell', c), c).toBe('test');
+  });
+  it('mexer em arquivo de teste ou instalar a ferramenta não conta', () => {
+    for (const c of ['cat src/a.test.ts', 'ls tests', 'git add test', 'git commit -m "add tests"', 'npm install vitest', 'npm i -D jest', 'npx playwright install', 'NODE_ENV=test npm start', 'node test-utils.js', 'npm run build', 'Rodando comandos no terminal']) expect(kindOf('shell', c), c).toBe('shell');
+  });
+});
