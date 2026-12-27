@@ -42,26 +42,26 @@ Conferência de 27/12/2026. **21 linhas: 18 tem, 3 parte (6, 8 e 9) e 0 falta.**
 
 ## Central, sessões e provedores (dono: Agentes)
 
-Conferência local de 27/12/2026 com exemplos da 2.4.7 e tela da 3.x em desenvolvimento. **16 linhas, 3 tem, 13 parte e 0 falta.** A contagem cobre a central. O aceite do aplicativo atualizado continua separado. Evidências em `DEV/VERIFY.md`, “Maestro e conferência C01 a C16”.
+Conferência local em 27/12/2026 sobre `9701fa4`, com perfis de exemplo na tela. **16 linhas, 4 tem, 12 parte e 0 falta.** Evidências no topo de `DEV/VERIFY.md` em “Perfis e sessão original” e no ensaio anterior “Maestro e conferência C01 a C16”.
 
 | # | Função na 2.4.7 | 3.x | O que há hoje e o que falta para aceitar | Depende de |
 |---|---|---|---|---|
-| C01 | Abrir e fechar túnel pelo aplicativo | parte | Com o túnel simulado a página abre e fecha, mas falta conferir o menu do aplicativo com túnel real e celular em outra rede. | Agentes, Arquiteto |
-| C02 | Login remoto, direitos por função e revogação | parte | Pareamento, três níveis e revogação passaram em simulação, mas faltam a leitura autorizada de sessões encerradas da 2.x e o ensaio com celular e túnel reais. | Agentes, Design, Arquiteto |
-| C03 | Terminal Claude local, nova sessão, assumir e encerrar | parte | O terminal nativo passou com programa de teste, mas falta criar, assumir e encerrar uma sessão Claude autenticada no aplicativo, inclusive no Windows. | Agentes, Arquiteto |
-| C04 | Sessões e contas do Claude e Codex | parte | A 3.x lê uma pasta por provedor e chama ambas as contas de `default`, por isso falta separar os perfis e destinos antes da validação com contas reais. | Agentes, Design |
-| C05 | OMP como agente, histórico e mensagens | parte | OMP exibe sessões, conversas e resultados, mas falta implementar a entrega e confirmar o recebimento numa sessão OMP real. | Agentes, 3D, Arquiteto |
-| C06 | Antigravity como agente, histórico e mensagens | parte | Antigravity lê App, IDE e CLI, mas falta ligar a ponte de eventos e mensagens e testar com o provedor autenticado. | Agentes, 3D, Arquiteto |
-| C07 | Mensagem na sessão original pelo plugin ou ponte | parte | Claude e Codex entregam em cópias, ainda falta encaminhar pelo plugin ou ponte e confirmar recibo único na sessão original autenticada. | Agentes, Arquiteto, Design |
-| C08 | Perguntas e permissões da sessão original | parte | Recusa e expiração funcionam na cópia, mas falta devolver decisões e respostas às perguntas do terminal original com uma conta real. | Agentes, Arquiteto |
+| C01 | Abrir e fechar túnel pelo aplicativo | parte | Falta só conferir a abertura e o encerramento no menu do aplicativo com túnel real e celular em outra rede. | Agentes, Arquiteto |
+| C02 | Login remoto, direitos por função e revogação | parte | A leitura de sessões encerradas passou com convite explícito e revogação, faltando oferecer essa opção na tela e conferir em celular e túnel reais. | Agentes, Design, Arquiteto |
+| C03 | Terminal Claude local, nova sessão, assumir e encerrar | parte | Falta só conferir a criação, a tomada de controle e o encerramento com Claude autenticado no aplicativo, inclusive no Windows. | Agentes, Arquiteto |
+| C04 | Sessões e contas do Claude e Codex | tem | A tela separou quatro perfis simultâneos de Claude e Codex, e a central distinguiu sessões de mesmo identificador no histórico e no destino de mensagens. | Agentes, Design |
+| C05 | OMP como agente, histórico e mensagens | parte | A extensão entregou ao OMP simulado, faltando ativá-la no pacote, ligar o envio na gaveta e confirmar o recibo em sessão OMP real. | Agentes, 3D, Arquiteto, Design |
+| C06 | Antigravity como agente, histórico e mensagens | parte | A ponte sinalizou atividade e entregou na próxima invocação simulada, faltando ativá-la no pacote, ligar a gaveta e conferir com Antigravity autenticado. | Agentes, 3D, Arquiteto, Design |
+| C07 | Mensagem na sessão original pelo plugin ou ponte | parte | O recibo único passou pelo plugin Claude e pela ponte Codex em teste, faltando ligar a gaveta e conferir o envio com os plugins ativos em sessões reais. | Agentes, Arquiteto, Design |
+| C08 | Perguntas e permissões da sessão original | parte | Os plugins devolveram escolha ao Claude e recusa ao Codex, faltando ligar a gaveta D16 e conferir as decisões em terminais autenticados. | Agentes, Arquiteto, Design |
 | C09 | Histórico de sessões encerradas, sete dias | tem | Na tela, sessões de um e seis dias apareceram, a de oito ficou fora e a busca abriu apenas a conversa certa em modo de leitura, inclusive após reinício. | Agentes, Design |
 | C10 | Meu dia e reprodução do escritório | tem | Meu dia exibiu os tempos da 2.x e o replay chegou ao quadro 245 de 245 sem perda na central, com a composição da cena avaliada separadamente em 3D 17. | Agentes, 3D, Design |
-| C11 | Atividade, andamento e resultado de comandos | tem | Leitura, terminal, sucesso e falha apareceram na tela e a central manteve o comando em segundo plano até o aviso correto, com duração no resultado. | Agentes, 3D, Arquiteto |
-| C12 | Subagentes e integração com o orquestrador | parte | O filho do Claude apareceu com pai e projeto corretos, mas falta conferir uma execução do Maestro com subagentes no aplicativo e conta real. | Agentes, 3D, Arquiteto |
-| C13 | Eventos de GitHub por projeto | parte | Os seis sinais coincidiram com a 2.x e a tela mostrou abertura de PR e falha de CI simuladas, faltando confirmar resultados de PR e CI de um repositório real com acesso autorizado. | Agentes, 3D |
-| C14 | Identidade do personagem e dados sociais | parte | Nomes, apelido, personagem e dono sobreviveram ao reinício, mas ainda é preciso validar carteira e recuperar relações no aplicativo atualizado com perfil fictício, sem conta real. | Agentes, 3D, Design |
-| C15 | Cotas e identificação de contas | parte | Percentuais e horários conferiram por perfil, mas falta ligar cada assinatura às sessões simultâneas do mesmo provedor e validar a identidade com contas reais. | Agentes, Design |
-| C16 | Instalar e atualizar ferramentas e integrações | parte | O Maestro instalou, reparou e atualizou pela API local, mas falta validar botões, demais ferramentas e extensões no aplicativo limpo e migrado, sem exigir conta pessoal. | Agentes, Arquiteto |
+| C11 | Atividade, andamento e resultado de comandos | tem | A tela mostrou o comando ativo do Codex, e o ensaio anterior cobriu leitura, resultado, duração e comando em segundo plano. | Agentes, 3D, Arquiteto |
+| C12 | Subagentes e integração com o orquestrador | parte | Os filhos de Claude e Codex apareceram sob os pais na tela, faltando só conferir o Maestro com subagentes no aplicativo e uma conta real. | Agentes, 3D, Arquiteto |
+| C13 | Eventos de GitHub por projeto | parte | Falta só conferir abertura e resultado de PR e CI com acesso autorizado a um repositório real. | Agentes, 3D |
+| C14 | Identidade do personagem e dados sociais | parte | Nomes, personagem e carteira têm evidência anterior, faltando recuperar e conferir relações sociais na migração de um perfil fictício, sem conta real. | Agentes, 3D, Design |
+| C15 | Cotas e identificação de contas | parte | Cinco agentes corresponderam a quatro cotas na simulação, faltando exibir o vínculo por sessão na D17 e confirmar com assinaturas reais simultâneas. | Agentes, Design |
+| C16 | Instalar e atualizar ferramentas e integrações | parte | Os botões das ferramentas e do Maestro já foram conferidos no pacote Linux, faltando empacotar e testar a ativação das pontes e extensões em instalação limpa e migrada, sem conta pessoal. | Agentes, Arquiteto |
 
 **Aceite conjunto da atualização.** Arquiteto identifica o pacote exato e atualiza uma cópia descartável da 2.4.7 no mesmo formato da instalação em uso. Agentes confere contas, sessões e destinos. Design e 3D conferem as ações no mesmo aplicativo. Anotar em VERIFY a revisão, formato, ambiente, resultado e falhas antes de marcar cada linha. Uma falha na atualização bloqueia o aceite mesmo que a central isolada passe.
 

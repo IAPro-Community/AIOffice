@@ -22,6 +22,12 @@
 - **Testes do Codex (linha 6):** `runsTests` em `editor/model/signals.ts` reconhece comando de teste pelo texto.
 - **Fora de `editor/`, duas linhas:** `app/contracts.ts` (`fixed?: boolean`) e `main.ts` (`pushAgents`).
 - Sem dependência nova, sem arte paga, sem tocar em `apps/hub` e `apps/desktop`.
+## 2026-12-27 | Perfis e sessão original (Agentes, base `9701fa4`)
+
+- O Codex informa comando em andamento e pai do subagente. A central separa perfis de Claude e Codex na lista e no histórico e liga as cotas aos perfis por `QuotaAccount.profiles`. Nenhuma dependência nova.
+- A sessão original ganhou entrega com recibo persistente, retirada única e decisões vinculadas ao pedido. Texto, argumentos e respostas ficam na memória. OMP usa a extensão, Antigravity envia eventos e recebe mensagens na próxima invocação, Codex usa a fila da própria sessão.
+- Histórico no aparelho só mediante autorização adicional no convite local. A revogação também interrompe a resposta em curso. Contratos e pendências de empacotamento no HANDOFF.
+- Na seção Central, C04 passou a `tem`. Recontagem das 16 linhas com 4 `tem`, 12 `parte` e 0 `falta`. Sem publicar, instalar integrações ou alterar a cópia de trabalho da equipe.
 
 ## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
 - Os 19 arquivos do 3D em `apps/office/src/editor/` entraram como ele entregou, conferidos um a um contra a `main` (só acréscimos). A seção do 3D em `DEV/SPECS/PARIDADE.md` e os blocos dele abaixo vieram junto.

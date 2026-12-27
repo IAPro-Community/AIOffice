@@ -24,6 +24,7 @@ export interface HubConfig {
   live?: import('./live.ts').Live;
   remote?: ReturnType<typeof import('./remote.ts').createRemote>;
   openbot?: ReturnType<typeof import('./agents/openbot.ts').openBotAdapter>;
+  original?: import('./original.ts').Original;
   store: Store;
   registry: Registry;
   commands: Commands;
@@ -134,6 +135,42 @@ export function createHub(config: HubConfig): Server {
     const parts = url.pathname.split('/').slice(2).map(segment);
     const [head, a, b] = parts;
     const now = clock();
+
+    if (config.original && head && ['original','messages','permissions','mod','codex','antigravity'].includes(head)) {
+      const bridge = config.original;
+      const path = url.pathname;
+      const origin = req.headers.origin;
+      const site = req.headers['sec-fetch-site'];
+      const screen = head === 'original' || head === 'messages' || (head === 'permissions' && b === 'decision');
+      if (extension || req.socket.remoteAddress !== '127.0.0.1' ||
+          Object.keys(req.headers).some(key => /^(forwarded$|x-forwarded-|cf-connecting-ip$|cf-ray$|x-real-ip$)/.test(key)) ||
+          (screen ? ((site && site !== 'same-origin') || ((origin !== undefined || req.method !== 'GET') && origin !== 'http://' + req.headers.host))
+                  : (origin !== undefined || site !== undefined))) {
+        throw new HttpError(403, 'Esta ação exige a tela ou o plugin local da sessão original.');
+      }
+      const get = path === '/api/original' || (head === 'messages' && parts.length === 2) ||
+        (head === 'permissions' && parts.length === 3 && b === 'wait');
+      allow(req, res, get ? 'GET' : 'POST');
+      if (get && head === 'permissions' && a) {
+        return sendJson(res, 200, await bridge.wait(a, Number(url.searchParams.get('timeout') ?? 25)));
+      }
+      if (get && head === 'messages' && a) return sendJson(res, 200, bridge.receipt(a));
+      const body = get ? {} : await jsonBody(req, res, 64 * 1024);
+      if (!isObject(body)) throw new HttpError(400, 'Pedido inválido.');
+      registry.refresh(clock());
+      if (path === '/api/original') return sendJson(res, 200, bridge.list());
+      if (path === '/api/messages') return sendJson(res, 201, bridge.send(body));
+      if (path === '/api/mod/inbox' || path === '/api/codex/bridge/poll') return sendJson(res, 200, bridge.poll(body, head === 'codex'));
+      if (path === '/api/mod/inbox/ack' || path === '/api/codex/bridge/ack') return sendJson(res, 200, bridge.ack(body, head === 'codex'));
+      if (path === '/api/codex/events') return sendJson(res, 200, bridge.codexEvent(body));
+      if (path === '/api/antigravity/events') return sendJson(res, 200, bridge.event(body, registry.append));
+      if (path === '/api/permissions') {
+        const pending = bridge.register(body);
+        return sendJson(res, pending ? 201 : 200, pending ?? { skip: true });
+      }
+      if (head === 'permissions' && parts.length === 3 && a && b === 'decision') return sendJson(res, 200, bridge.decide(a, body));
+      throw new HttpError(404, 'Ação desconhecida.');
+    }
 
     if (head === 'maestro') {
       const origin = req.headers.origin;
@@ -290,6 +327,11 @@ export function createHub(config: HubConfig): Server {
       if ((a === 'start' || a === 'stop') && (req.socket.remoteAddress !== '127.0.0.1' ||
           req.headers.origin !== 'http://' + req.headers.host)) throw new HttpError(403, 'Use a tela local da central.');
       const body = method === 'GET' ? undefined : await jsonBody(req, res, ENVELOPE_SLACK);
+      if (a === 'invite' && isObject(body) && body.history === true &&
+          (req.socket.remoteAddress !== '127.0.0.1' || req.headers.origin !== 'http://' + req.headers.host ||
+          Object.keys(req.headers).some(key => /^(forwarded$|x-forwarded-|cf-connecting-ip$|cf-ray$|x-real-ip$)/.test(key)))) {
+        throw new HttpError(403, 'Autorize o histórico na tela local.');
+      }
       return sendJson(res, 200, config.remote.local(a, body));
     }
 

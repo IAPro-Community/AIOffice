@@ -65,7 +65,7 @@ function frames(buffer) {
   return list;
 }
 
-async function bridgeSmoke() {
+async function bridgeSmoke(normalFolder = false) {
   const resources = windows ? join(dirname(app), 'resources') : target === 'linux' ? join(dirname(app), 'resources') : join(dirname(app), '..', 'Resources');
   const script = join(resources, 'app.asar.unpacked', 'apps', 'desktop', 'native-host.mjs');
   const bat = join(resources, 'aioffice-native-host.bat');
@@ -74,8 +74,14 @@ async function bridgeSmoke() {
   for (const name of ['AIOFFICE_DESKTOP_SMOKE', 'AIOFFICE_DESKTOP_SMOKE_USERDATA', 'AIOFFICE_DESKTOP_SMOKE_SCREENSHOT']) delete plain[name];
   // Fora do modo de teste o aplicativo usaria a pasta normal dele (no Windows, a do sistema, que não obedece às
   // variáveis de ambiente). O teste aponta a mesma pasta temporária da primeira parte.
-  plain.AIOFFICE_DESKTOP_TEST_USERDATA = userData;
-  const realLogFile = join(userData, 'aioffice.log');
+  // Com `normalFolder` (só na máquina descartável da montagem, no Windows) nada é apontado: o aplicativo e o
+  // ajudante rodam como na máquina de uma pessoa, com as pastas do sistema, para provar esse caminho também.
+  if (normalFolder) for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) {
+    if (process.env[name] === undefined) delete plain[name];
+    else plain[name] = process.env[name];
+  }
+  else plain.AIOFFICE_DESKTOP_TEST_USERDATA = userData;
+  const realLogFile = join(normalFolder ? join(process.env.APPDATA, 'AIOffice') : userData, 'aioffice.log');
   const readLog = () => (existsSync(realLogFile) ? readFileSync(realLogFile, 'utf8') : '');
   // A primeira parte do teste escreveu no mesmo arquivo: só conta o que vier daqui em diante.
   const already = readLog().length;
@@ -229,6 +235,9 @@ if (code !== 0 || missing.length || !wroteOfficeData) {
 // (no Windows, pelo arquivo .bat que o instalador registra) e o aplicativo liga em segundo plano, abre a janela
 // e para. Tudo na mesma pasta temporária e na mesma porta; nada de uma instalação de verdade é tocado.
 const bridge = await bridgeSmoke();
+// Terceira parte, só na máquina descartável da montagem no Windows: a mesma ponte com a pasta normal do aplicativo.
+// Nunca roda no computador de uma pessoa, porque usaria a pasta de dados de verdade dela.
+const bridgeNormal = windows && process.env.GITHUB_ACTIONS === 'true' && process.env.APPDATA ? await bridgeSmoke(true) : undefined;
 
 const features = /Desktop smoke passed:.* features (\[[^\]]*\])/.exec(log)?.[1] ?? '[]';
 const terminal = JSON.parse(features).includes('pty');
@@ -242,3 +251,4 @@ if (!terminal) {
 }
 console.log(`Packaged ${target} app started its local hub and loaded the screen successfully. Terminal module: ${terminal ? 'working' : 'not working'}.`);
 console.log(`Chrome bridge in the packaged ${target} app: ${bridge}.`);
+if (bridgeNormal) console.log(`Chrome bridge with the app's normal data folder: ${bridgeNormal}.`);

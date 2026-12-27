@@ -152,6 +152,8 @@ export interface QuotaWindow {
 
 /** A cota de uma conta de IA, como foi lida pela última vez. Nunca traz e-mail nem identificador da conta. */
 export interface QuotaAccount {
+  /** Perfis de sessão que usam a assinatura. Cruzar com provider e key.account. */
+  profiles?: string[];
   /** Estável para a mesma conta. Seguro para URL. */
   id: string;
   /** Mesmo valor de `AgentSnapshot.provider` dos agentes que gastam esta cota. */

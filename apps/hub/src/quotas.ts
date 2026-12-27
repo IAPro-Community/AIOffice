@@ -10,14 +10,16 @@
  * Da conta só saem os números, o nome do plano e um identificador embaralhado. E-mail e
  * identificador real nunca entram na resposta.
  */
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { existsSync, closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { QuotaAccount, QuotaWindow, QuotaWindowKind, QuotasResponse } from '@aioffice3/protocol';
 import { ompAccounts, openCode, reports } from './quota-local.ts';
 import { sessionFinder } from './agents/files.ts';
+import { registered, type Profile } from './profiles.ts';
 import { hash32 } from './agents/types.ts';
 
 export interface QuotaSources {
+  profiles?: Profile[];
   openbotDir?: string;
   ompDb?: string;
   opencodeDb?: string;
@@ -108,7 +110,9 @@ export function readingFromClaudeJson(raw: unknown, now: number): (Reading & { k
   const readAt = toEpochMs(cached?.fetchedAtMs ?? cached?.fetchedAt);
   if (!cached || readAt === undefined) return undefined;
   const plan = text(rec(root?.oauthAccount)?.planDisplayName);
+  const current = text(rec(root?.oauthAccount)?.accountUuid);
   const key = text(cached.accountUuid);
+  if (key && current && current !== key) return undefined; // troca de login: nunca vincular o cache anterior
   return {
     readAt: Math.min(now, readAt),
     windows: claudeWindows(cached.utilization),
@@ -258,37 +262,35 @@ export function createQuotas(sources: QuotaSources): Quotas {
     return value;
   }
 
-  // O cadastro evita ressuscitar perfis excluídos que deixaram arquivos no disco.
-  function profiles(): { dir: string; provider: string }[] {
-    if (!sources.openbotDir) return [];
-    const root = sources.openbotDir;
-    return cached(join(root, 'openbot-provider-accounts-v1.json'), 256 * 1024, file => {
-      const accounts = rec(JSON.parse(readFileSync(file, 'utf8')))?.accounts;
-      if (!Array.isArray(accounts)) return [];
-      return accounts.slice(0, 32).flatMap(a =>
-        typeof a?.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(a.id) && ['claude', 'codex'].includes(a.provider)
-          ? [{ dir: join(root, 'provider-accounts', a.id), provider: String(a.provider) }] : []);
-    }) ?? [];
+  function links(provider: string, roots: string[]) {
+    const profiles = sources.profiles?.filter(p => p.provider === provider && roots.includes(p.root)).map(p => p.account);
+    return profiles?.length ? { profiles } : {};
   }
 
   function claudeAccounts(now: number, dirs: string[]): QuotaAccount[] {
     const mainDir = sources.claudeConfigDir ? resolve(sources.claudeConfigDir) : undefined;
     const main: Reading[] = [];
     const others = new Map<string, Reading[]>();
-    const identities = new Map<string, Reading[]>();
+    const groups = new Map<string, string>();
+    const identities = new Map<string, string>();
     if (sources.claudeJson) {
       const reading = cached(sources.claudeJson, CLAUDE_JSON_MAX, (file) => readingFromClaudeJson(JSON.parse(readFileSync(file, 'utf8')), now));
       if (reading) {
         main.push(reading);
-        if (reading.key) identities.set(reading.key, main);
+        if (reading.key) identities.set(reading.key, mainDir ?? 'principal');
       }
     }
     for (const dir of dirs) {
-      const reading = cached(join(dir, '.claude.json'), CLAUDE_JSON_MAX, file => readingFromClaudeJson(JSON.parse(readFileSync(file, 'utf8')), now));
+      const file = sources.profiles?.find(p => p.provider === 'claude-code' && p.root === dir)?.claudeJson ?? join(dir, '.claude.json');
+      const reading = cached(file, CLAUDE_JSON_MAX, file => readingFromClaudeJson(JSON.parse(readFileSync(file, 'utf8')), now));
       const linked = reading?.key ? identities.get(reading.key) : undefined;
-      if (reading && linked) { linked.push(reading); continue; }
+      if (reading && linked) {
+        groups.set(dir, linked);
+        (others.get(linked) ?? main).push(reading);
+        continue;
+      }
       const batch = reading ? [reading] : [];
-      if (reading?.key) identities.set(reading.key, batch);
+      if (reading?.key) identities.set(reading.key, dir);
       others.set(dir, batch);
     }
     if (sources.liveDir) {
@@ -301,18 +303,19 @@ export function createQuotas(sources: QuotaSources): Quotas {
       for (const name of names.slice(0, 16)) {
         const reading = cached(join(sources.liveDir, name), LIVE_FILE_MAX, (file, _size, mtime) => readingFromLiveFile(JSON.parse(readFileSync(file, 'utf8')), now, mtime));
         if (!reading) continue;
-        const dir = reading.configDir ? resolve(reading.configDir) : name;
+        const path = reading.configDir ? resolve(reading.configDir) : name;
+        const dir = groups.get(path) ?? path;
         if (mainDir !== undefined && dir === mainDir) main.push(reading);
         else others.set(dir, [...(others.get(dir) ?? []), reading]);
       }
     }
     const out: QuotaAccount[] = [];
     const add = (key: string, readings: Reading[]): void => {
-      const botIndex = dirs.indexOf(key);
+      const botIndex = sources.profiles ? sources.profiles.filter(p => p.provider === 'claude-code' && p.bot).findIndex(p => p.root === key) : dirs.indexOf(key);
       const label = botIndex >= 0 ? 'Claude · OpenBot ' + (botIndex + 1) : out.length ? `Claude ${out.length + 1}` : 'Claude';
-      if (!readings.length && botIndex >= 0) readings = [{ windows: [], readAt: 0 }];
+      if (!readings.length && (botIndex >= 0 || sources.profiles?.some(p => p.provider === 'claude-code' && p.root === key && existsSync(p.dir)))) readings = [{ windows: [], readAt: 0 }];
       const account = settle({ id: accountId('claude-code', key), provider: 'claude-code', label }, readings, now);
-      if (account) out.push(account);
+      if (account) out.push({ ...account, ...links('claude-code', [key, ...[...groups].filter(([, target]) => target === key).map(([root]) => root)]) });
     };
     add(mainDir ?? 'principal', main);
     for (const [dir, readings] of others) add(dir, readings);
@@ -322,7 +325,7 @@ export function createQuotas(sources: QuotaSources): Quotas {
   function codexAccount(now: number, dir: string, label = 'Codex'): QuotaAccount | undefined {
     const codexFinder = finders.get(dir) ?? sessionFinder(dir, 3);
     finders.set(dir, codexFinder);
-    const base = { id: accountId('codex', label === 'Codex' ? 'principal' : dir), provider: 'codex', label };
+    const base = { ...links('codex', sources.profiles?.filter(p => p.provider === 'codex' && p.dir === dir).map(p => p.root) ?? []), id: accountId('codex', label === 'Codex' ? 'principal' : dir), provider: 'codex', label };
     // O arquivo mexido por último com números é a leitura mais nova.
     for (const { file } of codexFinder.recent(now, now - CODEX_LOOK_BACK_MS, CODEX_FILES)) {
       const reading = cached(file, Number.MAX_SAFE_INTEGER, (path, size, mtime) => {
@@ -343,17 +346,21 @@ export function createQuotas(sources: QuotaSources): Quotas {
       });
       if (reading) return settle(base, [{ ...reading, readAt: Math.min(now, reading.readAt) }], now);
     }
-    return label === 'Codex' ? undefined : { ...base, windows: [], state: 'unknown', readAt: 0 };
+    return label === 'Codex' && (!sources.profiles || !existsSync(dir)) ? undefined : { ...base, windows: [], state: 'unknown', readAt: 0 };
   }
 
   return {
     read(now) {
       if (now - readAt >= READ_EVERY_MS || now < readAt) {
         readAt = now;
-        const bots = profiles();
+        const bots = sources.profiles?.filter(p => !p.primary).map(p => ({ provider: p.provider === 'codex' ? 'codex' : 'claude', dir: p.root }))
+          ?? (sources.openbotDir ? registered(sources.openbotDir) : []);
         const dirs = (provider: string) => bots.filter(b => b.provider === provider).map(b => b.dir);
         const codex = sources.codexDir ? codexAccount(now, sources.codexDir) : undefined;
-        const extra = dirs('codex').map((dir, i) => codexAccount(now, join(dir, 'sessions'), 'Codex · OpenBot ' + (i + 1)));
+        const extra = dirs('codex').map((dir, i) => {
+          const profile = sources.profiles?.find(p => p.provider === 'codex' && p.root === dir);
+          return codexAccount(now, profile?.dir ?? join(dir, 'sessions'), profile && !profile.bot ? 'Codex ' + (i + 2) : 'Codex · OpenBot ' + (i + 1));
+        });
         const local = sources.reportsDir ? reports(sources.reportsDir, now) : [];
         const code = sources.opencodeDb ? openCode(sources.opencodeDb) : undefined;
         const plan = local.find(a => a.provider === 'opencode');

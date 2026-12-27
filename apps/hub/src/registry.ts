@@ -11,6 +11,7 @@ import { hash32, type Adapter, type NewEvent, type SourceAgent } from './agents/
 export type DemoMode = 'auto' | 'always' | 'never';
 
 export interface RegistryOptions {
+  original?: import('./original.ts').Original;
   profile?: import('./previous-profile.ts').PreviousProfile;
   /** Adaptadores de agentes reais. */
   adapters: Adapter[];
@@ -221,10 +222,11 @@ export function createRegistry(options: RegistryOptions): Registry {
         } catch (err) {
           console.error(`[hub] o adaptador ${adapter.name} falhou nesta leitura:`, err instanceof Error ? err.message : err);
         }
-        nextCounts[adapter.name] = found.length;
+        nextCounts[adapter.name] = (nextCounts[adapter.name] ?? 0) + found.length;
         real.push(...found);
       }
       if (options.profile) real = options.profile.identify(real);
+      options.original?.observe(real, now);
       real.sort((a, b) => b.activeAt - a.activeAt);
       // Réplicas breves não expulsam o agente que recebe a resposta ou uma aprovação.
       const primary = real.filter(a => !a.parentId).slice(0, options.maxAgents);

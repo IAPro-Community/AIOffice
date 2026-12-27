@@ -21,7 +21,7 @@
  *   AIOFFICE_V3_CLAUDE_JSON   arquivo do Claude Code com o uso do plano (padrão ~/.claude.json; "off" desliga)
  *   AIOFFICE_V3_QUOTA_LIVE    pasta de coleta do plugin ou statusline do Claude Code (padrão ~/.habblaud/usage; "off" desliga)
  *   AIOFFICE_V3_STATIC        0 para não servir a tela montada (apps/office/dist) na mesma porta
- *   AIOFFICE_V3_TALK          "off" desliga a entrega de instruções a agentes reais (padrão: ligada quando o Claude Code ou o Codex existe)
+ *   AIOFFICE_V3_TALK          "off" desliga a fila de cópias e as pontes das sessões originais
  *   AIOFFICE_V3_TOOL_DIRS   pastas absolutas de binários da 2.x separadas como PATH, após as opções de costume
  *   AIOFFICE_V3_CLAUDE_BIN    caminho do programa claude (padrão: procura no PATH; "off" desliga só o Claude Code)
  *   AIOFFICE_V3_TALK_MODEL    modelo dos turnos do Claude Code abertos pela central, ex.: sonnet (padrão: o da conta)
@@ -30,7 +30,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HUB_DEFAULT_PORT, OFFICE_DEV_PORT } from '@aioffice3/protocol';
 import { claudeAgentId, claudeCodeAdapter } from './agents/claude-code.ts';
@@ -47,6 +47,8 @@ import { createCommands } from './commands.ts';
 import { createDelivery } from './deliver.ts';
 import { goSource } from './quota-go.ts';
 import { antigravitySource, usageCommand } from './quota-antigravity.ts';
+import { createOriginal } from './original.ts';
+import { discoverProfiles, scoped } from './profiles.ts';
 import { createQuotas } from './quotas.ts';
 import { previousProfile } from './previous-profile.ts';
 import { createHistory } from './history/index.ts';
@@ -99,10 +101,14 @@ const delivery = createDelivery({
 });
 
 const adapters: Adapter[] = [];
-const claudeDir = env.AIOFFICE_V3_CLAUDE_DIR || join(homedir(), '.claude', 'projects');
-const codexDir = env.AIOFFICE_V3_CODEX_DIR || join(homedir(), '.codex', 'sessions');
-if (claudeDir !== 'off') adapters.push(claudeCodeAdapter({ dir: resolve(claudeDir), recentMs, max: maxAgents, talk: delivery }));
-if (codexDir !== 'off') adapters.push(codexAdapter({ dir: resolve(codexDir), recentMs, max: maxAgents, talk: delivery }));
+const openbot = env.AIOFFICE_V3_OPENBOT || join(homedir(), '.config', 'OpenBot');
+const profiles = discoverProfiles(env, homedir(), openbot);
+const mainClaude = profiles.find(p => p.provider === 'claude-code' && p.primary);
+const mainCodex = profiles.find(p => p.provider === 'codex' && p.primary);
+for (const p of profiles) {
+  const make = p.provider === 'claude-code' ? claudeCodeAdapter : codexAdapter;
+  adapters.push(scoped(make({ dir: p.dir, recentMs, max: maxAgents, ...(p.primary ? { talk: delivery } : {}) }), p));
+}
 
 const ompDir = env.AIOFFICE_V3_OMP_DIR || join(homedir(), '.omp', 'agent', 'sessions');
 const geminiDir = env.AIOFFICE_V3_ANTIGRAVITY_DIR || join(homedir(), '.gemini');
@@ -110,10 +116,9 @@ if (ompDir !== 'off') adapters.push(ompAdapter({ dir: resolve(ompDir), recentMs,
 if (geminiDir !== 'off') adapters.push(antigravityAdapter({ dir: resolve(geminiDir), recentMs, max: maxAgents }));
 
 // A CLI do Antigravity consulta o próprio serviço. OpenCode Go é opcional e requer o caminho de uma chave.
-const claudeJson = env.AIOFFICE_V3_CLAUDE_JSON || join(homedir(), '.claude.json');
+const claudeJson = env.AIOFFICE_V3_CLAUDE_JSON || (mainClaude && mainClaude.root !== join(homedir(), '.claude') ? join(mainClaude.root, '.claude.json') : join(homedir(), '.claude.json'));
 const quotaLive = env.AIOFFICE_V3_QUOTA_LIVE || join(homedir(), '.habblaud', 'usage');
 const agy = env.AIOFFICE_V3_AGY || join(homedir(), '.local', 'bin', 'agy');
-const openbot = env.AIOFFICE_V3_OPENBOT || join(homedir(), '.config', 'OpenBot');
 const omp = env.AIOFFICE_V3_OMP_DB || join(homedir(), '.omp', 'agent', 'agent.db');
 const opencode = env.AIOFFICE_V3_OPENCODE_DB || join(homedir(), '.local', 'share', 'opencode', 'opencode.db');
 const reports = env.AIOFFICE_V3_QUOTA_DIR || join(dataDir, 'quotas');
@@ -121,13 +126,13 @@ const goFile = env.AIOFFICE_V3_GO_KEY_FILE;
 const quotas = createQuotas({
   ...(goFile && goFile !== 'off' ? { go: goSource(resolve(goFile)) } : {}),
   ...(agy !== 'off' && existsSync(agy) ? { antigravity: antigravitySource(() => usageCommand(resolve(agy))) } : {}),
-  ...(openbot !== 'off' ? { openbotDir: resolve(openbot) } : {}),
+  profiles,
   ...(omp !== 'off' ? { ompDb: resolve(omp) } : {}),
   ...(opencode !== 'off' ? { opencodeDb: resolve(opencode) } : {}),
   ...(reports !== 'off' ? { reportsDir: resolve(reports) } : {}),
-  ...(claudeJson !== 'off' ? { claudeJson: resolve(claudeJson), claudeConfigDir: join(homedir(), '.claude') } : {}),
+  ...(mainClaude ? { claudeConfigDir: mainClaude.root, ...(claudeJson !== 'off' ? { claudeJson: resolve(claudeJson) } : {}) } : {}),
   ...(quotaLive !== 'off' ? { liveDir: resolve(quotaLive) } : {}),
-  ...(codexDir !== 'off' ? { codexDir: resolve(codexDir) } : {}),
+  ...(mainCodex ? { codexDir: mainCodex.dir } : {}),
   demo: demoMode,
 });
 
@@ -140,7 +145,9 @@ try {
 }
 
 const profile = previousProfile(dataDir);
-const registry = createRegistry({ profile, adapters, demo: demoAdapter(), demoMode, maxAgents });
+const store = openStore(dataDir);
+const original = talkOn ? createOriginal(profiles, join(dataDir, 'original.sqlite')) : undefined;
+const registry = createRegistry({ original, profile, adapters, demo: demoAdapter(), demoMode, maxAgents });
 const commands = createCommands(registry, delivery, join(dataDir, 'receipts.sqlite'));
 const cli = env.AIOFFICE_V3_OPENBOT_CLI;
 let native: ReturnType<typeof openBotAdapter> | undefined;
@@ -148,7 +155,7 @@ if (talkOn && cli && cli !== 'off') {
   try { native = openBotAdapter(openBotCli(cli), join(dataDir, 'openbot.sqlite')); }
   catch { console.error('[hub] Caminho da CLI do OpenBot inválido. Entrega direta desligada.'); }
 }
-const store = openStore(dataDir);
+const history = createHistory({ dir: dataDir, registry, sources: { profiles, ompDir, geminiDir } });
 const devicePort = remotePort(env.AIOFFICE_V3_REMOTE_PORT);
 let remote: ReturnType<typeof createRemote> | undefined;
 if (devicePort !== undefined && devicePort !== port) {
@@ -156,7 +163,7 @@ if (devicePort !== undefined && devicePort !== port) {
     remote = createRemote(dataDir, registry, commands, Date.now, {
       bin: findCloudflared(env),
       mobileDir: join(v3Root, 'apps', 'office', 'dist', 'mobile'),
-    });
+    }, history);
   }
   catch { console.error('[hub] Não consegui abrir o cadastro de aparelhos. Acesso remoto desligado.'); }
 }
@@ -164,16 +171,16 @@ const terminals = await createTerminals({
   enabled: env.AIOFFICE_V3_PTY === '1',
   bin: env.AIOFFICE_V3_PTY !== '1' || env.AIOFFICE_V3_CLAUDE_BIN === 'off' ? undefined :
     claudeBin || env.AIOFFICE_V3_CLAUDE_BIN || findClaude(env, homedir()),
-  account: claudeDir === 'off' ? join(homedir(), '.claude') : dirname(resolve(claudeDir)),
+  account: mainClaude?.root ?? join(homedir(), '.claude'),
   locate: id => {
     if (registry.get(id)?.provider !== 'claude-code') return;
-    const at = adapters.find(a => a.name === 'claude-code')?.locate?.(id);
+    const at = adapters.find(a => a.name === 'claude-code' && a.locate)?.locate?.(id);
     if (at && !delivery.running('claude-code', at.sessionId)) return at;
   },
 });
-const history = createHistory({ dir: dataDir, registry, sources: { claudeDir, codexDir, ompDir, geminiDir } });
 const maestro = createMaestro(env);
 const hub = createHub({
+  original,
   maestro,
   profile,
   history,
@@ -223,7 +230,7 @@ hub.listen(port, HOST, () => {
   console.log(`[hub] dados em ${dataDir}`);
   console.log(`[hub] agentes encontrados -> ${found}`);
   const reach = [delivery.ready('claude-code') ? 'Claude Code (conversa, arquivos e comandos com a sua aprovação)' : '', delivery.ready('codex') ? 'Codex (só conversa, em área isolada de leitura)' : ''].filter(Boolean);
-  console.log(`[hub] instruções a agentes reais -> ${reach.length ? `ligadas, sempre numa cópia da conversa: ${reach.join('; ')}` : talkOn ? 'desligadas: não achei o programa claude nem o codex' : 'desligadas por AIOFFICE_V3_TALK=off'}`);
+  console.log(`[hub] fila de cópias -> ${reach.length ? `ligadas, sempre numa cópia da conversa: ${reach.join('; ')}` : talkOn ? 'desligadas: não achei o programa claude nem o codex' : 'desligadas por AIOFFICE_V3_TALK=off'}`);
   const accounts = quotas.read(Date.now()).accounts.filter((a) => !a.demo);
   console.log(`[hub] cotas -> ${accounts.map((a) => `${a.label}: ${a.state === 'ok' ? 'leitura recente' : a.state === 'stale' ? 'leitura antiga' : 'sem número'}`).join(', ') || 'nenhuma conta com leitura'}`);
 });
@@ -239,6 +246,7 @@ queueTimer.unref();
 
 // O auxiliar do desktop também pode encerrar por process.exit, sem receber SIGTERM.
 process.once('exit', () => {
+  original?.close();
   history.close();
   remote?.shutdown();
   terminals.close();

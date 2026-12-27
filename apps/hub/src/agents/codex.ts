@@ -8,7 +8,7 @@ import { amount } from '../history/usage.ts';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { AgentStatus } from '@aioffice3/protocol';
-import { clip, oneLine } from '../redact.ts';
+import { clip, oneLine, redact } from '../redact.ts';
 import { BUSY_STALE_MS, DONE_FOR_MS, type SessionAdapterOptions } from './claude-code.ts';
 import { detectGitHubResult, githubCallOf } from './github.ts';
 import { sessionFinder, type SessionFile } from './files.ts';
@@ -40,6 +40,10 @@ interface Session {
   mtime: number;
   /** Ao trocar de formato, um comando pode vir no registro antigo e no atual. */
   commandIds: Set<string>;
+  running?: string;
+  parent?: string;
+  thread?: string;
+  internal?: boolean;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -51,9 +55,30 @@ function textOf(content: unknown): string {
   return content.map((c) => str(obj(c)?.text)).filter(Boolean).join('\n');
 }
 
+function scriptOf(value: unknown): string {
+  if (!Array.isArray(value)) return str(value);
+  return ['-c', '-lc'].includes(str(value.at(-2))) ? str(value.at(-1)) : value.map(str).join(' ');
+}
+
+function metadata(session: Session, payload: Record<string, unknown>) {
+  const source = obj(payload.source);
+  const sub = source?.subagent ?? source?.subAgent;
+  const spawn = obj(obj(sub)?.thread_spawn ?? obj(sub)?.threadSpawn);
+  const id = str(payload.id) || session.sessionId;
+  session.thread = id;
+  const parent = str(spawn?.parent_thread_id ?? spawn?.parentThreadId ?? payload.parent_thread_id ?? payload.session_id);
+  if (parent && parent !== id) session.parent = parent;
+  session.internal = !!source?.internal || (sub !== undefined && !spawn) || (!!spawn && !session.parent)
+    || ['guardian_review', 'memory_consolidation'].includes(str(payload.thread_source));
+}
+
+function commandLabel(script: string) {
+  return script ? 'No terminal: ' + clip(oneLine(redact(script).text), 90) : 'Rodando um comando no terminal';
+}
+
 function apply(session: Session, line: string, emit: Emit): void {
   // Só os eventos da conversa interessam; o resto (contagem de tokens, cópias para o modelo) é pulado sem interpretar.
-  if (!/"type"\s*:\s*"(?:event_msg|turn_context|session_meta)"/.test(line)) return;
+  if (!/"type"\s*:\s*"(?:event_msg|turn_context|session_meta|response_item)"/.test(line)) return;
   let rec: Record<string, unknown> | undefined;
   try {
     rec = obj(JSON.parse(line));
@@ -63,15 +88,41 @@ function apply(session: Session, line: string, emit: Emit): void {
   const payload = obj(rec?.payload);
   if (!rec || !payload) return;
   if (rec.type === 'turn_context' || rec.type === 'session_meta') {
+    if (rec.type === 'session_meta') metadata(session, payload);
     if (typeof payload.cwd === 'string' && payload.cwd) session.cwd = payload.cwd;
     return;
   }
-  if (rec.type !== 'event_msg') return;
+
   const at = Date.parse(str(rec.timestamp));
   if (!Number.isFinite(at)) return;
   const send = (event: Omit<NewEvent, 'at'>): void => emit(session.id, { ...event, at });
   const kind = str(payload.type);
 
+  // Rollouts antigos registram o início antes do resultado em response_item.
+  const itemStart = kind === 'item_started' ? obj(payload.item) : undefined;
+  let script = '';
+  if (rec.type === 'response_item') {
+    if (kind === 'function_call_output' && session.running && session.running === payload.call_id) {
+      session.running = undefined;
+      session.doing = 'Pensando';
+    }
+    if (kind !== 'function_call' || !['exec_command', 'shell', 'shell_command', 'local_shell', 'container.exec'].includes(str(payload.name))) return;
+    try {
+      const args = obj(JSON.parse(str(payload.arguments)));
+      script = scriptOf(args?.cmd ?? args?.command);
+    } catch { return; }
+  } else if (kind === 'exec_command_begin') script = scriptOf(payload.command);
+  else if (itemStart?.type === 'CommandExecution') script = scriptOf(itemStart.command);
+  if (script) {
+    session.seen = true;
+    session.phase = 'busy';
+    session.lastAt = at;
+    session.ask = undefined;
+    session.running = str(itemStart?.id ?? payload.call_id) || 'command';
+    session.doing = commandLabel(script);
+    return;
+  }
+  if (rec.type !== 'event_msg') return;
   if (kind === 'token_count') {
     const u = obj(obj(payload.info)?.total_token_usage);
     if (u) session.usage = { tokensIn: amount(u.input_tokens), tokensOut: amount(u.output_tokens) };
@@ -80,6 +131,7 @@ function apply(session: Session, line: string, emit: Emit): void {
   if (kind === 'task_started') {
     session.seen = true;
     session.phase = 'busy';
+    session.running = undefined;
     session.lastAt = at;
     session.doing = 'Pensando';
     session.ask = undefined;
@@ -89,6 +141,7 @@ function apply(session: Session, line: string, emit: Emit): void {
     session.seen = true;
     session.phase = kind === 'task_complete' ? 'ended' : 'none';
     session.lastAt = at;
+    session.running = undefined;
     session.doing = undefined;
     session.ask = undefined;
     const error = oneLine(str(obj(payload.error)?.message));
@@ -143,7 +196,10 @@ function apply(session: Session, line: string, emit: Emit): void {
         isError: item.exit_code !== 0, tur: {},
       });
       send({ kind: 'terminal', ...(github ? { github } : {}), text: clip(`$ ${command}`, 1200), tool: { name: 'Terminal', ...(confirmed ? { ok: item.exit_code === 0 } : {}), ...(ms !== undefined && Number.isFinite(ms) ? { durationMs: ms } : {}) } });
-      session.doing = 'Rodando comandos no terminal';
+      if (!session.running || !item.id || session.running === item.id || session.running === 'command') {
+        session.running = undefined;
+        session.doing = commandLabel(script);
+      }
       break;
     }
     case 'FileChange': {
@@ -169,6 +225,7 @@ function view(session: Session, now: number): { status: AgentStatus; activity?: 
   if (session.phase === 'busy') {
     if (now - Math.max(session.mtime, session.lastAt) > BUSY_STALE_MS) return { status: 'idle' };
     if (session.ask) return { status: 'waiting_user', waitingFor: session.ask };
+    if (session.running) return { status: 'shell', activity: session.doing };
     return { status: 'working', ...(session.doing ? { activity: session.doing } : {}) };
   }
   if (session.phase === 'ended' && now - session.lastAt <= DONE_FOR_MS) return { status: 'done' };
@@ -199,6 +256,18 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
         id: codexAgentId(uuid), commandIds: new Set(),
         sessionId: uuid, tail: newTail(found.file), cwd: cwdFromHead(found.file), seen: false, phase: 'none', lastAt: found.mtime, mtime: found.mtime,
       };
+      if (found.size > FIRST_READ_BYTES) {
+        try {
+          let head = readHead(found.file, HEAD_BYTES);
+          if (!head.includes('\n')) head = readHead(found.file, FIRST_READ_BYTES);
+          head = head.split('\n')[0] ?? '';
+          const meta = obj(JSON.parse(head));
+          if (meta?.type === 'session_meta' && obj(meta.payload)) metadata(session, obj(meta.payload)!);
+        } catch { /* Cabeçalho grande com instruções do provedor. */
+          // Sem uma origem verificável, nunca oferecer a sessão como destino.
+          session.internal = true;
+        }
+      }
       sessions.set(found.file, session);
     }
     return session;
@@ -212,6 +281,7 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
       const live = new Set(found.map((f) => f.file));
       for (const file of sessions.keys()) if (!live.has(file)) sessions.delete(file);
       const out: SourceAgent[] = [];
+      const children: Session[] = [];
       for (const item of found) {
         const session = track(item);
         session.mtime = item.mtime;
@@ -221,7 +291,11 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
         } catch {
           readable = false;
         }
-        if (!session.seen) continue;
+        if (!session.seen || session.internal) continue;
+        if (session.parent) {
+          if (readable) children.push(session);
+          continue;
+        }
         const project = projectOf(session.cwd);
         const name = project ? `Codex · ${project.projectName}` : 'Codex';
         const talk = options.talk;
@@ -250,10 +324,22 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
           activeAt: session.mtime, ...(session.usage ? { usage: session.usage } : {}),
         });
       }
+      // A ordem de modificação pode colocar o filho antes do pai.
+      const threads = new Map([...sessions.values()].map(s => [s.thread || s.sessionId, s.id]));
+      for (const child of children) {
+        const parent = out.find(a => a.id === threads.get(child.parent!));
+        if (!parent || parent.id === child.id) continue;
+        const state = view(child, now);
+        if (state.status === 'idle' || (state.status === 'done' && now - child.lastAt > 5000)) continue;
+        out.push({ id: child.id, parentId: parent.id, provider: 'codex',
+          key: { ...parent.key, session: child.sessionId, agent: child.id },
+          name: 'Subagente · ' + parent.name, projectId: parent.projectId, projectName: parent.projectName,
+          ...state, capabilities: ['observe'], activeAt: child.mtime, ...(child.usage ? { usage: child.usage } : {}) });
+      }
       return out;
     },
     locate(agentId) {
-      for (const session of sessions.values()) if (session.id === agentId) return { sessionId: session.sessionId, ...(session.cwd ? { cwd: session.cwd } : {}) };
+      for (const session of sessions.values()) if (!session.parent && !session.internal && session.id === agentId) return { sessionId: session.sessionId, ...(session.cwd ? { cwd: session.cwd } : {}) };
       return undefined;
     },
   };

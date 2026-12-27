@@ -209,7 +209,7 @@ test('Codex: estados e linha do tempo a partir do arquivo da sessão', () => {
   // Mesma pasta de trabalho = mesmo projeto, seja qual for o provedor.
   assert.equal(agents[0]?.projectId, projectOf('/home/x/loja')?.projectId);
   assert.equal(agents[0]?.status, 'working');
-  assert.equal(agents[0]?.activity, 'Rodando comandos no terminal');
+  assert.equal(agents[0]?.activity, 'No terminal: npm run build');
   assert.deepEqual(agents[0]?.capabilities, ['observe']);
   assert.deepEqual(seen.events.map((e) => e.kind), ['message.user', 'terminal']);
   assert.equal(seen.events[0]?.text, 'Publique a loja');

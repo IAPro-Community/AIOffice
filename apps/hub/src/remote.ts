@@ -29,7 +29,8 @@ export function remotePort(value?: string) {
   return value && /^[1-9]\d{0,4}$/.test(value) && Number(value) <= 65535 ? Number(value) : undefined;
 }
 
-export function createRemote(dir: string, registry: Registry, commands: Commands, clock = Date.now, options: TunnelOptions = {}) {
+export function createRemote(dir: string, registry: Registry, commands: Commands, clock = Date.now, options: TunnelOptions = {},
+  history?: Pick<ReturnType<typeof import('./history/index.ts').createHistory>, 'request'>) {
   const db = new DatabaseSync(join(dir, 'devices.sqlite'), { allowExtension: false });
   db.exec(`PRAGMA trusted_schema=OFF;
     CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,
@@ -39,11 +40,15 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
   // Um endereço temporário exige pareamento próprio, mesmo que o próximo tenha o mesmo nome.
   // Só os aparelhos pareados diretamente na porta local persistem entre aberturas.
   const temporary = new Map<string, { id: string; level: Level; created: number }>();
-  let invite: { code: string; level: Level; expiresAt: number; tries: number; viaTunnel: boolean } | undefined;
+  // O acesso a conversas encerradas exige opção explícita no convite local.
+  // Expira ao reiniciar, inclusive para aparelhos cadastrados antes desta versão.
+  const canReadHistory = new Set<string>();
+  let invite: { history: boolean; code: string; level: Level; expiresAt: number; tries: number; viaTunnel: boolean } | undefined;
   const mobileDir = mobileRoot(options.mobileDir);
   const tunnel = quickTunnel({ ...options, mobileDir }, () => {
     invite = undefined;
     challenges.clear();
+    for (const device of temporary.values()) canReadHistory.delete(device.id);
     temporary.clear();
     server.closeAllConnections();
   });
@@ -72,7 +77,7 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
     if (action === 'status') return tunnel.status();
     if (action === 'devices') {
       registry.refresh(clock());
-      return { devices: devices(), pending: [...challenges].map(([id, c]) => ({
+      return { devices: devices().map(d => canReadHistory.has(String(d.id)) ? { ...d, history: true } : d), pending: [...challenges].map(([id, c]) => ({
         id, ...c, approval: registry.get(c.command.agentId)?.approval,
       })) };
     }
@@ -89,14 +94,17 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
     if (action === 'invite') {
       const { level } = body;
       if (level !== 'view' && level !== 'chat' && level !== 'command') throw denied();
-      audit('local', 'invite', { level });
-      invite = { code: String(randomInt(100_000_000)).padStart(8, '0'), level,
+      const include = body.history === true;
+      if (include && !history) throw denied();
+      audit('local', 'invite', { level, history: include });
+      invite = { history: include, code: String(randomInt(100_000_000)).padStart(8, '0'), level,
         expiresAt: clock() + 120_000, tries: 5, viaTunnel: tunnel.status().state === 'on' };
       return { code: invite.code, expiresAt: invite.expiresAt };
     }
     if (typeof body.id !== 'string') throw denied();
     if (action === 'revoke' && devices().some(d => d.id === body.id)) {
       audit('local', 'revoke', { device: body.id });
+      canReadHistory.delete(body.id);
       db.prepare('DELETE FROM devices WHERE id=?').run(body.id);
       for (const [key, device] of temporary) if (device.id === body.id) temporary.delete(key);
       for (const [id, c] of challenges) if (c.device === body.id) challenges.delete(id);
@@ -120,14 +128,15 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
     if (!invite || invite.viaTunnel !== viaTunnel || clock() >= invite.expiresAt || invite.tries <= 0) throw denied();
     invite.tries--;
     if (!isObject(body) || body.code !== invite.code) throw denied();
-    const { level } = invite;
+    const { level, history: include } = invite;
     invite = undefined;
     const id = randomUUID();
     const token = randomBytes(32).toString('base64url');
     audit('local', 'pair', { device: id, level });
     if (viaTunnel) temporary.set(hash(token), { id, level, created: clock() });
     else db.prepare('INSERT INTO devices VALUES (?,?,?,?)').run(id, hash(token), level, clock());
-    return { id, token, level };
+    if (include) canReadHistory.add(id);
+    return { id, token, level, ...(include ? { history: true } : {}) };
   };
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -173,6 +182,14 @@ export function createRemote(dir: string, registry: Registry, commands: Commands
           (level === 'command' && !!approval && c === 'decide')),
       }));
       return sendJson(res, 200, { agents });
+    }
+    const past = /^\/api\/history(?:\/([a-f0-9]{32}))?$/.exec(url.pathname);
+    if (!post && past && history && canReadHistory.has(actor)) {
+      const data = await history.request(past[1] ? ['history', past[1]] : ['history'], url.searchParams, now, true);
+      // A varredura cede a vez ao servidor. Uma revogação nesse intervalo tem precedência.
+      if (!canReadHistory.has(actor) || res.destroyed) throw denied();
+      audit(actor, 'history');
+      return sendJson(res, 200, data);
     }
     const timeline = /^\/api\/agents\/([\w.:-]{1,120})\/timeline$/.exec(url.pathname);
     if (!post && timeline?.[1]) {

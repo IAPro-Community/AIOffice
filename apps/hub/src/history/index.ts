@@ -104,10 +104,10 @@ export function createHistory({ dir, registry, sources = {}, tz = systemTimeZone
     last = now;
   }
 
-  async function request(parts: string[], params: URLSearchParams, now: number) {
+  async function request(parts: string[], params: URLSearchParams, now: number, closedOnly = false) {
     const [kind, arg] = parts;
     if (parts.length > 2 || (kind !== 'history' && arg && arg !== 'days')) throw new HttpError(404, 'Consulta desconhecida.');
-    if (kind === 'history') return sessions(arg, params, now);
+    if (kind === 'history') return sessions(arg, params, now, closedOnly);
     const today = key(now);
     const first = addDays(today, kind === 'stats' ? -RETENTION_DAYS : -6);
     const within = (d: string) => d >= first && d <= today;

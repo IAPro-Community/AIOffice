@@ -1,4 +1,5 @@
 /** Catálogo local de arquivos recentes. A tela recebe uma chave opaca, nunca um caminho a abrir. */
+import { scoped, type Profile } from '../profiles.ts';
 import { createHash } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -11,7 +12,7 @@ import { HttpError } from '../http.ts';
 import { createRegistry, TIMELINE_KEEP, type Registry } from '../registry.ts';
 import { dayKeyOf } from './daystats.ts';
 
-export interface Sources { claudeDir?: string; codexDir?: string; ompDir?: string; geminiDir?: string }
+export interface Sources { profiles?: Profile[]; claudeDir?: string; codexDir?: string; ompDir?: string; geminiDir?: string }
 type Source = { root: string; dir: string; finder: Finder; adapter: typeof claudeCodeAdapter };
 type Entry = { id: string; file: SessionFile; source: Source };
 const week = 7 * 86_400_000;
@@ -55,6 +56,10 @@ export function catalog(sources: Sources, registry: Registry, tz: string) {
   const add = (dir: string | undefined, depth: number, adapter: Source['adapter']) => {
     if (dir && dir !== 'off') roots.push({ root: resolve(dir), dir: resolve(dir), finder: sessionFinder(resolve(dir), depth, []), adapter });
   };
+  for (const p of sources.profiles ?? []) {
+    const claude = p.provider === 'claude-code';
+    add(p.dir, claude ? 1 : 3, options => scoped((claude ? claudeCodeAdapter : codexAdapter)(options), p));
+  }
   add(sources.claudeDir, 1, claudeCodeAdapter);
   add(sources.codexDir, 3, codexAdapter);
   add(sources.ompDir, 1, ompAdapter);
@@ -89,13 +94,13 @@ export function catalog(sources: Sources, registry: Registry, tz: string) {
     return list;
   }
   let scanning: ReturnType<typeof scan> | undefined;
-  return async (id: string | undefined, params: URLSearchParams, now: number) => {
+  return async (id: string | undefined, params: URLSearchParams, now: number, closedOnly = false) => {
     const limit = integer(params, 'limit', id ? 100 : 30, 150, 1);
     if (id) {
       const after = integer(params, 'after', 0, Number.MAX_SAFE_INTEGER);
       const entry = candidates(now).find(e => e.id === id);
       const found = entry && open(entry, now);
-      if (!found || !entry) throw new HttpError(404, 'A sessão mudou, saiu dos últimos sete dias ou não está mais disponível.');
+      if (!found || !entry || (closedOnly && registry.get(found.agent.id))) throw new HttpError(404, 'A sessão mudou, saiu dos últimos sete dias ou não está mais disponível.');
       const epoch = hash(id + ':' + entry.file.mtime + ':' + entry.file.size);
       if (params.has('revision') && params.get('revision') !== epoch) throw new HttpError(409, 'A conversa mudou. Abra o histórico de novo.');
       return { id, revision: epoch, readOnly: true, recentOnly: true, ...found.reg.timeline(found.agent.id, after, limit) };
@@ -110,6 +115,7 @@ export function catalog(sources: Sources, registry: Registry, tz: string) {
     for (const { agentId, session, ...card } of data) {
       if ((provider && provider !== card.provider) || (account && account !== card.account)) continue;
       const active = registry.get(agentId);
+      if (closedOnly && active) continue;
       const live = active && !active.demo && active.key.session === session && active.key.account === card.account &&
         active.projectId === card.projectId && active.provider === card.provider ? active : undefined;
       if (q && !fold([card.title, card.name, card.provider, card.account, card.projectName, live?.name, live?.projectName].join(' ')).includes(q)) continue;
