@@ -41,7 +41,7 @@
     "desktop:package:linux": "npm run build && electron-builder --config apps/desktop/electron-builder.config.cjs --linux AppImage deb --x64 --publish never",
     "cli": "node apps/desktop/cli.mjs",
     "desktop:test": "node --test \"apps/desktop/test/*.test.mjs\"",
-    "desktop:verify": "npm run verify && npm run desktop:test && node --check apps/desktop/bootstrap.cjs && node --check apps/desktop/main.mjs && node --check apps/desktop/preload.cjs && node --check apps/desktop/hub-service.mjs && node --check apps/desktop/settings.mjs && node --check apps/desktop/previous-browser.mjs && node --check apps/desktop/port-memory.mjs && node --check apps/desktop/cli.mjs && node --check apps/desktop/updater.mjs && node --check apps/desktop/linux-install.mjs && node --check scripts/desktop-smoke.mjs && node --check scripts/release-aioffice.mjs && node --check scripts/create-desktop-update-manifests.mjs",
+    "desktop:verify": "npm run verify && npm run desktop:test && node --check apps/desktop/bootstrap.cjs && node --check apps/desktop/main.mjs && node --check apps/desktop/preload.cjs && node --check apps/desktop/hub-service.mjs && node --check apps/desktop/settings.mjs && node --check apps/desktop/previous-browser.mjs && node --check apps/desktop/port-memory.mjs && node --check apps/desktop/provider-tools.mjs && node --check apps/desktop/provider-login.mjs && node --check apps/desktop/cli.mjs && node --check apps/desktop/updater.mjs && node --check apps/desktop/linux-install.mjs && node --check scripts/desktop-smoke.mjs && node --check scripts/release-aioffice.mjs && node --check scripts/create-desktop-update-manifests.mjs",
     "release": "node scripts/release-aioffice.mjs"
   },
   "devDependencies": {

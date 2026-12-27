@@ -1,11 +1,40 @@
 // Empacotamento do aplicativo de computador.
 // appId, nome do produto, canal e nomes dos arquivos são os mesmos da linha 2.x de propósito:
 // é isso que faz o atualizador de quem tem a 2.4.x instalada reconhecer e instalar a 3.x.
+const path = require('node:path');
+const { existsSync, realpathSync } = require('node:fs');
 const requireSigning = process.env.AIOFFICE_REQUIRE_SIGNING === '1';
 const windowsPublisher = process.env.AIOFFICE_WINDOWS_PUBLISHER_NAME?.trim();
 const brand = 'packages/pixel-art/client/public/assets/brand';
 const windowsIcon = `${brand}/icon.ico`;
 const pngIcon = `${brand}/icon-512.png`;
+
+// O npm vai junto do aplicativo (como na 2.x): é com ele que o AIOffice instala e atualiza o Codex CLI e o
+// Claude Code na pasta privada, e que a central confere o Orquestrador-Maestro, sem depender de Node instalado.
+function findNpm() {
+  const fromCaller = process.env.npm_execpath;
+  const candidates = [
+    // `npm run ...` e `npx ...` deixam aqui o caminho de quem chamou, dentro da pasta `bin` do npm.
+    fromCaller && /(?:^|[\\/])np[mx]-cli\.js$/i.test(fromCaller) ? path.resolve(path.dirname(fromCaller), '..') : undefined,
+    // Sem isso, o npm que acompanha o Node em uso.
+    path.resolve(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm'),
+    path.resolve(path.dirname(process.execPath), 'node_modules', 'npm'),
+  ];
+  // Por último, o `npm` que o terminal acharia (no Linux e no macOS ele é um atalho para `bin/npm-cli.js`).
+  const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path');
+  for (const dir of (pathKey ? process.env[pathKey] : '').split(path.delimiter).filter(Boolean)) {
+    try {
+      const real = realpathSync(path.join(dir, 'npm'));
+      if (/(?:^|[\\/])npm-cli\.js$/i.test(real)) candidates.push(path.resolve(path.dirname(real), '..'));
+    } catch { /* esta pasta não tem npm */ }
+    candidates.push(path.join(dir, 'node_modules', 'npm'));
+  }
+  return candidates.find((dir) => dir && existsSync(path.join(dir, 'bin', 'npm-cli.js')) && existsSync(path.join(dir, 'node_modules')));
+}
+const bundledNpm = findNpm();
+if (!bundledNpm) {
+  throw new Error('Não achei um npm completo para acompanhar o aplicativo. Monte o instalador com `npm run desktop:package` (ou outro script npm).');
+}
 
 if (requireSigning && !process.env.CSC_LINK) {
   throw new Error('AIOFFICE_REQUIRE_SIGNING=1 but CSC_LINK is missing; refusing to produce an unsigned release.');
@@ -54,6 +83,8 @@ module.exports = {
     'apps/desktop/paths.mjs',
     'apps/desktop/port-memory.mjs',
     'apps/desktop/previous-browser.mjs',
+    'apps/desktop/provider-tools.mjs',
+    'apps/desktop/provider-login.mjs',
     'apps/desktop/security.mjs',
     'apps/desktop/settings.mjs',
     'apps/desktop/cli.mjs',
@@ -79,6 +110,14 @@ module.exports = {
   extraResources: [{
     from: 'apps/desktop/THIRD-PARTY-NOTICES.md',
     to: 'THIRD-PARTY-NOTICES.md',
+  }, {
+    from: bundledNpm,
+    to: 'npm',
+    filter: ['bin/npm-cli.js', 'lib/**/*', 'package.json', 'LICENSE'],
+  }, {
+    // Árvore separada e sem filtro: com filtro, as dependências do próprio npm ficavam de fora e ele não abria.
+    from: path.join(bundledNpm, 'node_modules'),
+    to: 'npm/node_modules',
   }],
   directories: {
     buildResources: 'apps/desktop/build',

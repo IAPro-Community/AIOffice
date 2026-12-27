@@ -9,6 +9,7 @@ All notable changes to AIOffice will be documented in this file.
 - Terminal do Claude Code dentro do escritório, em abas, com cores e redimensionamento. "Abrir no terminal" no painel de um agente traz a conversa dele para a tela. Vem desligado; liga no menu Recursos.
 - Acesso pelo celular: página própria para acompanhar os agentes, mandar instrução de conversa e responder pedidos de aprovação. Pareamento por código de 8 dígitos, três níveis de permissão, e cada aprovação só vale depois de confirmada no computador. Vem desligado e o endereço na internet (Cloudflare Quick Tunnel) só abre quando você pede.
 - Linha de comando: `aioffice status`, `agents`, `quotas` e `send`, falando só com a central deste computador.
+- Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo, como na 2.x: pergunta antes, baixa da fonte oficial para a pasta privada do AIOffice, confere e só então troca; a instalação anterior fica se algo falhar. "Abrir login" chama o programa oficial num terminal; o AIOffice não vê senha nem token. Depois de instalar, só a central reinicia. (Os botões na tela chegam com a aba Ferramentas.)
 - Menu Recursos no aplicativo, para ligar e desligar o terminal e a entrada de aparelhos.
 - Painel do agente: acompanhamento "Ao vivo" do turno em andamento e aviso de fila parada. Aviso de versão nova dentro do escritório.
 - Atualização pelo aplicativo no Linux fora do AppImage. Pacote DEB instalado pelo sistema: o aplicativo baixa o DEB novo da release oficial, confere tamanho e SHA-256 e pede ao sistema para instalar, com a janela de senha de administrador. DEB extraído numa pasta do usuário: o aplicativo troca a pasta pela versão nova e guarda a anterior ao lado (`<pasta>.anterior`). Antes, nesses dois casos, só havia um aviso para baixar à mão.
@@ -28,6 +29,8 @@ All notable changes to AIOffice will be documented in this file.
 ### Alterado
 
 - O teste do aplicativo montado confere também se o módulo do terminal sobe.
+- Ao reiniciar a central (ligar ou desligar o terminal, a entrada de aparelhos ou ativar uma ferramenta), ela volta na mesma porta. Antes podia voltar na porta seguinte e a janela mudava de endereço.
+- oh-my-pi: a fonte oficial passou a entregar o programa por outro endereço, e a instalação pelo aplicativo falhava (também na 2.4.7). O endereço novo foi aceito, preso à pasta dele.
 - Barra de cima cabe na janela: em janela média os botões Terminal, Cotas e Celular ficam só com o desenho e o número, e em janela estreita Agentes e a versão também encolhem. Antes o menu podia sair da tela.
 - A verificação automática roda também o ensaio da central compilada com a página do celular (`npm run test:built`).
 - Celular: o acesso pareado por um endereço temporário vale só enquanto aquele endereço está aberto e não fica gravado. Aparelho pareado na porta local continua valendo só por ela.

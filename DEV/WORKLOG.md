@@ -1,5 +1,18 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo (A9, lado do aplicativo) (Arquiteto, canal AiOffice)
+- Problema: a 2.4.7 instalava e atualizava as três ferramentas pelo aplicativo; a 3.x só reaproveitava o que a 2.x já tinha baixado.
+- Feito, só em `apps/desktop` (mais os tipos da ponte em `apps/office/src/app/desktop.ts`), sem dependência nova:
+  - `provider-tools.mjs` (novo, trazido da 2.4.7): instala em `<dados do aplicativo>/provider-tools/<id>/current`, mesma pasta e mesmo formato de nota da 2.x, então a central acha pelo caminho que já existia (`legacyToolDirs`). Codex e Claude Code pelo NPM que vai no instalador (registro oficial, sem scripts de instalação, ambiente limpo); OMP pela fonte oficial com tamanho e SHA-256 conferidos. A versão é confirmada rodando o programa; se algo falha, a instalação anterior fica.
+  - `provider-login.mjs` (novo): abre o programa oficial num terminal para a pessoa entrar na conta. Corrigido um comando do roteiro da 2.x que não vale no `/bin/sh` puro.
+  - `main.mjs` e `preload.cjs`: ponte com os mesmos nomes da 2.x (`getProviderTools`, `installProviderTool`, `cancelProviderInstall`, `openProviderLogin`, `restartAfterProviderInstall`, `onProviderToolsState`). Instalar, abrir login e reiniciar sempre perguntam antes; uma instalação por vez.
+  - `paths.mjs`: pasta das ferramentas, caminho do NPM do pacote (`npmCliPath`) e entrega dele à central (`AIOFFICE_NPM_CLI`, base do A10).
+  - `electron-builder.config.cjs`: o NPM vai junto no instalador (`resources/npm`), como na 2.x; os dois arquivos novos entram no pacote.
+- Dois defeitos achados no ensaio e corrigidos:
+  - OMP: a fonte oficial passou a entregar o programa por `dl.stencil.so`, endereço que a lista da 2.x não conhecia. A instalação do OMP falhava (na 2.4.7 também). O endereço novo foi aceito e cada endereço agora só serve a própria pasta.
+  - Reinício da central: ela voltava na porta seguinte (4852 → 4853), porque o aviso de saída chega um instante antes de o sistema devolver a porta. Valia também para ligar e desligar o terminal e a entrada de aparelhos. Agora `restartHub` espera a porta (`waitForFreePort`, até 3 s).
+- 27 testes novos no aplicativo (16 de instalação, 7 de login, 4 de pastas e porta).
+
 ## 2026-12-26 | AiOffice 3.x | Porta da central: volta para a mesma, central esquecida sai a pedido e a memória da janela acompanha (A15) (Arquiteto, canal AiOffice)
 - Problema: a tela guarda as escolhas da pessoa (ordem das salas e dos agentes, cena, sons, carteiras, rascunhos) no armazenamento da janela, preso ao endereço `127.0.0.1:<porta>`. Se a 3.x abrisse em outra porta (outra central ou outro programa na 4850), a janela nascia vazia. E a 3.x não tirava do caminho uma central dela mesma que tivesse ficado ligada.
 - Medido antes de mexer: no Linux, matar o aplicativo à força derruba a central junto em menos de 1 s e a porta fica livre. Central esquecida por queda não aparece assim; o risco de verdade é a porta mudar.

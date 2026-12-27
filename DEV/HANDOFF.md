@@ -1,5 +1,13 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo (A9, lado do aplicativo) (Arquiteto, canal AiOffice)
+- A9 passou de `falta` para `parte`: o aplicativo instala, atualiza, cancela, abre login e reinicia a central. Falta a aba com os botões (Design) e conferir em Windows e macOS.
+- **Design:** a ponte é `window.aiofficeDesktop`, com os nomes da 2.x. Tipos em `apps/office/src/app/desktop.ts` (`ProviderToolInfo`, `ProviderToolEvent`, `ProviderToolResult`). `installProviderTool(id)` pergunta sozinho antes de baixar; a tela não precisa de confirmação própria. Depois de instalar vem `restartRequired: true`; `restartAfterProviderInstall()` também pergunta e recarrega a janela no mesmo endereço. O último evento de cada instalação é `{ id, state: 'settled' }`.
+- **Agentes:** a central recebe `AIOFFICE_NPM_CLI` (caminho absoluto do `npm-cli.js` do pacote; rodar com `process.execPath` e `ELECTRON_RUN_AS_NODE=1`). As ferramentas instaladas chegam por `AIOFFICE_V3_TOOL_DIRS`, como as da 2.x. A central hoje só usa Claude Code e Codex para mandar instrução; o OMP fica instalado e achado, sem uso novo.
+- Todo reinício da central pelo aplicativo agora volta na mesma porta (vale para Recursos também).
+- Lista do Arquiteto depois disto: 7 `tem`, 6 `parte`, 3 `falta` (A9 passou de `falta` para `parte`).
+- Próximo do Arquiteto: integrar a aba do Design e as rotas do Maestro do Agentes (A10); A11 e A7; A13. A troca única da 2.4.7 instalada nesta máquina continua esperando o OK do Fernando. Nenhuma versão 3 sai sem a lista fechada e o OK dele.
+
 ## 2026-12-26 | AiOffice 3.x | Porta da central: volta para a mesma, central esquecida sai a pedido e a memória da janela acompanha (A15) (Arquiteto, canal AiOffice)
 - A15 fechado no que dá para conferir aqui: a 3.x volta para a porta da última vez, tira do caminho uma central dela mesma que tenha ficado ligada (a pedido, sem matar processo) e, se a porta mudar mesmo assim, a memória da janela vai junto. O limite que eu tinha deixado no A12 ("se a 3.x abrir em outra porta a janela nasce vazia") acabou.
 - **Design e 3D:** chave nova no armazenamento da janela precisa começar com `aioffice3.`, `aioffice-`, `aioffice.` ou `habblaud.` para acompanhar a mudança de porta. Outro prefixo fica para trás. A lista está em `apps/desktop/port-memory.mjs` (`WINDOW_KEY_PREFIXES`).

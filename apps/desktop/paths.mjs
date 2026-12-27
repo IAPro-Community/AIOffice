@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
@@ -70,15 +70,32 @@ export function legacyToolDirs(userDataDir, { platform = process.platform, arch 
   return dirs;
 }
 
+/** Pasta privada em que o aplicativo instala o Codex CLI, o Claude Code e o OMP (a mesma da 2.x). */
+export function providerToolsDir(userDataDir) {
+  return join(resolve(userDataDir), LEGACY_TOOLS_FOLDER);
+}
+
+/**
+ * O npm que acompanha o aplicativo instalado (`resources/npm`); em desenvolvimento, o npm que chamou o aplicativo.
+ * Só vale um `npm-cli.js` de caminho absoluto que exista; senão, instalar por npm fica indisponível.
+ */
+export function npmCliPath({ packaged, resourcesPath, env = {}, exists = existsSync }) {
+  const candidate = packaged ? join(String(resourcesPath || ''), 'npm', 'bin', 'npm-cli.js') : env.AIOFFICE_NPM_CLI || env.npm_execpath;
+  if (typeof candidate !== 'string' || !isAbsolute(candidate) || !/(?:^|[\\/])npm-cli\.js$/i.test(candidate)) return undefined;
+  return exists(candidate) ? resolve(candidate) : undefined;
+}
+
 /**
  * Ambiente da central: só na própria máquina, com a pasta de dados fora do pacote instalado.
  * `toolDirs` são as pastas dos programas herdados da 2.x; uma lista já configurada por quem instalou vence.
+ * `npmCli` é o npm que acompanha o aplicativo: a central usa para conferir e atualizar o Orquestrador-Maestro.
  */
-export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [] }) {
+export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [], npmCli }) {
   const configured = typeof env.AIOFFICE_V3_TOOL_DIRS === 'string' && env.AIOFFICE_V3_TOOL_DIRS.trim() !== '';
   return {
     ...env,
     ...(!configured && toolDirs.length ? { AIOFFICE_V3_TOOL_DIRS: toolDirs.join(delimiter) } : {}),
+    ...(typeof npmCli === 'string' && npmCli ? { AIOFFICE_NPM_CLI: npmCli } : {}),
     AIOFFICE_V3_PORT: String(port),
     AIOFFICE_V3_DATA: hubDataDir(userDataDir, env),
     AIOFFICE_DESKTOP: '1',
@@ -91,6 +108,19 @@ export function canListen(port, host = HUB_HOST) {
     probe.once('error', () => done(false));
     probe.listen(port, host, () => probe.close(() => done(true)));
   });
+}
+
+/**
+ * Espera a porta ficar livre. Ao reiniciar a central, o aviso de que ela saiu chega um instante antes de o
+ * sistema devolver a porta; sem esperar, a central voltaria noutra porta e a janela mudaria de endereço.
+ */
+export async function waitForFreePort(port, { host = HUB_HOST, probe = canListen, timeoutMs = 3000, stepMs = 100, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return false;
+  for (let waited = 0; ; waited += stepMs) {
+    if (await probe(port, host)) return true;
+    if (waited >= timeoutMs) return false;
+    await sleep(stepMs);
+  }
 }
 
 function anyFreePort(host) {

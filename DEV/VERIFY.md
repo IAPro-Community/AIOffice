@@ -1,5 +1,20 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo (A9, lado do aplicativo) (Arquiteto, canal AiOffice)
+- `npm run desktop:verify`: saída 0. Extensão 51/51, central 162/162, tela 369/369 (34 arquivos), central compilada 1/1, aplicativo 101/101 (74 + 27 novos). **684 testes, 0 falhas, 0 pulados.** DEB gerado com saída 0 (103,7 MB; antes 101,7 MB).
+- No pacote: `resources/npm` presente (16 MB) e o NPM roda com o próprio aplicativo fazendo o papel do Node (`npm --version` → 12.2.3). Os dois arquivos novos estão dentro do pacote.
+- Motor de instalação do pacote, com download de verdade para uma pasta temporária: Codex CLI 0.180.0, Claude Code 2.1.358 e OMP 19.8.14 instalados; cada programa respondeu `--version`. Antes da correção o OMP parava em "endereço de download não permitido".
+- Ensaio de ponta a ponta no aplicativo empacotado (DEB deste estado, perfil descartável, janela fora da tela, 5 agentes de exemplo, rede normal; a central ficou na 4852 só neste computador). As perguntas do aplicativo foram respondidas pelo ensaio por fora, pela porta de inspeção; o produto não tem resposta automática:
+  - Lista inicial: as três como ausentes e instaláveis. A central dizia "instruções a agentes reais desligadas: não achei o programa claude nem o codex".
+  - Nome inválido: recusado sem pergunta. "Cancelar" na pergunta: nada baixado. Login sem instalar: "Instale a ferramenta antes de entrar na conta."
+  - Instalar Codex: pergunta, depois preparar, baixar, conferir, ativar; 8 s. Duas ao mesmo tempo: a primeira instala, a segunda recebe "Já existe uma instalação em andamento.". OMP em seguida: instalado.
+  - Reiniciar para ativar: pergunta; a central saiu e voltou na **mesma porta** com "Ferramentas instaladas pelo AIOffice: 3 pasta(s)" e passou a dizer "instruções a agentes reais ligadas: Claude Code; Codex". A janela recarregou no mesmo endereço, com a ponte no lugar. Antes da correção voltava na 4853.
+  - Atualizar por cima (instalar o Codex de novo): certo, e a pasta ficou só com `current`.
+  - Abrir login: pergunta; o terminal foi chamado com o roteiro (modo 700) que roda o Codex instalado com `login`. No ensaio o terminal era de mentira, para nada abrir na tela nem começar um login.
+  - Ao fechar: 0 processos; pasta temporária apagada (1,1 GB de ferramentas).
+- **Não conferido:** a pergunta do sistema clicada por uma pessoa; um terminal de verdade abrindo e o login até o fim (precisa de conta); Cancelar no meio de um download de verdade (só no teste automático); Windows e macOS; os botões na tela, que ainda não existem (Design).
+- Não toquei na 2.4.7 instalada nem em `~/.config/AIOffice`, `~/.habblaud`, `~/.aioffice`, `~/.orquestrador`. Nenhuma conta usada e nenhuma cota gasta.
+
 ## 2026-12-26 | AiOffice 3.x | Porta da central: volta para a mesma, central esquecida sai a pedido e a memória da janela acompanha (A15) (Arquiteto, canal AiOffice)
 - `npm run desktop:verify`: saída 0. Extensão 51/51, central 162/162, tela 369/369 (34 arquivos), central compilada 1/1, aplicativo 74/74 (65 + 9 novos). **657 testes, 0 falhas, 0 pulados.** DEB gerado com saída 0.
 - Ensaio no aplicativo empacotado (DEB deste estado, pasta e perfil temporários, 5 agentes de exemplo), dentro de uma rede isolada só do ensaio, para não disputar as portas 4850 e 4851 do computador:

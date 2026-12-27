@@ -4,8 +4,10 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell, utility
 import electronUpdater from 'electron-updater';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { canListen, HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
+import { canListen, HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, npmCliPath, pickHubPort, providerToolsDir, waitForFreePort } from './paths.mjs';
 import { dumpResult, dumpScript, placeResult, placeScript, readWindowPort, releasePreviousHub, windowMove, writeWindowPort } from './port-memory.mjs';
+import { LOGIN_IDS, openProviderTerminal } from './provider-login.mjs';
+import { createProviderTools } from './provider-tools.mjs';
 import { CARRY_PAGE, carryMarkerFile, previousPorts, readResult, readScript, translatePrevious, writeScript } from './previous-browser.mjs';
 import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
 import { effectiveFeatures, featureEnvironment, featureQuestion, FEATURE_NAMES, readFeatures, settingsFile, writeFeatures } from './settings.mjs';
@@ -37,6 +39,10 @@ let updater;
 // Partes opcionais (terminal e celular): vêm desligadas e só mudam por escolha da pessoa, no menu ou na tela.
 let features = { terminal: false, phone: false };
 let restarting;
+// Instalação do Codex CLI, do Claude Code e do OMP na pasta privada do aplicativo (uma por vez).
+let providerTools;
+let providerInstall;
+const TOOL_NAMES = Object.freeze({ codex: 'Codex CLI', claude: 'Claude Code', omp: 'oh-my-pi (OMP)' });
 const logFile = join(app.getPath('userData'), 'aioffice.log');
 
 function readReleaseMetadata() {
@@ -110,10 +116,10 @@ async function startHub() {
   }
   // Volta para a porta da última vez quando dá: a janela guarda as escolhas da pessoa presas ao endereço.
   const port = await pickHubPort(process.env, HUB_HOST, readWindowPort(userData)?.port);
-  // Programas que o AIOffice 2.x baixou continuam valendo: a central recebe só as pastas, lidas sem alterar nada.
+  // Programas que o aplicativo baixou (nesta versão ou na 2.x) valem: a central recebe só as pastas, lidas sem alterar nada.
   const toolDirs = legacyToolDirs(userData);
-  if (toolDirs.length) writeLog('info', `Ferramentas herdadas do AIOffice 2.x: ${toolDirs.length} pasta(s).`);
-  const env = hubEnvironment({ userDataDir: userData, port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs });
+  if (toolDirs.length) writeLog('info', `Ferramentas instaladas pelo AIOffice: ${toolDirs.length} pasta(s).`);
+  const env = hubEnvironment({ userDataDir: userData, port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs, npmCli: bundledNpm() });
   mkdirSync(env.AIOFFICE_V3_DATA, { recursive: true, mode: 0o700 });
   hub = utilityProcess.fork(appFile(join('apps', 'desktop', 'hub-service.mjs')), [entry], {
     env,
@@ -439,8 +445,11 @@ function openMainWindow() {
 
 /** Reinicia a central com a escolha nova e recarrega a tela. Se a central não voltar, o aplicativo avisa e fecha. */
 async function restartHub() {
+  const port = hubUrl ? Number(new URL(hubUrl).port) : undefined;
   await stopHub();
   isStopping = false;
+  // A central volta na mesma porta: a janela guarda as escolhas da pessoa presas ao endereço.
+  if (port && !(await waitForFreePort(port))) writeLog('warn', `A porta ${port} não ficou livre a tempo; a central volta em outra.`);
   try {
     await startHub();
   } catch (error) {
@@ -490,6 +499,94 @@ async function setFeature(name, on) {
   return { ok: await restarting, changed: true };
 }
 
+function bundledNpm() {
+  return npmCliPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, env: process.env });
+}
+
+function ask(options) {
+  return mainWindow && !mainWindow.isDestroyed() ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options);
+}
+
+function broadcastProviderToolsState(state) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('desktop:provider-tools-state', state);
+  }
+}
+
+/** Instala ou atualiza uma ferramenta. Sempre pergunta antes; a tela só pede. */
+async function installProviderTool(id) {
+  if (!providerTools || !LOGIN_IDS.includes(id)) return { ok: false, error: 'Ferramenta não disponível.' };
+  if (providerInstall) return { ok: false, error: 'Já existe uma instalação em andamento.' };
+  // Reserva a vez antes da pergunta: dois cliques seguidos não abrem duas perguntas.
+  const controller = new AbortController();
+  providerInstall = controller;
+  try {
+    const { response } = await ask({
+      type: 'question',
+      title: `Instalar ${TOOL_NAMES[id]}`,
+      message: `Instalar a versão oficial mais recente de ${TOOL_NAMES[id]}?`,
+      detail: 'O programa fica só na pasta privada do AIOffice. O AIOffice não faz login nem tem acesso às suas credenciais. Depois de instalar, a central precisa reiniciar para usar o programa.',
+      buttons: ['Instalar', 'Cancelar'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return { ok: false, cancelled: true };
+    writeLog('info', `Installing provider tool "${id}".`);
+    const result = await providerTools.install(id, { signal: controller.signal });
+    writeLog('info', `Provider tool "${id}" installed at version ${result.version}.`);
+    broadcastProviderToolsState({ id, state: 'installed', version: result.version, restartRequired: true });
+    return { ok: true, ...result };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'A instalação falhou. Confira a conexão e tente de novo.';
+    writeLog('warn', `Provider tool "${id}" was not installed: ${error?.code ?? 'error'}.`);
+    return { ok: false, error: message, ...(error?.code === 'CANCELLED' ? { cancelled: true } : {}) };
+  } finally {
+    providerInstall = undefined;
+    broadcastProviderToolsState({ id, state: 'settled' });
+  }
+}
+
+async function openProviderLogin(id) {
+  if (!providerTools || !LOGIN_IDS.includes(id)) return { ok: false, error: 'Ferramenta não disponível.' };
+  const executable = (await providerTools.executables())[id];
+  if (!executable) return { ok: false, error: 'Instale a ferramenta antes de entrar na conta.' };
+  const { response } = await ask({
+    type: 'info',
+    title: `Entrar em ${TOOL_NAMES[id]}`,
+    message: `Abrir ${TOOL_NAMES[id]} num terminal para você entrar na sua conta?`,
+    detail: 'O login acontece no programa oficial e no provedor. O AIOffice não pede, não lê e não guarda senhas nem tokens.',
+    buttons: ['Abrir terminal', 'Cancelar'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return { ok: false, cancelled: true };
+  return openProviderTerminal({ id, executable, toolsDir: providerToolsDir(app.getPath('userData')), openPath: (file) => shell.openPath(file) });
+}
+
+/** Depois de instalar: a central reinicia para achar o programa novo. A janela continua aberta. */
+async function restartAfterProviderInstall() {
+  if (providerInstall || restarting || quitPromise) return { ok: false, error: 'Aguarde o que está em andamento terminar.' };
+  const { response } = await ask({
+    type: 'question',
+    title: PRODUCT,
+    message: 'Reiniciar a central agora para ativar as ferramentas instaladas?',
+    detail: 'A tela recarrega em alguns segundos. Terminais abertos dentro do AIOffice são encerrados.',
+    buttons: ['Reiniciar', 'Mais tarde'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0 || providerInstall || restarting || quitPromise) return { ok: false, cancelled: true };
+  writeLog('info', 'Restarting the hub to pick up installed provider tools.');
+  restarting = restartHub().catch((error) => {
+    writeLog('error', `Hub restart failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+    return false;
+  }).finally(() => { restarting = undefined; });
+  return { ok: await restarting };
+}
+
 async function pickFolder() {
   const options = { title: 'Escolher a pasta do projeto', buttonLabel: 'Usar esta pasta', properties: ['openDirectory'] };
   const { canceled, filePaths } = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
@@ -525,6 +622,17 @@ function setupIpc() {
   // A tela só pede; quem decide é a pessoa, na pergunta que o aplicativo mostra.
   ipcMain.handle('desktop:set-feature', (event, name, on) => { trusted(event); return setFeature(name, on); });
   ipcMain.handle('desktop:pick-folder', (event) => { trusted(event); return pickFolder(); });
+  // Ferramentas (Codex CLI, Claude Code, OMP): a tela lista e pede; instalar, entrar na conta e reiniciar passam por pergunta.
+  ipcMain.handle('desktop:get-provider-tools', (event) => { trusted(event); return providerTools ? providerTools.list() : []; });
+  ipcMain.handle('desktop:install-provider-tool', (event, id) => { trusted(event); return installProviderTool(id); });
+  ipcMain.handle('desktop:cancel-provider-install', (event) => {
+    trusted(event);
+    providerInstall?.abort(new Error('Instalação cancelada.'));
+    providerTools?.cancel();
+    return { ok: true };
+  });
+  ipcMain.handle('desktop:open-provider-login', (event, id) => { trusted(event); return openProviderLogin(id); });
+  ipcMain.handle('desktop:restart-after-provider-install', (event) => { trusted(event); return restartAfterProviderInstall(); });
 }
 
 async function showDiagnostics() {
@@ -623,6 +731,17 @@ if (!hasSingleInstance) {
     writeLog('info', `Starting ${PRODUCT} ${app.getVersion()} (${app.isPackaged ? 'installed' : 'development'}).`);
     features = readFeatures(settingsFile(app.getPath('userData')));
     installApplicationMenu();
+    try {
+      providerTools = createProviderTools({
+        rootDir: providerToolsDir(app.getPath('userData')),
+        npmCli: bundledNpm(),
+        executable: process.execPath,
+        env: process.env,
+        onProgress: broadcastProviderToolsState,
+      });
+    } catch (error) {
+      writeLog('warn', `Provider tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
     setupIpc();
     await startHub();
     const closeCarry = await carryWindowMemory().catch(() => () => undefined);

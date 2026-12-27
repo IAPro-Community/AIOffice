@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import test from 'node:test';
 import {
-  canListen, configuredPort, DATA_FOLDER, HUB_HOST, HUB_PORT_DEFAULT, HUB_PORT_RANGE, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort,
+  canListen, configuredPort, DATA_FOLDER, HUB_HOST, HUB_PORT_DEFAULT, HUB_PORT_RANGE, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort, waitForFreePort,
 } from '../paths.mjs';
 
 test('the hub data lives in its own folder inside the application data, next to the 2.x files', () => {
@@ -207,4 +207,56 @@ test('the app goes back to the port of last time when it is free and in the rang
   } finally {
     await new Promise((done) => holder.close(done));
   }
+});
+
+test('as ferramentas instaladas pelo aplicativo ficam na mesma pasta privada da 2.x', async () => {
+  const { providerToolsDir } = await import('../paths.mjs');
+  assert.equal(providerToolsDir('/tmp/aioffice-user-data'), join(resolve('/tmp/aioffice-user-data'), 'provider-tools'));
+});
+
+test('o npm que acompanha o aplicativo só vale com caminho absoluto, nome certo e arquivo presente', async () => {
+  const { npmCliPath } = await import('../paths.mjs');
+  const resources = resolve('/opt/AIOffice/resources');
+  const bundled = join(resources, 'npm', 'bin', 'npm-cli.js');
+  assert.equal(npmCliPath({ packaged: true, resourcesPath: resources, env: { AIOFFICE_NPM_CLI: '/outro/npm-cli.js' }, exists: (file) => file === bundled }), bundled);
+  assert.equal(npmCliPath({ packaged: true, resourcesPath: resources, exists: () => false }), undefined);
+  // Instalado, o aplicativo não aceita um npm indicado por variável de ambiente.
+  assert.equal(npmCliPath({ packaged: true, resourcesPath: undefined, env: { AIOFFICE_NPM_CLI: bundled }, exists: () => true }), undefined);
+  const dev = resolve('/usr/lib/node_modules/npm/bin/npm-cli.js');
+  assert.equal(npmCliPath({ packaged: false, env: { npm_execpath: dev }, exists: () => true }), dev);
+  assert.equal(npmCliPath({ packaged: false, env: { AIOFFICE_NPM_CLI: dev, npm_execpath: '/x/npm-cli.js' }, exists: () => true }), dev);
+  assert.equal(npmCliPath({ packaged: false, env: { npm_execpath: 'npm-cli.js' }, exists: () => true }), undefined);
+  assert.equal(npmCliPath({ packaged: false, env: { npm_execpath: resolve('/usr/bin/pnpm.cjs') }, exists: () => true }), undefined);
+  assert.equal(npmCliPath({ packaged: false, env: {}, exists: () => true }), undefined);
+});
+
+test('a central recebe o npm do aplicativo só quando ele existe', () => {
+  const base = { userDataDir: '/tmp/aioffice-user-data', port: 4850 };
+  assert.equal(hubEnvironment({ ...base, npmCli: '/opt/AIOffice/resources/npm/bin/npm-cli.js' }).AIOFFICE_NPM_CLI, '/opt/AIOffice/resources/npm/bin/npm-cli.js');
+  assert.equal('AIOFFICE_NPM_CLI' in hubEnvironment(base), false);
+  assert.equal('AIOFFICE_NPM_CLI' in hubEnvironment({ ...base, npmCli: '' }), false);
+});
+
+test('a restart waits for the port to come back instead of moving the window to another address', async () => {
+  const answers = [false, false, true];
+  const slept = [];
+  const asked = [];
+  const free = await waitForFreePort(4852, { probe: async (port, host) => { asked.push(`${host}:${port}`); return answers.shift(); }, sleep: async (ms) => { slept.push(ms); }, stepMs: 100, timeoutMs: 3000 });
+  assert.equal(free, true);
+  assert.deepEqual(asked, ['127.0.0.1:4852', '127.0.0.1:4852', '127.0.0.1:4852']);
+  assert.deepEqual(slept, [100, 100]);
+
+  // A port that never comes back gives up after the limit; the caller then picks another one.
+  let probes = 0;
+  assert.equal(await waitForFreePort(4852, { probe: async () => { probes += 1; return false; }, sleep: async () => {}, stepMs: 100, timeoutMs: 300 }), false);
+  assert.equal(probes, 4);
+  for (const bad of [0, -1, 70000, 4852.5, undefined, '4852']) assert.equal(await waitForFreePort(bad, { probe: async () => true }), false);
+
+  // With a real socket: busy while a server holds it, free right after it closes.
+  const server = createServer();
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address();
+  assert.equal(await waitForFreePort(port, { timeoutMs: 150, stepMs: 50 }), false);
+  setTimeout(() => server.close(), 120);
+  assert.equal(await waitForFreePort(port, { timeoutMs: 2000, stepMs: 40 }), true);
 });

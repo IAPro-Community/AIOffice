@@ -9,10 +9,22 @@ contextBridge.exposeInMainWorld('aiofficeDesktop', Object.freeze({
   getFeatures: () => ipcRenderer.invoke('desktop:get-features'),
   setFeature: (name, on) => ipcRenderer.invoke('desktop:set-feature', String(name), on === true),
   pickFolder: () => ipcRenderer.invoke('desktop:pick-folder'),
+  // Ferramentas (Codex CLI, Claude Code, OMP): instalar, entrar na conta e reiniciar passam por pergunta do aplicativo.
+  getProviderTools: () => ipcRenderer.invoke('desktop:get-provider-tools'),
+  installProviderTool: (id) => ipcRenderer.invoke('desktop:install-provider-tool', String(id)),
+  cancelProviderInstall: () => ipcRenderer.invoke('desktop:cancel-provider-install'),
+  openProviderLogin: (id) => ipcRenderer.invoke('desktop:open-provider-login', String(id)),
+  restartAfterProviderInstall: () => ipcRenderer.invoke('desktop:restart-after-provider-install'),
   onUpdateState: (listener) => {
     if (typeof listener !== 'function') throw new TypeError('listener must be a function');
     const wrapped = (_event, state) => listener(state);
     ipcRenderer.on('desktop:update-state', wrapped);
     return () => ipcRenderer.removeListener('desktop:update-state', wrapped);
+  },
+  onProviderToolsState: (listener) => {
+    if (typeof listener !== 'function') throw new TypeError('listener must be a function');
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on('desktop:provider-tools-state', wrapped);
+    return () => ipcRenderer.removeListener('desktop:provider-tools-state', wrapped);
   },
 }));
