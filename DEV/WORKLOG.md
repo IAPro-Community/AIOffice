@@ -1,5 +1,15 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Orquestrador-Maestro: central integrada e conferida no aplicativo empacotado (A10/C16) (Arquiteto, canal AiOffice)
+- Integrei na `main` o bloco do Agentes (entrada seguinte): consulta e instalação do Maestro pela central e duração do comando em segundo plano do Claude. Arquivos trazidos um a um da pasta da equipe, comparados com a `main`; em `apps/hub/test/mobile-build.test.mjs` mantive a linha de comentário da `main`, que na cópia deles estava mais antiga. Nenhuma outra mudança minha no código deles.
+- `DEV/SPECS/PARIDADE.md`: a seção do Agentes entrou como eles escreveram (3 `tem`, 13 `parte`, 0 `falta`); na minha, A10 passou de `falta` para `parte`.
+- Sem dependência nova. Nada publicado: nenhuma etiqueta `v3*`, a versão pública segue a 2.4.7.
+
+## 2026-12-27 | AiOffice 3.x | Maestro e conferência C01 a C16 (Agentes)
+- Acrescentei consulta local do Maestro na abertura e a cada seis horas. Instalação e atualização exigem pedido da tela local, com versão conferida, bloqueio de concorrência e verificação do núcleo. Sem npm, o escritório abre e a operação fica bloqueada.
+- O Claude agora mantém o estado de terminal enquanto um comando continua depois do turno e informa a duração quando há os dois horários. A duração é opcional no protocolo.
+- Revisei C01 a C16 com dados gerados pela 2.4.7. C09, C10 e C11 passaram a tem na central. Permanecem 13 parte e 0 falta. A10 pertence ao Arquiteto e ficou intacta. Sem dependência nova, commit ou publicação.
+
 ## 2026-12-27 | AiOffice 3.x | Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo (A9, lado do aplicativo) (Arquiteto, canal AiOffice)
 - Problema: a 2.4.7 instalava e atualizava as três ferramentas pelo aplicativo; a 3.x só reaproveitava o que a 2.x já tinha baixado.
 - Feito, só em `apps/desktop` (mais os tipos da ponte em `apps/office/src/app/desktop.ts`), sem dependência nova:

@@ -2,6 +2,8 @@
  * Liga a central neste computador. Ela só escuta em 127.0.0.1: nada de fora da máquina chega nela.
  *
  * Ajustes (todos opcionais):
+ *   AIOFFICE_NPM_CLI          caminho absoluto do npm-cli.js para o Maestro
+ *   AIOFFICE_MAESTRO_HOME     pasta de ensaio isolada (use também NPM_CONFIG_PREFIX temporário)
  *   AIOFFICE_V3_EXTENSION_ORIGINS  origens de extensões separadas por vírgula (padrão: oficial, off desliga)
  *   AIOFFICE_V3_PTY          1 habilita o terminal local do Claude Code (padrão: desligado)
  *   AIOFFICE_V3_REMOTE_PORT  porta de aparelhos em 127.0.0.1, auto para porta livre (padrão: desligada)
@@ -38,6 +40,7 @@ import { antigravityAdapter, ompAdapter } from './agents/observed.ts';
 import { demoAdapter } from './agents/demo.ts';
 import type { Adapter } from './agents/types.ts';
 import { createTerminals } from './pty/manager.ts';
+import { createMaestro } from './maestro.ts';
 import { createLive } from './live.ts';
 import { createHub, extensionOrigins } from './app.ts';
 import { createCommands } from './commands.ts';
@@ -169,7 +172,9 @@ const terminals = await createTerminals({
   },
 });
 const history = createHistory({ dir: dataDir, registry, sources: { claudeDir, codexDir, ompDir, geminiDir } });
+const maestro = createMaestro(env);
 const hub = createHub({
+  maestro,
   profile,
   history,
   terminals,
@@ -194,6 +199,10 @@ hub.on('error', (err: NodeJS.ErrnoException) => {
 });
 
 hub.listen(port, HOST, () => {
+  maestro.start('check');
+  const checks = setInterval(() => maestro.start('check'), 6 * 60 * 60_000);
+  checks.unref();
+  hub.once('close', () => clearInterval(checks));
   const now = Date.now();
   registry.refresh(now);
   commands.advance(now);

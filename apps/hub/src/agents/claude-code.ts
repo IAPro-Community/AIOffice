@@ -59,6 +59,7 @@ const TURN_END_SYSTEM = new Set(['turn_duration', 'stop_hook_summary', 'away_sum
 const NOISE = /^\s*(?:<(?:command-|local-command|system-reminder|task-notification|user-prompt-submit-hook)|Caveat: The messages below|This session is being continued from a previous conversation)/;
 
 interface Pending {
+  startedAt: number;
   github?: GitHubCall;
   editPath?: string;
   name: string;
@@ -85,7 +86,7 @@ interface Session {
   /** Hora do último registro de conversa. */
   lastAt: number;
   pending: Map<string, Pending>;
-  background: Map<string, { task: string; github?: GitHubCall }>;
+  background: Map<string, { task: string; startedAt: number; github?: GitHubCall }>;
   mtime: number;
 }
 
@@ -187,9 +188,11 @@ function apply(session: Session, line: string, emit: Emit): void {
     const stopped = /^(killed|stopped|cancell?ed|aborted|interrupted|terminated)$/i.test(status);
     if (!failed && !stopped && !/^(completed?|success|succeeded|done|finished|exited)$/i.test(status) && (status || !code)) return true;
     session.background.delete(id);
+    session.lastAt = Math.max(session.lastAt, at);
     const exit = code ? Number(code) : failed ? 1 : 0;
     const github = !stopped && job.github && !(failed && exit === 0) && githubFromExit(job.github, exit, str(rec.gitBranch));
-    send({ kind: 'tool.result', tool: { name: 'Terminal', ok: !stopped && !failed && exit === 0 }, ...(github ? { github } : {}) });
+    send({ kind: 'tool.result', tool: { name: 'Terminal', ok: !stopped && !failed && exit === 0,
+      ...(at >= job.startedAt ? { durationMs: at - job.startedAt } : {}) }, ...(github ? { github } : {}) });
     return true;
   };
   if (type === 'queue-operation' && rec.operation === 'enqueue') return void notification(rec.content);
@@ -244,7 +247,7 @@ function apply(session: Session, line: string, emit: Emit): void {
           const task = str(tur.backgroundTaskId) || str(tur.backgroundId) || str(tur.shellId) || str(tur.bash_id)
             || /^Command\b[^"\n]{0,60}?\bbackground\w*\b[^"\n]{0,60}?\bID:\s*([A-Za-z0-9_-]{4,})/i.exec(text.trimStart())?.[1];
           if (task) {
-            session.background.set(id, { task, github: call.github });
+            session.background.set(id, { task, startedAt: call.startedAt, github: call.github });
             if (session.background.size > 64) session.background.delete(session.background.keys().next().value!);
             send({ kind: 'status', text: 'Comando em segundo plano.' });
             continue;
@@ -259,7 +262,8 @@ function apply(session: Session, line: string, emit: Emit): void {
           const github = call?.github && detectGitHubResult(call.github, {
             content: block.content, tur, isError: failed, branch: str(rec.gitBranch),
           });
-          send({ kind: 'tool.result', ...(github ? { github } : {}), tool: { name: call?.name ?? 'Ferramenta', ok: !failed }, ...(text ? { text: clip(text, 600) } : {}) });
+          send({ kind: 'tool.result', ...(github ? { github } : {}), tool: { name: call?.name ?? 'Ferramenta', ok: !failed,
+            ...(call?.name === 'Terminal' && at >= call.startedAt ? { durationMs: at - call.startedAt } : {}) }, ...(text ? { text: clip(text, 600) } : {}) });
         }
         if (session.phase !== 'ended') session.phase = 'busy';
       }
@@ -286,6 +290,7 @@ function apply(session: Session, line: string, emit: Emit): void {
         const view = toolView(name, obj(block.input) ?? {}, session.cwd);
         send(view.event);
         session.pending.set(str(block.id), {
+          startedAt: at,
           name: view.event.tool?.name ?? (view.event.kind === 'terminal' ? 'Terminal' : name),
           doing: view.doing,
           github: block.id ? githubCallOf(name, obj(block.input) ?? {}) : undefined,
@@ -316,6 +321,10 @@ function view(session: Session, now: number): { status: AgentStatus; activity?: 
     const last = pending[pending.length - 1];
     if (!last) return { status: 'working', activity: 'Pensando' };
     return { status: last.name === 'Terminal' ? 'shell' : 'working', activity: last.doing };
+  }
+  // O turno pode terminar antes da tarefa. Uma nova conversa ou pergunta tem prioridade.
+  if (session.phase === 'ended' && [...session.background.values()].some(job => now - job.startedAt < 24 * 3_600_000)) {
+    return { status: 'shell', activity: 'Comando em segundo plano' };
   }
   if (session.phase === 'ended' && now - session.lastAt <= DONE_FOR_MS) return { status: 'done' };
   return { status: 'idle' };

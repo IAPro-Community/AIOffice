@@ -111,7 +111,7 @@ export interface AgentSnapshot {
   parentId?: string;
   activityKind?: ActivityKind;
   /** Resultado do último comando de terminal. `seq` muda a cada resultado novo. */
-  lastCommand?: { seq: number; at: number; ok: boolean };
+  lastCommand?: { seq: number; at: number; ok: boolean; durationMs?: number };
   /** Último evento de GitHub, só enquanto é recente. */
   githubEvent?: { seq: number; at: number; kind: GitHubEventKind };
   /** Última posição da linha do tempo deste agente. */

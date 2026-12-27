@@ -17,6 +17,7 @@ import type { Registry } from './registry.ts';
 import type { Store } from './store.ts';
 
 export interface HubConfig {
+  maestro?: ReturnType<typeof import('./maestro.ts').createMaestro>;
   profile?: import('./previous-profile.ts').PreviousProfile;
   history?: ReturnType<typeof import('./history/index.ts').createHistory>;
   terminals?: import('./pty/manager.ts').Terminals;
@@ -133,6 +134,31 @@ export function createHub(config: HubConfig): Server {
     const parts = url.pathname.split('/').slice(2).map(segment);
     const [head, a, b] = parts;
     const now = clock();
+
+    if (head === 'maestro') {
+      const origin = req.headers.origin;
+      const site = req.headers['sec-fetch-site'];
+      if (extension || req.socket.remoteAddress !== '127.0.0.1' || (site && site !== 'same-origin') ||
+          (origin !== undefined && origin !== 'http://' + req.headers.host) || (req.method === 'POST' && !origin) ||
+          Object.keys(req.headers).some(key => /^(forwarded$|x-forwarded-|cf-connecting-ip$|cf-ray$|x-real-ip$)/.test(key))) {
+        throw new HttpError(403, 'Abra a tela local da central para controlar o Maestro.');
+      }
+      const maestro = config.maestro;
+      if (!maestro) throw new HttpError(503, 'Controle do Maestro indisponível.');
+      if (parts.length === 1) {
+        allow(req, res, 'GET');
+        return sendJson(res, 200, maestro.status());
+      }
+      if (parts.length !== 2 || (a !== 'check' && a !== 'install' && a !== 'update')) throw new HttpError(404, 'Ação desconhecida.');
+      // Verificar e instalar também aceitam um POST sem corpo.
+      const empty = !req.headers['transfer-encoding'] && !Number(req.headers['content-length']);
+      if (req.method !== 'POST' || !empty || a === 'update') allow(req, res, 'POST');
+      const raw = await readBody(req, res, ENVELOPE_SLACK);
+      const body = raw.length ? parseJson(raw) : {};
+      if (!isObject(body)) throw new HttpError(400, 'Pedido inválido.');
+      const status = maestro.start(a, body.target);
+      return sendJson(res, status.state === 'blocked' ? 409 : 202, status);
+    }
 
     const agentAction = head === 'agents' && parts.length === 3 && a && (b === 'takeover' || b === 'stop');
     if (head === 'pty' || agentAction) {

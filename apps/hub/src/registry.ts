@@ -51,7 +51,7 @@ interface SceneSignals {
   parentId?: string;
   githubEvent?: { seq: number; at: number; kind: GitHubEventKind };
   activityKind?: ActivityKind;
-  lastCommand?: { seq: number; at: number; ok: boolean };
+  lastCommand?: AgentSnapshot['lastCommand'];
 }
 
 function activityOf(event: TimelineEvent): ActivityKind | undefined {
@@ -120,7 +120,9 @@ export function createRegistry(options: RegistryOptions): Registry {
     log.activityKind = activityOf(stored) ?? log.activityKind;
     if ((stored.kind === 'terminal' || stored.kind === 'tool.result') &&
         stored.tool?.name === 'Terminal' && typeof stored.tool.ok === 'boolean') {
-      log.lastCommand = { seq: stored.seq, at: stored.at, ok: stored.tool.ok };
+      const ms = stored.tool.durationMs;
+      log.lastCommand = { seq: stored.seq, at: stored.at, ok: stored.tool.ok,
+        ...(ms !== undefined && Number.isSafeInteger(ms) && ms >= 0 ? { durationMs: ms } : {}) };
     }
     log.events.push(stored);
     if (log.events.length > TIMELINE_KEEP) log.events.splice(0, log.events.length - TIMELINE_KEEP);

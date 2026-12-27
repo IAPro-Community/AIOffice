@@ -104,7 +104,7 @@ test('Claude Code: estados e linha do tempo a partir do arquivo da sessão', () 
   assert.equal(agents[0]?.status, 'working');
   assert.equal(agents[0]?.activity, 'Editando cart.ts');
   assert.deepEqual(seen.events.map((e) => e.kind), ['tool.result', 'tool.call']);
-  assert.deepEqual(seen.events[0]?.tool, { name: 'Terminal', ok: false });
+  assert.deepEqual(seen.events[0]?.tool, { name: 'Terminal', ok: false, durationMs: 2 });
   assert.equal(seen.events[0]?.text, 'falhou: 2 testes');
   assert.equal(seen.events[1]?.tool?.summary, 'src/cart.ts');
 

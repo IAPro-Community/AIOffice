@@ -34,7 +34,7 @@ export interface TestHub {
 
 export const tempDir = (): string => mkdtempSync(join(tmpdir(), 'aioffice3-hub-'));
 
-export async function startHub(options: { terminals?: import('../src/pty/manager.ts').Terminals; live?: import('../src/live.ts').Live; remote?: boolean; tunnel?: import('../src/tunnel.ts').TunnelOptions; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
+export async function startHub(options: { maestro?: import('../src/app.ts').HubConfig['maestro']; terminals?: import('../src/pty/manager.ts').Terminals; live?: import('../src/live.ts').Live; remote?: boolean; tunnel?: import('../src/tunnel.ts').TunnelOptions; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
   const dir = options.dataDir ?? tempDir();
   const clock = { now: 1_800_000_000_000 };
   const profile = previousProfile(dir);
@@ -45,6 +45,7 @@ export async function startHub(options: { terminals?: import('../src/pty/manager
   const remote = options.remote ? createRemote(dir, registry, commands, () => clock.now, options.tunnel) : undefined;
   if (remote) await new Promise<void>(resolve => remote.server.listen(0, '127.0.0.1', resolve));
   const server = createHub({
+    maestro: options.maestro,
     profile,
     store, remote, terminals: options.terminals, live: options.live, registry, commands, version: 'teste', now: () => clock.now,
     ...(delivery ? { talk: () => delivery.ready('claude-code') } : {}),

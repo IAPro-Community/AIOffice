@@ -113,13 +113,18 @@ test('Claude só conclui o comando em segundo plano ao receber o aviso certo, um
   appendFileSync(file, lines(
     { type: 'assistant', timestamp, message: { content: [{ type: 'tool_use', name: 'Bash', id: 'gh1', input: { command: 'gh run watch 123 --exit-status' } }] } },
     { type: 'user', timestamp, toolUseResult: { backgroundTaskId: 'job-1' }, message: { content: [{ type: 'tool_result', tool_use_id: 'gh1', content: '' }] } },
+    { type: 'assistant', timestamp, message: { content: [], stop_reason: 'end_turn' } },
     { type: 'queue-operation', operation: 'enqueue', timestamp, content: notice.replace('job-1', 'job-2') }));
   const pending = await read();
+  assert.equal(pending.status, 'shell');
   assert.equal(pending.lastCommand, undefined);
   assert.equal(pending.githubEvent, undefined);
-  appendFileSync(file, lines({ type: 'queue-operation', operation: 'enqueue', timestamp, content: notice }));
+  hub.clock.now = now + 15_000;
+  appendFileSync(file, lines({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(hub.clock.now).toISOString(), content: notice }));
   const finished = await read();
+  assert.equal(finished.status, 'done');
   assert.equal(finished.lastCommand.ok, false);
+  assert.equal(finished.lastCommand.durationMs, 15_000);
   assert.equal(finished.githubEvent.kind, 'ci_failed');
   appendFileSync(file, lines(
     { type: 'attachment', timestamp, attachment: { type: 'queued_command', prompt: notice } },

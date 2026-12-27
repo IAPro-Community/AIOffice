@@ -59,8 +59,11 @@ test('desktop → central compilada → celular: página, pareamento, bloqueio d
     await new Promise(resolve => probe.close(resolve));
     assert.equal(readFeatures(file).phone, false);
     writeFeatures(file, { phone: true, terminal: true });
+    const npm = join(dir, 'npm-cli.js');
+    writeFileSync(npm, "console.log(process.argv[2] === 'root' ? process.env.NPM_CONFIG_PREFIX : JSON.stringify('1.2.3'))");
     const env = hubEnvironment({ userDataDir: dir, port, env: {
       ...featureEnvironment(readFeatures(file)), HOME: dir, PATH: dir, AIOFFICE_V3_DEMO: '1',
+      AIOFFICE_NPM_CLI: npm, AIOFFICE_MAESTRO_HOME: dir, NPM_CONFIG_PREFIX: join(dir, 'prefix'),
       AIOFFICE_V3_TALK: 'off', AIOFFICE_V3_CLAUDE_BIN: process.execPath, AIOFFICE_V3_CLOUDFLARED_BIN: fake,
       AIOFFICE_V3_AGY: 'off', AIOFFICE_V3_CLAUDE_DIR: 'off', AIOFFICE_V3_CODEX_DIR: 'off',
     } });
@@ -103,6 +106,8 @@ test('desktop → central compilada → celular: página, pareamento, bloqueio d
       const { id, token } = JSON.parse(await mobile('/api/pair', { body: { code }, expected: 201 }));
       assert.ok(JSON.parse(await mobile('/api/agents', { token })).agents.length);
       await mobile('/api/pty', { token, expected: 403 });
+      await mobile('/api/maestro', { token, expected: 403 });
+      await mobile('/api/maestro/install', { token, body: {}, expected: 403 });
       await local('revoke', { id });
       await mobile('/api/agents', { token, expected: 403 });
       const second = await local('invite', { level: 'chat' });

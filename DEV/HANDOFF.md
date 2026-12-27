@@ -1,5 +1,20 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Orquestrador-Maestro: central integrada e conferida no aplicativo empacotado (A10/C16) (Arquiteto, canal AiOffice)
+- A10 passou de `falta` para `parte`: a central consulta, instala e atualiza o Maestro a pedido, e isso foi visto no aplicativo empacotado. Faltam os botões na aba Ferramentas (Design), o caminho de atualização pelo pacote, Windows e macOS.
+- **Design:** `GET /api/maestro` devolve `state` (`checking`, `ok`, `missing`, `updating`, `blocked`, `error`), `installedVersion`, `latestVersion`, `canUpdate` e `message`. Botões: `POST /api/maestro/check`, `/install` e `/update` com `{"target":"x.y.z"}`, na mesma origem. 202 começou, 409 traz a mensagem para mostrar. Antes de instalar, avisar que o instalador do Maestro escreve na pasta pessoal (regras e pastas de várias ferramentas).
+- A decidir com o Fernando: a 2.x instalava o Maestro sozinha ao ligar; a 3.x só quando a pessoa pede. Mantive assim por escrever na pasta pessoal.
+- Ensaios do Maestro sempre com `AIOFFICE_MAESTRO_HOME` temporário; nunca na pasta pessoal desta máquina.
+- Lista do Arquiteto depois disto: 7 `tem`, 7 `parte`, 2 `falta` (A7 e A16). Lista do Agentes: 3 `tem`, 13 `parte`, 0 `falta`.
+- Próximo do Arquiteto: integrar a aba Ferramentas do Design e o que o 3D fechar; A11 e A7; A13. Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando.
+
+## 2026-12-27 | AiOffice 3.x | Maestro e conferência C01 a C16 (Agentes)
+- Integrar por trechos na base da equipe. Esta cópia está em `d9cafae` com alterações locais anteriores e não contém `804bd63`. Não substituir os documentos inteiros.
+- Novos arquivos em `apps/hub` são `src/maestro.ts` e `test/maestro.test.ts`. Alterados no mesmo diretório são `src/app.ts`, `src/server.ts`, `src/agents/claude-code.ts`, `src/registry.ts`, `test/adapters.test.ts`, `test/github.test.ts`, `test/helpers.ts` e `test/mobile-build.test.mjs`. Também mudaram `packages/protocol/src/agents.ts`, `DEV/SPECS/PARIDADE.md` (só Agentes), `DEV/WORKLOG.md`, `DEV/VERIFY.md` e `DEV/HANDOFF.md`.
+- A10/C16. Usar `GET /api/maestro` e `POST /api/maestro/{check,install,update}` na mesma origem. Atualizar com JSON `{"target":"x.y.z"}` da consulta. Após 202 consultar o GET até sair de `checking` ou `updating`. Em 409 mostrar a mensagem. Passar `AIOFFICE_NPM_CLI` absoluto. Para ensaio, isolar HOME, USERPROFILE, `AIOFFICE_MAESTRO_HOME`, cache e `NPM_CONFIG_PREFIX`. Não testar no perfil pessoal. Um bloqueio deixado por interrupção requer conferência manual, a central não remove bloqueios alheios.
+- Cena. Consumir `lastCommand.durationMs` quando presente, inclusive em segundo plano. O campo ausente indica duração desconhecida. A central mantém o comando do Claude por até 24 horas se o aviso não vier e a sessão ainda estiver visível.
+- Pendências em C01 a C16. Priorizar identificação de contas simultâneas e entrega à sessão original. Não tratar a conferência da central como aceite do pacote.
+
 ## 2026-12-27 | AiOffice 3.x | Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo (A9, lado do aplicativo) (Arquiteto, canal AiOffice)
 - A9 passou de `falta` para `parte`: o aplicativo instala, atualiza, cancela, abre login e reinicia a central. Falta a aba com os botões (Design) e conferir em Windows e macOS.
 - **Design:** a ponte é `window.aiofficeDesktop`, com os nomes da 2.x. Tipos em `apps/office/src/app/desktop.ts` (`ProviderToolInfo`, `ProviderToolEvent`, `ProviderToolResult`). `installProviderTool(id)` pergunta sozinho antes de baixar; a tela não precisa de confirmação própria. Depois de instalar vem `restartRequired: true`; `restartAfterProviderInstall()` também pergunta e recarrega a janela no mesmo endereço. O último evento de cada instalação é `{ id, state: 'settled' }`.
