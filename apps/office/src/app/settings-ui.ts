@@ -1,11 +1,20 @@
 /**
- * Painel unificado de Configurações (D05, D08, D13 e slots prontos para D06/D07).
- * Concentra avisos do sistema, guia interativo da Extensão do Chrome, leitura real das ferramentas
- * conectadas, atalhos de aparência/personagens e estado de atualização quando no aplicativo.
+ * Painel unificado de Configurações (Geral, Cena, Extensão, Ferramentas e Sobre).
+ * Concentra avisos do sistema, sons e cenários ao vivo, guia interativo da Extensão do Chrome,
+ * gestão de Ferramentas de IA (Codex CLI, Claude Code, oh-my-pi), Orquestrador-Maestro e Sobre.
  */
 import type { AgentSnapshot } from '@aioffice3/protocol';
 import type { DesktopBridge, DesktopFeatures } from './desktop.ts';
 import { parentIdOf, providerName } from '../agents/words.ts';
+import {
+  createToolsController,
+  formatMaestroSummary,
+  formatToolStatus,
+  formatToolVersion,
+  resolveToolsBridge,
+  type MaestroFetch,
+  type ProviderToolItem,
+} from './settings-tools.ts';
 
 function formatUpdateState(raw: unknown): { label: string; title: string; tone: 'info' | 'busy' | 'warn' } | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -41,6 +50,7 @@ export interface SettingsDialogOptions {
   link: 'hub' | 'local';
   agents(): readonly AgentSnapshot[];
   desktop?: DesktopBridge | null;
+  fetchImpl?: MaestroFetch;
   notifyEnabled(): boolean;
   toggleNotify(): Promise<void>;
   onTestNotify(): void;
@@ -135,6 +145,20 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
   document.body.append(card);
 
   const desktop = options.desktop ?? null;
+  const toolsBridge = resolveToolsBridge(options.desktop);
+  let toolsManagedHost: HTMLElement | null = null;
+  let toolsSessionHost: HTMLElement | null = null;
+  let lastSessionKey = '';
+
+  const toolsCtrl = createToolsController({
+    link: options.link,
+    desktop: options.desktop,
+    fetchImpl: options.fetchImpl,
+    onChange: () => {
+      if (openState && activeTab === 'tools') renderToolsManaged();
+    },
+  });
+
   if (desktop?.onUpdateState) {
     desktop.onUpdateState((state) => {
       updateState = state;
@@ -180,7 +204,10 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
             class: 'ws-tab',
             'aria-selected': String(activeTab === t.key),
             onclick: () => {
+              const prev = activeTab;
               activeTab = t.key;
+              if (prev === 'tools' && activeTab !== 'tools') toolsCtrl.stopPolling();
+              if (activeTab === 'tools') void toolsCtrl.load();
               render();
             },
           },
@@ -405,45 +432,275 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
     ];
   }
 
-  function renderTools(): HTMLElement[] {
-    const providers = summarizeProviders(options.agents());
-    return [
-      el(
-        'section',
-        { class: 'ws-set-sec' },
-        el('h3', {}, 'Ferramentas de IA vistas nesta sessão'),
-        providers.length
+  function renderToolCard(tool: ProviderToolItem, anyBusy: boolean, cancellingInstall: boolean): HTMLElement {
+    const status = formatToolStatus(tool);
+    const installing = tool.state === 'installing';
+    const canInstallFn = typeof toolsBridge?.installProviderTool === 'function';
+    const canCancelFn = typeof toolsBridge?.cancelProviderInstall === 'function';
+    const canLoginFn = typeof toolsBridge?.openProviderLogin === 'function';
+
+    const progressNode = installing
+      ? el(
+        'div',
+        { class: 'ws-progress-wrap' },
+        el(
+          'div',
+          {
+            class: 'ws-progress-track',
+            role: 'progressbar',
+            'aria-label': `Andamento da instalação de ${tool.name}`,
+            'aria-valuemin': 0,
+            'aria-valuemax': 100,
+            'aria-valuenow': tool.progress,
+          },
+          el('div', { class: 'ws-progress-fill', style: `width:${tool.progress}%` }),
+        ),
+        el('span', { class: 'ws-progress-pct' }, `${tool.progress}%`),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'ws-action',
+            disabled: cancellingInstall || !canCancelFn,
+            onclick: () => void toolsCtrl.cancelInstall(),
+          },
+          cancellingInstall ? 'Cancelando…' : 'Cancelar',
+        ),
+      )
+      : null;
+
+    const actionsRow = !installing
+      ? el(
+        'div',
+        { class: 'ws-set-row ws-tool-actions' },
+        tool.supported && tool.canInstall && canInstallFn
           ? el(
-            'ul',
-            { class: 'ws-tool-list' },
-            ...providers.map((p) =>
-              el(
-                'li',
-                { class: 'ws-tool-row' },
-                el('strong', {}, p.label),
-                el(
-                  'span',
-                  { class: 'ws-tool-meta' },
-                  `${p.count} ${p.count === 1 ? 'agente' : 'agentes'}${p.subagents ? ` (${p.subagents} sub)` : ''} · ${
-                    p.interactive > 0 ? 'conversa por cópia' : 'somente observação'
-                  }`,
-                ),
-              ),
-            ),
+            'button',
+            {
+              type: 'button',
+              class: `ws-action${tool.installed ? '' : ' ws-primary'}`,
+              disabled: anyBusy,
+              onclick: () => void toolsCtrl.installTool(tool.id),
+            },
+            tool.installed ? 'Atualizar' : 'Instalar',
           )
-          : el('p', { class: 'ws-set-hint' }, 'Nenhum agente ativo detectado agora. Abra uma sessão do Claude Code, Codex, OMP ou Antigravity nesta máquina.'),
+          : null,
+        tool.installed && canLoginFn
+          ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'ws-action',
+              disabled: anyBusy,
+              onclick: () => void toolsCtrl.openLogin(tool.id),
+            },
+            'Abrir login',
+          )
+          : null,
+      )
+      : null;
+
+    return el(
+      'li',
+      { class: `ws-tool-card ws-tool-${status.tone}`, 'data-tool-id': tool.id },
+      el(
+        'div',
+        { class: 'ws-tool-card-head' },
+        el('strong', {}, tool.name),
+        el('span', { class: `ws-tool-ver${tool.installed ? ' ws-ver-ok' : ''}` }, formatToolVersion(tool)),
       ),
       el(
-        'section',
-        { class: 'ws-set-sec' },
-        el('h3', {}, 'Instalação de CLIs e Orquestrador-Maestro'),
-        el(
+        'p',
+        { class: `ws-tool-status ws-tool-status-${status.tone}`, role: tool.state === 'error' ? 'alert' : 'status' },
+        status.text,
+      ),
+      progressNode,
+      actionsRow && actionsRow.childNodes.length ? actionsRow : null,
+    );
+  }
+
+  function renderToolsManaged(): void {
+    if (!toolsManagedHost) return;
+    const st = toolsCtrl.state();
+    const anyBusy = st.activeToolAction !== null || st.tools.some((t) => t.state === 'installing');
+    const canRestartFn = typeof toolsBridge?.restartAfterProviderInstall === 'function';
+
+    const cliSection = el(
+      'section',
+      { class: 'ws-set-sec', 'data-sec': 'provider-tools' },
+      el('h3', {}, 'Ferramentas de IA (CLIs)'),
+      !st.desktopAvailable
+        ? el(
           'p',
           { class: 'ws-set-hint' },
-          'Hoje o AIOffice usa as ferramentas já instaladas nesta máquina, inclusive as que a versão 2 baixou. Instalar e atualizar Codex, Claude Code e OMP por aqui, e conferir o Orquestrador-Maestro, ainda não estão prontos nesta versão.',
-        ),
-      ),
-    ];
+          'Instalar, atualizar ou abrir o login das ferramentas (Codex CLI, Claude Code e oh-my-pi) funciona apenas no aplicativo de computador.',
+        )
+        : null,
+      st.desktopAvailable && st.restartRequired
+        ? el(
+          'div',
+          { class: 'ws-set-banner ws-tone-info', role: 'status' },
+          el(
+            'div',
+            { class: 'ws-set-banner-copy' },
+            el('strong', {}, 'Reiniciar para ativar'),
+            el('span', {}, 'Reinicie o aplicativo para ativar a ferramenta instalada nas sessões.'),
+          ),
+          canRestartFn
+            ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'ws-action ws-primary',
+                disabled: anyBusy,
+                onclick: () => void toolsCtrl.restartApp(),
+              },
+              st.activeToolAction?.kind === 'restart' ? 'Reiniciando…' : 'Reiniciar para ativar',
+            )
+            : null,
+        )
+        : null,
+      st.desktopAvailable && st.toolsNotice ? el('p', { class: 'ws-set-status', role: 'status' }, st.toolsNotice) : null,
+      st.desktopAvailable && st.toolsError ? el('p', { class: 'ws-set-badge ws-tone-warn', role: 'alert' }, st.toolsError) : null,
+      st.desktopAvailable && st.toolsLoading && !st.tools.length
+        ? el('p', { class: 'ws-set-hint' }, 'Consultando ferramentas instaladas…')
+        : null,
+      st.desktopAvailable && st.tools.length
+        ? el(
+          'ul',
+          { class: 'ws-tool-list' },
+          ...st.tools.map((tool) => renderToolCard(tool, anyBusy, st.cancellingInstall)),
+        )
+        : null,
+      st.desktopAvailable
+        ? el(
+          'p',
+          { class: 'ws-set-hint' },
+          'Uma instalação por vez. Abrir login inicia um terminal para entrar na sua conta; o AIOffice não vê sua senha.',
+        )
+        : null,
+    );
+
+    const maestroSummary = st.maestroStatus ? formatMaestroSummary(st.maestroStatus) : null;
+    const maestroBusy =
+      st.maestroRequesting ||
+      st.maestroLoading ||
+      st.maestroStatus?.state === 'checking' ||
+      st.maestroStatus?.state === 'updating';
+
+    const maestroSection = el(
+      'section',
+      { class: 'ws-set-sec', 'data-sec': 'maestro' },
+      el('h3', {}, 'Orquestrador-Maestro'),
+      st.maestroUnavailable
+        ? el('p', { class: 'ws-set-hint' }, 'Orquestrador-Maestro indisponível nesta central.')
+        : null,
+      !st.maestroUnavailable && st.maestroLoading && !st.maestroStatus
+        ? el('p', { class: 'ws-set-hint' }, 'Consultando Orquestrador-Maestro…')
+        : null,
+      !st.maestroUnavailable && (st.maestroError || maestroSummary)
+        ? el(
+          'p',
+          {
+            class: `ws-set-badge ws-tone-${st.maestroError ? 'warn' : maestroSummary!.tone}`,
+            role: st.maestroError ? 'alert' : 'status',
+          },
+          st.maestroError ?? maestroSummary!.text,
+        )
+        : null,
+      !st.maestroUnavailable && maestroSummary
+        ? el('p', { class: 'ws-set-hint ws-maestro-ver' }, maestroSummary.versions)
+        : null,
+      // Aviso do Arquiteto na integração: o instalador oficial do Maestro escreve fora do AIOffice.
+      !st.maestroUnavailable && (maestroSummary?.action === 'install' || maestroSummary?.action === 'update')
+        ? el(
+          'p',
+          { class: 'ws-set-hint', 'data-hint': 'maestro-home' },
+          'Instalar ou atualizar grava as regras do Maestro na sua pasta pessoal (.orquestrador) e ajusta as pastas das ferramentas de IA que ele configura. Nada é instalado sem o seu clique.',
+        )
+        : null,
+      !st.maestroUnavailable
+        ? el(
+          'div',
+          { class: 'ws-set-row' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ws-action',
+              disabled: maestroBusy,
+              onclick: () => void toolsCtrl.checkMaestro(),
+            },
+            st.maestroStatus?.state === 'checking' ? 'Verificando…' : 'Verificar no NPM',
+          ),
+          maestroSummary?.action === 'install'
+            ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'ws-action ws-primary',
+                disabled: maestroBusy,
+                onclick: () => void toolsCtrl.installMaestro(),
+              },
+              'Instalar',
+            )
+            : null,
+          maestroSummary?.action === 'update'
+            ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'ws-action ws-primary',
+                disabled: maestroBusy,
+                onclick: () => void toolsCtrl.updateMaestro(),
+              },
+              'Atualizar',
+            )
+            : null,
+        )
+        : null,
+    );
+
+    toolsManagedHost.replaceChildren(cliSection, maestroSection);
+  }
+
+  function renderToolsSession(force = false): void {
+    if (!toolsSessionHost) return;
+    const providers = summarizeProviders(options.agents());
+    const key = providers.map((p) => `${p.provider}:${p.count}:${p.interactive}:${p.subagents}`).join('|');
+    if (!force && key === lastSessionKey) return;
+    lastSessionKey = key;
+    toolsSessionHost.replaceChildren(
+      el('h3', {}, 'Ferramentas de IA vistas nesta sessão'),
+      providers.length
+        ? el(
+          'ul',
+          { class: 'ws-tool-list' },
+          ...providers.map((p) =>
+            el(
+              'li',
+              { class: 'ws-tool-row' },
+              el('strong', {}, p.label),
+              el(
+                'span',
+                { class: 'ws-tool-meta' },
+                `${p.count} ${p.count === 1 ? 'agente' : 'agentes'}${p.subagents ? ` (${p.subagents} sub)` : ''} · ${
+                  p.interactive > 0 ? 'conversa por cópia' : 'somente observação'
+                }`,
+              ),
+            ),
+          ),
+        )
+        : el('p', { class: 'ws-set-hint' }, 'Nenhum agente ativo detectado agora. Abra uma sessão do Claude Code, Codex, OMP ou Antigravity nesta máquina.'),
+    );
+  }
+
+  function renderTools(): HTMLElement[] {
+    toolsManagedHost = el('div', { class: 'ws-tools-managed' });
+    toolsSessionHost = el('section', { class: 'ws-set-sec', 'data-sec': 'session-providers' });
+    renderToolsManaged();
+    renderToolsSession(true);
+    return [toolsManagedHost, toolsSessionHost];
   }
 
   function renderAbout(): HTMLElement[] {
@@ -528,6 +785,7 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
       openState = true;
       card.hidden = false;
       refreshDesktop();
+      if (activeTab === 'tools') void toolsCtrl.load();
       render();
       card.querySelector<HTMLElement>('.ws-x')?.focus();
     },
@@ -535,12 +793,18 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
       if (!openState) return;
       openState = false;
       card.hidden = true;
+      toolsCtrl.stopPolling();
       options.onClose?.();
       if (refocus && opener?.isConnected) opener.focus();
     },
     refresh() {
-      // Não recria a aba Cena/Geral enquanto o usuário ajusta controles interativos (volume/horários).
-      if (openState && activeTab !== 'scene' && activeTab !== 'general') render();
+      // Não recria controles interativos enquanto o usuário usa Cena, Geral ou Ferramentas.
+      if (!openState || activeTab === 'scene' || activeTab === 'general') return;
+      if (activeTab === 'tools') {
+        renderToolsSession();
+        return;
+      }
+      render();
     },
   };
 

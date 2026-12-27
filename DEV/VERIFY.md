@@ -1,5 +1,43 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Aba Ferramentas integrada e conferida no aplicativo empacotado (A9, A10, D07, D08) (Arquiteto, canal AiOffice)
+- Ramo `aba-ferramentas` sobre `984b2ed`, Node 22. `npm run desktop:verify` saiu com 0:
+
+| Conjunto | Testes | Falhas |
+|---|---|---|
+| Extensão do Chrome | 51 | 0 |
+| Central | 169 | 0 |
+| Tela (35 arquivos, com os 9 novos de `settings-tools.test.ts`) | 378 | 0 |
+| Central compilada | 1 | 0 |
+| Aplicativo | 101 | 0 |
+| **Total** | **700** | **0** |
+
+- Pacote DEB montado deste ramo e aberto fora da tela, em perfil descartável (`HOME`, `XDG_CONFIG_HOME` e `AIOFFICE_MAESTRO_HOME` temporários, terminais de mentira na frente do `PATH`), clicando nos botões de verdade da aba pela janela do aplicativo; as perguntas do aplicativo foram respondidas pelo processo principal. Central na porta 4852.
+  - **Ao abrir:** três cartões "não instalada" com Instalar; Maestro "não está instalado neste computador", "NPM: v1.3.1", o aviso da pasta pessoal e os botões Verificar no NPM e Instalar.
+  - **Recusar a pergunta:** "Instalação cancelada.", nenhuma pasta criada.
+  - **Instalar o Codex pelo botão:** "Preparando instalação…" → "Baixando…" → "Instalada · v0.180.0" em 5 s. Durante a instalação o Instalar do Claude Code ficou travado e o cartão do Codex mostrou Cancelar. Depois: Atualizar, Abrir login e a faixa "Reiniciar para ativar".
+  - **Cancelar no meio de um download de verdade (Claude Code):** "Instalação cancelada.", sem pasta `current`.
+  - **Abrir login:** o terminal de mentira foi chamado; aviso "Terminal aberto para login…".
+  - **Maestro, Instalar:** "Instalando o Maestro…" → "instalado e atualizado. Instalada: v1.3.1 · NPM: v1.3.1" em 6 s; `rules.md`, `maestro.md` e `PERSISTENCE.md` na pasta de teste; sobra só Verificar no NPM, que mantém o estado.
+  - **Maestro, Atualizar (segunda rodada, com a 1.3.0 posta antes na pasta de teste pelo Node e NPM do pacote):** a aba mostrou "Há uma versão mais nova no NPM (v1.3.1)", "Instalada: v1.3.0", e o botão Atualizar levou a "Instalada: v1.3.1 · NPM: v1.3.1" em 10 s.
+  - **Reiniciar para ativar:** a central saiu e voltou na mesma porta 4852; o registro passou de instruções desligadas (não achava `claude` nem `codex`) para ligadas com o Codex; a aba depois do reinício mostra o Codex instalado e o Maestro em ordem.
+  - **Limpeza e máquina:** 0 processos sobrando; a pasta de regras de verdade (`~/.orquestrador`, 625 itens) igual antes e depois nas duas rodadas; nenhuma trava na `~/.aioffice`; pastas temporárias apagadas. A 2.4.7 instalada e os dados dela não foram tocados. Nenhuma conta usada, nenhuma cota gasta.
+- **Não conferido:** uma pessoa clicando na pergunta do sistema; login até o fim num terminal de verdade (precisa de conta); instalar o OMP pelo botão (instalou pela ponte no mesmo dia); Windows e macOS; as pastas que o instalador do Maestro cria numa pasta pessoal de verdade (`.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.opencode`, `.windsurf` e outras, vistas na pasta de teste); as conferências de tela que o Design relata nas outras linhas, além dos testes automáticos acima.
+- Achado na integração: a 2.4.7 tinha o quadro "Integrações: o que cada fonte oferece" (descoberta, mensagens, terminal, histórico, aprovações e uso por ferramenta, fontes inativas e clientes MCP). A 3.x não tem. Por isso D07 segue `parte`.
+- Detalhe de texto, não mudado: a faixa diz "Reinicie o aplicativo", mas só a central reinicia.
+
+## 2026-12-27 | AiOffice 3.x | Aba Ferramentas (CLIs + Maestro) e auditoria das linhas parciais (Design, canal AiOffice)
+- Cópia local em `d9cafae` (sem `804bd63`), Node 22. `npm --workspace @aioffice3/office run typecheck` limpo; `npm --workspace @aioffice3/office test` com **369/369 testes passando** (35 arquivos, incluindo 9 novos em `src/app/settings-tools.test.ts`); `npm --workspace @aioffice3/office run build` desktop + mobile verde.
+- Testes automatizados de `settings-tools.test.ts`: ordenação e sanitização de `codex`/`claude`/`omp`, formatação de versão e `não instalada`, eventos de fase/progresso/`settled`, trava de uma instalação por vez, cancelamento, erro claro, `Abrir login`, `Reiniciar para ativar`, modo navegador sem ponte, e Maestro (`GET /api/maestro`, `POST /api/maestro/check`, `POST /api/maestro/install`, `POST /api/maestro/update` com `{ target: "1.3.1" }`, polling pós-`202`, bloqueio `409`, recusa com `canUpdate: false`, e indisponibilidade `404`/`503`) tudo com respostas simuladas.
+- Conferência na tela em navegador real contra central descartável (`http://127.0.0.1:4887`, pasta temporária `/tmp/aioffice-design-audit` encerrada e apagada após o teste; `AIOFFICE_MAESTRO_HOME` isolado; todos os diretórios reais do usuário em `off`; instalação 2.4.7 e `~/.orquestrador` intocados):
+  - **Configurações (D05, D07, D08):** 5 abas (`Geral`, `Cena`, `Extensão`, `Ferramentas`, `Sobre`), Sons e Aparência/11 Cenários ao vivo, link do ZIP da Extensão Chrome. Na aba `Ferramentas`, modo navegador mostra aviso de aplicativo de computador, zero códigos internos no texto, `GET /api/maestro` leu o estado da central descartável sem chamar install/update reais; com `fetch` simulado na página conferiu `404` e `503` (`"Orquestrador-Maestro indisponível nesta central."`), fluxo `1.3.0 → 1.3.1` enviando `POST /api/maestro/update` com `{"target":"1.3.1"}` e polling até `ok`, e `409` bloqueado exibindo a mensagem.
+  - **Histórico 7 dias (D09):** 2 sessões sintéticas (1 dia e 6 dias) agrupadas em `Ontem (1)` e `Seg., 21/12 (1)` com a de 8 dias fora; busca `"vitrine"` reduziu para 1; detalhe abriu 2 eventos em modo somente leitura (`hasTextarea: false`, `hasSendBtn: false`).
+  - **Meu dia (D10):** 4 cartões KPI, 24 colunas por hora + tabela acessível, alternância `3.x (atual)` vs `2.x (anterior)` separando `Loja 3x` e `Loja Legado 2x` sem somar.
+  - **Replay (D11):** barra flutuante `REPLAY` com relógio, pausar, `60×`/`180×`/`600×`, progresso `4/6` e `Voltar ao vivo` fechando limpo.
+  - **Cotas (D17) e Gaveta (D16):** 2 contas/4 barras no painel de Cotas; seção `Vida social` e selo de destino na gaveta.
+  - **Barra superior e responsivo (D01, D18):** 0 botões ocultos em 761 px, 1360 px, 1906 px e 2560 px (nenhum botão novo adicionado na barra); `Configurações > Ferramentas` em 390×844 px com `overflowX: false` e `bodyOverflowX: false`.
+- **Não conferido:** ponte real `window.aiofficeDesktop` (A9) e instalação/atualização real do Maestro (A10) no aplicativo empacotado, integração na `main` (`804bd63`), `about.ts` unificado na aba Sobre, contas reais (C15), perguntas da sessão original (C08), modo replay dedicado no 3D (item 17), contraste neon do Cyberpunk/Fliperama, celular físico, leitor de tela e comparação lado a lado com a 2.4.7 instalada.
+
 ## 2026-12-27 | AiOffice 3.x | Orquestrador-Maestro: central integrada e conferida no aplicativo empacotado (A10/C16) (Arquiteto, canal AiOffice)
 - `npm run desktop:verify` com o bloco na base `bfdf25c`: saída 0. Extensão 51/51, central 169/169 (162 + 7 do Maestro), tela 369/369 (34 arquivos), central compilada 1/1, aplicativo 101/101. **691 testes, 0 falhas, 0 pulados.** DEB gerado de novo com saída 0.
 - Ensaio no aplicativo empacotado (DEB extraído, Linux, janela fora da tela, perfil descartável, `AIOFFICE_MAESTRO_HOME` e pasta do NPM em pasta temporária, central em 127.0.0.1:4852, roteiro `ensaio/maestro-app.mjs` fora do repositório). Ao abrir: `missing`, versão mais recente 1.3.1, `canUpdate: true`, nada instalado. POST de outra origem: 403. POST sem origem: 403. GET com cabeçalho de repasse (como o túnel manda): 403. Atualizar sem ter instalado: 409. Instalar: 202; segundo pedido durante a instalação: 409 ("Aguarde a operação em andamento."). Seis segundos depois: `ok`, versão instalada 1.3.1, `rules.md`, `maestro.md` e `PERSISTENCE.md` presentes na pasta de teste, trava liberada. Instalar de novo: 409 ("O Maestro já está instalado."). Nova consulta: 202 e `ok`. Nenhum processo sobrou e a pasta temporária foi apagada.

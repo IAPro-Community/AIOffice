@@ -153,6 +153,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
       type: 'button',
       class: 'ws-btn ws-feed-btn',
       'aria-expanded': 'false',
+      'aria-label': 'Atividade ao vivo',
       title: 'Mostrar ou esconder o fluxo de atividade ao vivo',
       onclick: () => (feedOpen ? closeActivity() : openActivity()),
     },

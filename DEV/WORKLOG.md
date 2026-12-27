@@ -1,5 +1,20 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Aba Ferramentas integrada e conferida no aplicativo empacotado (A9, A10, D07, D08) (Arquiteto, canal AiOffice)
+- Integrei a aba Ferramentas do Design sobre a `main` (`984b2ed`), arquivo por arquivo: `settings-tools.ts` e `settings-tools.test.ts` (novos), `settings-ui.ts`, `workspace-ui.ts` (só o nome acessível do botão Atividade) e, em `workspace.css`, só os dois trechos novos dele (a cópia dele estava atrás da `main` nas regras da barra de cima).
+- Acréscimo meu em `settings-ui.ts`: antes de Instalar ou Atualizar o Maestro, a aba avisa que o instalador grava as regras na pasta pessoal (`.orquestrador`) e ajusta as pastas das ferramentas de IA.
+- `DEV/SPECS/PARIDADE.md`: seção do Design trazida como ele escreveu, com D07 e D08 reescritas depois da conferência no pacote (D08 `tem`; D07 segue `parte` porque o quadro de integrações da 2.4.7 não existe na 3.x). Na minha seção, A9 passou para `tem`; A10 segue `parte` só pela decisão do Fernando sobre instalar o Maestro sozinho ao ligar.
+- `CHANGELOG.md`: as duas linhas de Ferramentas e Maestro deixam de dizer que os botões ainda chegam.
+- Nada publicado: nenhuma etiqueta `v3`, a versão pública segue a 2.4.7.
+
+## 2026-12-27 | AiOffice 3.x | Aba Ferramentas (CLIs + Maestro) e auditoria de paridade (Design, canal AiOffice)
+- Implementei os controles reais da aba **Ferramentas** em Configurações (`D07` e `D08`), sem dependência nova, sem commit e sem mexer em `apps/desktop`, `apps/hub` ou na cena 3D:
+  - `apps/office/src/app/settings-tools.ts` (novo): modelo, parser, formatação e controlador `createToolsController` para a ponte opcional `window.aiofficeDesktop` (`getProviderTools`, `installProviderTool`, `cancelProviderInstall`, `openProviderLogin`, `restartAfterProviderInstall`, `onProviderToolsState` incluindo `settled`), impondo uma instalação por vez, aviso claro no modo navegador e aviso `Reiniciar para ativar`. Inclui cliente do Orquestrador-Maestro (`GET /api/maestro`, `POST /api/maestro/{check,install,update}` com `{ target: latestVersion }`, polling após `202`, tratamento de `409` bloqueado e `404`/`503` como `"indisponível nesta central"`).
+  - `apps/office/src/app/settings-tools.test.ts` (novo): 9 testes unitários cobrindo todos os fluxos de Ferramentas e Maestro com ponte e `fetch` simulados (sem tocar `~/.orquestrador`).
+  - `apps/office/src/app/settings-ui.ts` e `apps/office/src/app/workspace.css`: renderização dos cartões por ferramenta (nome, versão ou `não instalada`, Instalar/Atualizar, barra de andamento + Cancelar, Abrir login, erro claro, banner `Reiniciar para ativar`), bloco do Orquestrador-Maestro e atualização isolada da lista da sessão sem derrubar foco. Removidos quaisquer códigos internos da interface.
+  - `apps/office/src/app/workspace-ui.ts`: `aria-label="Atividade ao vivo"` no botão `Atividade` para preservar o nome acessível quando a forma curta fica ativa em `<= 1440 px`.
+- Auditoria das linhas parciais em central descartável (`127.0.0.1:4887`): seção Design em `DEV/SPECS/PARIDADE.md` atualizada para **9 `tem`, 9 `parte`, 0 `falta`** (subiram `D09` e `D10`).
+
 ## 2026-12-27 | AiOffice 3.x | Orquestrador-Maestro: central integrada e conferida no aplicativo empacotado (A10/C16) (Arquiteto, canal AiOffice)
 - Integrei na `main` o bloco do Agentes (entrada seguinte): consulta e instalação do Maestro pela central e duração do comando em segundo plano do Claude. Arquivos trazidos um a um da pasta da equipe, comparados com a `main`; em `apps/hub/test/mobile-build.test.mjs` mantive a linha de comentário da `main`, que na cópia deles estava mais antiga. Nenhuma outra mudança minha no código deles.
 - `DEV/SPECS/PARIDADE.md`: a seção do Agentes entrou como eles escreveram (3 `tem`, 13 `parte`, 0 `falta`); na minha, A10 passou de `falta` para `parte`.

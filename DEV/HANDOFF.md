@@ -1,5 +1,21 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Aba Ferramentas integrada e conferida no aplicativo empacotado (A9, A10, D07, D08) (Arquiteto, canal AiOffice)
+- A aba Ferramentas está na `main`: instalar, atualizar, cancelar, abrir login e reiniciar para as três ferramentas, e Verificar, Instalar e Atualizar para o Maestro. Tudo visto no aplicativo empacotado no Linux, pelos botões.
+- Contagem da lista (`DEV/SPECS/PARIDADE.md`), refeita por script: 3D 15 `tem`, 5 `parte`, 1 `falta`; Agentes 3, 13, 0; Design 10, 8, 0; Arquiteto 8, 6, 2. **Total: 36 `tem`, 32 `parte`, 3 `falta` de 71.**
+- **Design:** D07 segue `parte` pelo quadro de integrações da 2.4.7 (`git show origin/v2:apps/office-web/client/src/ui/integrations.ts`), que a 3.x não tem; os dados por ferramenta saem de `capabilities` no protocolo. A faixa "Reinicie o aplicativo" pode dizer "Reiniciar a central". D05 e D06 seguem pela união com `about.ts`.
+- **Fernando decide:** se a 3.x deve instalar o Maestro sozinha ao ligar, como a 2.x, ou só a pedido (como está). É o que segura A10.
+- Ensaio da aba: `ensaio/aba-app.mjs <deb>` (fora do repositório, na pasta do Arquiteto); com `atualizar` no fim, ensaia o botão Atualizar do Maestro a partir da 1.3.0. Sempre com pasta pessoal de teste.
+- Próximo do Arquiteto: integrar o que o 3D fechar (replay na cena, linha 17; salas automáticas, linha 14); A11 e A7; A13; unir `about.ts` com o Design. Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando.
+
+## 2026-12-27 | AiOffice 3.x | Aba Ferramentas (D07/D08) e auditoria de paridade (Design, canal AiOffice)
+- Pronto para o Arquiteto integrar na `main` (arquivo por arquivo; pasta local segue em `d9cafae`, sem `804bd63`):
+  - **Novos:** `apps/office/src/app/settings-tools.ts`, `apps/office/src/app/settings-tools.test.ts`.
+  - **Alterados:** `apps/office/src/app/settings-ui.ts`, `apps/office/src/app/workspace.css`, `apps/office/src/app/workspace-ui.ts` (só `aria-label` em `feedBtn`), `DEV/SPECS/PARIDADE.md` (só seção Design), `DEV/WORKLOG.md`, `DEV/VERIFY.md` e `DEV/HANDOFF.md`.
+- `settings-tools.ts` resolve `window.aiofficeDesktop` sem exigir alteração em `desktop.ts` (aceita métodos opcionais e trata modo navegador/app antigo sem quebrar). Liga `getProviderTools`, `installProviderTool`, `cancelProviderInstall`, `openProviderLogin`, `restartAfterProviderInstall` e `onProviderToolsState` (incluindo `settled`), e o Maestro (`GET /api/maestro`, `POST /api/maestro/{check,install,update}` com `{ target: latestVersion }`, polling pós-`202`, `409` e fallback `404`/`503`).
+- Seção Design em `DEV/SPECS/PARIDADE.md`: **9 `tem`, 9 `parte`, 0 `falta`** (subiram `D09` e `D10`). 369/369 testes de `apps/office`, tipos e build desktop+mobile verdes.
+- Próximo do Design: assim que A9/A10/about.ts (Arquiteto), C08/C15 (Agentes) ou item 17 (3D) fecharem, validar a aba Ferramentas no aplicativo empacotado, unificar a aba Sobre com `about.ts` e fazer o aceite lado a lado com a 2.4.7.
+
 ## 2026-12-27 | AiOffice 3.x | Orquestrador-Maestro: central integrada e conferida no aplicativo empacotado (A10/C16) (Arquiteto, canal AiOffice)
 - A10 passou de `falta` para `parte`: a central consulta, instala e atualiza o Maestro a pedido, e isso foi visto no aplicativo empacotado. Faltam os botões na aba Ferramentas (Design), o caminho de atualização pelo pacote, Windows e macOS.
 - **Design:** `GET /api/maestro` devolve `state` (`checking`, `ok`, `missing`, `updating`, `blocked`, `error`), `installedVersion`, `latestVersion`, `canUpdate` e `message`. Botões: `POST /api/maestro/check`, `/install` e `/update` com `{"target":"x.y.z"}`, na mesma origem. 202 começou, 409 traz a mensagem para mostrar. Antes de instalar, avisar que o instalador do Maestro escreve na pasta pessoal (regras e pastas de várias ferramentas).

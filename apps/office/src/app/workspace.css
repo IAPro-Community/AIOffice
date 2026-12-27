@@ -322,7 +322,66 @@
 .ws-tool-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .ws-tool-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; padding: 7px 9px; border-radius: 7px; background: var(--ws-bg2); border: 1px solid var(--ws-line); }
 .ws-tool-meta { font-size: 12.5px; color: var(--ws-muted); }
+.ws-tools-managed { display: grid; gap: 14px; }
+.ws-tool-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--ws-bg2);
+  border: 1px solid var(--ws-line);
+  border-left: 3px solid var(--ws-line2);
+}
+.ws-tool-card.ws-tool-ok { border-left-color: var(--ws-ok); }
+.ws-tool-card.ws-tool-busy { border-left-color: var(--ws-accent); }
+.ws-tool-card.ws-tool-warn { border-left-color: var(--ws-crit); }
+.ws-tool-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ws-tool-ver {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ws-bg3);
+  color: var(--ws-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ws-tool-ver.ws-ver-ok { background: rgba(79, 209, 139, .16); color: var(--ws-ok); }
+.ws-tool-status { margin: 0; font-size: 12.5px; color: var(--ws-muted); overflow-wrap: anywhere; }
+.ws-tool-status-warn { color: var(--ws-crit); }
+.ws-tool-status-busy { color: var(--ws-accent); }
+.ws-tool-actions { margin-top: 2px; }
+.ws-progress-wrap { display: flex; align-items: center; gap: 8px; }
+.ws-progress-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ws-bg3);
+  overflow: hidden;
+}
+.ws-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ws-accent);
+  transition: width .16s ease;
+}
+.ws-progress-pct { min-width: 34px; text-align: right; font-size: 12px; color: var(--ws-muted); font-variant-numeric: tabular-nums; }
+.ws-set-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(124, 200, 255, .12);
+  border: 1px solid rgba(124, 200, 255, .42);
+}
+.ws-set-banner-copy { display: grid; gap: 2px; flex: 1 1 200px; font-size: 12.5px; color: var(--ws-muted); }
+.ws-set-banner-copy strong { color: var(--ws-text); font-size: 13px; }
+.ws-maestro-ver { font-variant-numeric: tabular-nums; }
 .ws-set-badge { margin: 0; padding: 8px 10px; border-radius: 7px; background: var(--ws-bg2); border-left: 3px solid var(--ws-accent); font-size: 13px; }
+.ws-tone-ok { border-left-color: var(--ws-ok); }
+.ws-tone-busy { border-left-color: var(--ws-accent); }
 .ws-tone-warn { border-left-color: var(--ws-warn); }
 
 /* Controles ao vivo da cena (aparência, cenários e sons) embutidos em Configurações (D05, D13) */
