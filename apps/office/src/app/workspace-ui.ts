@@ -4,11 +4,15 @@
  */
 import './workspace.css';
 import type { AgentSnapshot } from '@aioffice3/protocol';
-import type { AgentsSource } from './contracts.ts';
-import { STATUS_WORDS, clock, since } from '../agents/words.ts';
+import type { AgentsSource, EditorAgent, RoomInfo } from './contracts.ts';
+import type { DesktopBridge } from './desktop.ts';
+import { STATUS_WORDS, clock, parentIdOf, providerName, since } from '../agents/words.ts';
+import { createHistoryUi, type HistoryTab } from './history-ui.ts';
+import { createSettingsDialog, type SettingsTab } from './settings-ui.ts';
 import {
   MAX_ACTIVITY_ENTRIES,
   buildAttentionQueue,
+  buildProjectSummaries,
   computeTopCounters,
   detectNotifyEvents,
   diffActivityEvents,
@@ -22,14 +26,22 @@ export interface WorkspaceUiOptions {
   source: AgentsSource;
   slot: HTMLElement;
   link: 'hub' | 'local';
+  desktop?: DesktopBridge | null;
+  floorRooms?: () => readonly RoomInfo[];
   onOpenAgent(agentId: string): void;
   onFocusAgent(agentId: string): void;
   onOpenSearch?: () => void;
+  onOpenCharacters?: () => void;
+  renderSceneSettings?: (host: HTMLElement, section: 'appearance' | 'season' | 'sound') => void;
+  onReplayAgents?: (agents: EditorAgent[] | null) => void;
 }
 
 export interface WorkspaceUi {
   openAttention(): void;
+  openProjects(): void;
   openActivity(): void;
+  openHistory(tab?: HistoryTab): void;
+  openSettings(tab?: SettingsTab): void;
   openHelp(): void;
   closeAll(): void;
 }
@@ -95,6 +107,8 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   const { source } = options;
 
   let attnOpen = false;
+  let attnTab: 'queue' | 'projects' = 'queue';
+  let selectedProject = '';
   let feedOpen = false;
   let helpOpen = false;
   let feedFilter: 'all' | ActivityCategory = 'all';
@@ -105,10 +119,13 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   let attnCursor = 0;
   let notifyOn = loadNotifyPref();
   const notified = new Set<string>();
+  let toastTimer = 0;
 
   // ---------- botões na barra superior ----------
+  const connDot = el('span', { class: 'ws-conn-dot ws-conn-hub', 'aria-hidden': 'true' });
   const workPill = el('span', { class: 'ws-stat ws-stat-work' });
   const shellPill = el('span', { class: 'ws-stat ws-stat-shell', hidden: true });
+  const subPill = el('span', { class: 'ws-stat ws-stat-sub', hidden: true });
   const attnBadge = el('span', { class: 'ws-badge' }, '0');
   const attnText = el('span', { class: 'ws-word' }, 'Precisam');
   const attnBtn = el(
@@ -118,13 +135,15 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
       class: 'ws-btn ws-attn-btn',
       'aria-haspopup': 'dialog',
       'aria-expanded': 'false',
-      title: 'Fila de atenção e contadores do escritório',
+      title: 'Status da central, fila de atenção, central por projeto e contadores do escritório',
       onclick: () => (attnOpen ? closeAttention() : openAttention()),
     },
+    connDot,
     attnBadge,
     attnText,
     workPill,
     shellPill,
+    subPill,
   );
 
   const feedDot = el('span', { class: 'ws-dot', hidden: true });
@@ -138,14 +157,47 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
       onclick: () => (feedOpen ? closeActivity() : openActivity()),
     },
     el('span', { class: 'ws-word' }, 'Atividade'),
+    el('span', { class: 'ws-short', 'aria-hidden': 'true' }, 'Ativ.'),
     feedDot,
+  );
+
+  const histReplayDot = el('span', { class: 'ws-dot ws-dot-replay', hidden: true }, '▶');
+  const histBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'ws-btn ws-hist-btn',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      'aria-label': 'Histórico de 7 dias, Meu dia e Replay',
+      title: 'Histórico de sessões (7 dias), Meu dia e Replay do escritório',
+      onclick: () => (history.isOpen() ? history.close() : openHistory()),
+    },
+    el('span', { class: 'ws-word' }, 'Histórico'),
+    el('span', { class: 'ws-short', 'aria-hidden': 'true' }, 'Hist.'),
+    el('span', { class: 'ws-tiny', 'aria-hidden': 'true' }, '◷'),
+    histReplayDot,
+  );
+
+  const settingsBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'ws-btn ws-icon-btn ws-set-btn',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      'aria-label': 'Configurações',
+      title: 'Configurações (avisos, extensão do Chrome, ferramentas e sobre)',
+      onclick: () => (settings.isOpen() ? settings.close() : openSettings()),
+    },
+    '⚙',
   );
 
   const helpBtn = el(
     'button',
     {
       type: 'button',
-      class: 'ws-btn ws-help-btn',
+      class: 'ws-btn ws-icon-btn ws-help-btn',
       'aria-haspopup': 'dialog',
       'aria-expanded': 'false',
       'aria-label': 'Ajuda e atalhos',
@@ -155,10 +207,62 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     '?',
   );
 
-  options.slot.append(attnBtn, feedBtn, helpBtn);
+  options.slot.append(attnBtn, feedBtn, histBtn, settingsBtn, helpBtn);
 
-  // ---------- cartão: Fila de Atenção ----------
+  // ---------- toast curto (avisos na tela) ----------
+  const toastEl = el('div', { class: 'ws-toast', role: 'status', 'aria-live': 'polite', hidden: true });
+  document.body.append(toastEl);
+
+  function showToast(title: string, body: string): void {
+    toastEl.replaceChildren(el('strong', {}, title), el('span', {}, body));
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, 5000);
+  }
+
+  // ---------- diálogo: Histórico (7 dias), Meu dia e Replay (D09–D11) ----------
+  const history = createHistoryUi({
+    link: options.link,
+    floorRooms: options.floorRooms,
+    onOpenAgent: options.onOpenAgent,
+    onReplayAgents: options.onReplayAgents,
+    onReplayStateChange: (active, label) => {
+      histReplayDot.hidden = !active;
+      histBtn.classList.toggle('ws-has-attn', active);
+      histBtn.title = active
+        ? `Replay ativo (${label ?? ''}) — clique para trocar o dia ou voltar ao vivo`
+        : 'Histórico de sessões (7 dias), Meu dia e Replay do escritório';
+    },
+    onClose: () => histBtn.setAttribute('aria-expanded', 'false'),
+  });
+
+  // ---------- diálogo unificado: Configurações (D05, D08, D13) ----------
+  const settings = createSettingsDialog({
+    link: options.link,
+    agents: () => source.list(),
+    desktop: options.desktop,
+    notifyEnabled: () => notifyOn,
+    toggleNotify: () => toggleNotify(),
+    onTestNotify: () => {
+      showToast('Aviso de teste do AiOffice', 'Os avisos na tela estão ativos.');
+      if (notifyOn && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification('AiOffice · Aviso de teste', { body: 'As notificações do sistema estão funcionando.' });
+        } catch {
+          // Alguns ambientes bloqueiam notificações em foco.
+        }
+      }
+    },
+    onOpenCharacters: options.onOpenCharacters,
+    renderSceneSettings: options.renderSceneSettings,
+    onClose: () => settingsBtn.setAttribute('aria-expanded', 'false'),
+  });
+
+  // ---------- cartão: Fila de Atenção + Central de Trabalho por Projeto (D04) ----------
   const attnMeta = el('p', { class: 'ws-meta' });
+  const attnTabsRow = el('div', { class: 'ws-tabs', role: 'tablist', 'aria-label': 'Visões de acompanhamento' });
   const attnNextBtn = el(
     'button',
     {
@@ -177,18 +281,20 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     },
     'Avisos: desligados',
   );
+  const attnActions = el('div', { class: 'ws-actions' }, attnNextBtn, notifyBtn);
   const attnList = el('div', { class: 'ws-list' });
   const attnCard = el(
     'aside',
-    { class: 'ws-card ws-attn-card', role: 'dialog', 'aria-label': 'Fila de atenção', hidden: true },
+    { class: 'ws-card ws-attn-card', role: 'dialog', 'aria-label': 'Fila de atenção e central de trabalho', hidden: true },
     el(
       'header',
       { class: 'ws-head' },
-      el('h2', {}, 'Fila de atenção'),
-      el('button', { type: 'button', class: 'ws-x', 'aria-label': 'Fechar fila de atenção', onclick: () => closeAttention() }, '×'),
+      el('h2', {}, 'Central de trabalho'),
+      el('button', { type: 'button', class: 'ws-x', 'aria-label': 'Fechar central de trabalho', onclick: () => closeAttention() }, '×'),
     ),
+    attnTabsRow,
     attnMeta,
-    el('div', { class: 'ws-actions' }, attnNextBtn, notifyBtn),
+    attnActions,
     attnList,
   );
   document.body.append(attnCard);
@@ -370,6 +476,9 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     const c = computeTopCounters(agents);
     const queue = buildAttentionQueue(agents);
 
+    const connState = options.link === 'local' ? 'local' : source.stale() ? 'stale' : 'hub';
+    connDot.className = `ws-conn-dot ws-conn-${connState}`;
+    const connWord = connState === 'hub' ? 'Central ativa' : connState === 'stale' ? 'Central sem resposta' : 'Modo demonstração';
     attnBadge.textContent = String(c.attention);
     attnText.textContent = c.attention === 1 ? 'precisa' : 'precisam';
     attnBtn.classList.toggle('ws-has-attn', c.attention > 0);
@@ -377,16 +486,119 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     workPill.hidden = c.working === 0;
     shellPill.textContent = `${c.shells} cmd`;
     shellPill.hidden = c.shells === 0;
+    subPill.textContent = `${c.subagents} sub`;
+    subPill.hidden = c.subagents === 0;
+    attnBtn.title = `${connWord} · ${c.rooms} ${c.rooms === 1 ? 'projeto' : 'projetos'} · ${c.attention} precisam de você · ${c.working} trabalhando`;
     attnBtn.setAttribute(
       'aria-label',
-      `Fila de atenção: ${c.attention} ${c.attention === 1 ? 'precisa' : 'precisam'} de você, ${c.working} trabalhando, ${c.rooms} ${c.rooms === 1 ? 'projeto' : 'projetos'}`,
+      `${connWord}. Central de trabalho: ${c.attention} ${c.attention === 1 ? 'precisa' : 'precisam'} de você, ${c.working} trabalhando, ${c.subagents} subagentes, ${c.rooms} ${c.rooms === 1 ? 'projeto' : 'projetos'}`,
     );
 
     if (!attnOpen) return;
+    attnTabsRow.replaceChildren(
+      el(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: 'ws-tab',
+          'aria-selected': String(attnTab === 'queue'),
+          onclick: () => {
+            attnTab = 'queue';
+            renderTopAndAttention();
+          },
+        },
+        `Fila de atenção (${queue.length})`,
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: 'ws-tab',
+          'aria-selected': String(attnTab === 'projects'),
+          onclick: () => {
+            attnTab = 'projects';
+            renderTopAndAttention();
+          },
+        },
+        `Por projeto (${c.rooms})`,
+      ),
+    );
     const linkWord = options.link === 'local' ? 'Modo demonstração (central desligada)' : source.stale() ? 'Central sem resposta' : 'Central ativa';
-    attnMeta.textContent = `${linkWord} · ${c.rooms} ${c.rooms === 1 ? 'projeto' : 'projetos'} · ${c.agents} ${c.agents === 1 ? 'agente' : 'agentes'} · ${c.working} trabalhando`;
+    attnMeta.textContent = `${linkWord} · ${c.rooms} ${c.rooms === 1 ? 'projeto' : 'projetos'} · ${c.agents} ${c.agents === 1 ? 'agente' : 'agentes'} · ${c.working} trabalhando${c.subagents ? ` · ${c.subagents} sub` : ''}`;
+    attnActions.hidden = attnTab !== 'queue';
     attnNextBtn.disabled = queue.length === 0;
     updateNotifyButton();
+
+    if (attnTab === 'projects') {
+      const projects = buildProjectSummaries(agents);
+      if (!projects.length) {
+        attnList.replaceChildren(el('p', { class: 'ws-empty' }, 'Nenhum projeto ativo no escritório agora.'));
+        return;
+      }
+      if (!projects.some((p) => p.key === selectedProject)) selectedProject = projects[0].key;
+      const focusedProj = projects.find((p) => p.key === selectedProject) ?? projects[0];
+      const select = el(
+        'select',
+        {
+          class: 'ws-proj-select',
+          'aria-label': 'Escolher projeto em foco',
+          onchange: () => {
+            selectedProject = select.value;
+            renderTopAndAttention();
+          },
+        },
+        ...projects.map((p) =>
+          el('option', { value: p.key, selected: p.key === focusedProj.key }, `${p.name} (${p.total})`),
+        ),
+      );
+      attnList.replaceChildren(
+        el(
+          'div',
+          { class: 'ws-proj-head' },
+          select,
+          el(
+            'div',
+            { class: 'ws-proj-stats' },
+            focusedProj.attention ? el('span', { class: 'ws-tag' }, `${focusedProj.attention} atenção`) : null,
+            focusedProj.working ? el('span', { class: 'ws-stat ws-stat-work' }, `${focusedProj.working} trab.`) : null,
+            focusedProj.shells ? el('span', { class: 'ws-stat ws-stat-shell' }, `${focusedProj.shells} cmd`) : null,
+            focusedProj.subagents ? el('span', { class: 'ws-stat ws-stat-sub' }, `${focusedProj.subagents} sub`) : null,
+            focusedProj.done ? el('span', { class: 'ws-proj-ok' }, `${focusedProj.done} concl.`) : null,
+          ),
+        ),
+        ...(focusedProj.highlight ? [el('p', { class: 'ws-proj-hi' }, focusedProj.highlight)] : []),
+        ...focusedProj.agents.map((agent) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              class: `ws-item ws-item-proj${agent.approval ? ' ws-item-approval' : agent.status === 'waiting_user' ? '' : ' ws-item-neutral'}`,
+              onclick: () => jumpToAgent(agent.id),
+            },
+            el(
+              'div',
+              { class: 'ws-item-top' },
+              el('strong', {}, agent.name),
+              parentIdOf(agent) ? el('span', { class: 'ws-tag ws-tag-long_shell' }, 'Subagente') : null,
+              el('span', { class: 'ws-time' }, `${STATUS_WORDS[agent.status]} · ${since(agent.statusSince)}`),
+            ),
+            el('div', { class: 'ws-item-meta' }, providerName(agent.provider)),
+            el(
+              'div',
+              { class: 'ws-item-msg' },
+              agent.approval
+                ? `Aprovação: ${agent.approval.note || agent.approval.text}`
+                : agent.status === 'waiting_user'
+                  ? agent.waitingFor || 'Espera sua resposta.'
+                  : agent.activity || 'Aguardando próximo comando.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
 
     if (!queue.length) {
       attnList.replaceChildren(
@@ -461,13 +673,20 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     renderFeed();
   }
 
-  function openAttention(): void {
+  function openAttention(tab: 'queue' | 'projects' = 'queue'): void {
     closeHelp(false);
+    settings.close(false);
+    history.close(false);
+    attnTab = tab;
     attnOpen = true;
     attnCard.hidden = false;
     attnBtn.setAttribute('aria-expanded', 'true');
     renderTopAndAttention();
     attnCard.querySelector<HTMLElement>('.ws-x')?.focus();
+  }
+
+  function openProjects(): void {
+    openAttention('projects');
   }
 
   function closeAttention(refocus = true): void {
@@ -476,6 +695,22 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     attnCard.hidden = true;
     attnBtn.setAttribute('aria-expanded', 'false');
     if (refocus) attnBtn.focus();
+  }
+
+  function openHistory(tab?: HistoryTab): void {
+    closeAttention(false);
+    closeHelp(false);
+    settings.close(false);
+    histBtn.setAttribute('aria-expanded', 'true');
+    history.open(tab);
+  }
+
+  function openSettings(tab?: SettingsTab): void {
+    closeAttention(false);
+    closeHelp(false);
+    history.close(false);
+    settingsBtn.setAttribute('aria-expanded', 'true');
+    settings.open(tab);
   }
 
   function openActivity(): void {
@@ -498,6 +733,8 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
 
   function openHelp(): void {
     closeAttention(false);
+    settings.close(false);
+    history.close(false);
     helpOpen = true;
     helpDialog.hidden = false;
     helpBtn.setAttribute('aria-expanded', 'true');
@@ -525,6 +762,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     }
     renderTopAndAttention();
     renderFeed();
+    settings.refresh();
   }
 
   // Clique fora fecha os cartões flutuantes.
@@ -532,11 +770,23 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
     const target = event.target as Node | null;
     if (attnOpen && target && !attnCard.contains(target) && !attnBtn.contains(target)) closeAttention(false);
     if (helpOpen && target && !helpDialog.contains(target) && !helpBtn.contains(target)) closeHelp(false);
+    if (settings.isOpen() && target && !settings.el.contains(target) && !settingsBtn.contains(target)) settings.close(false);
+    if (history.isOpen() && target && !history.el.contains(target) && !histBtn.contains(target)) history.close(false);
   });
 
-  // Atalhos globais: "/" abre busca de agentes, "?" abre Ajuda, "Escape" fecha cartões.
+  // Atalhos globais: "/" abre busca de agentes, "?" abre Ajuda, "Escape" fecha cartões ou sai do replay.
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      if (history.isOpen()) {
+        event.stopPropagation();
+        history.close();
+        return;
+      }
+      if (settings.isOpen()) {
+        event.stopPropagation();
+        settings.close();
+        return;
+      }
       if (helpOpen) {
         event.stopPropagation();
         closeHelp();
@@ -545,6 +795,11 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
       if (attnOpen) {
         event.stopPropagation();
         closeAttention();
+        return;
+      }
+      if (history.isReplaying()) {
+        event.stopPropagation();
+        history.stopReplay();
         return;
       }
       if (feedOpen && !document.body.classList.contains('ag-open')) {
@@ -561,6 +816,8 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
       event.preventDefault();
       closeAttention(false);
       closeHelp(false);
+      settings.close(false);
+      history.close(false);
       options.onOpenSearch();
     }
   });
@@ -569,13 +826,18 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   syncFromSource();
 
   return {
-    openAttention,
+    openAttention: () => openAttention('queue'),
+    openProjects,
     openActivity,
+    openHistory,
+    openSettings,
     openHelp,
     closeAll() {
       closeAttention(false);
       closeHelp(false);
       closeActivity(false);
+      settings.close(false);
+      history.close(false);
     },
   };
 }

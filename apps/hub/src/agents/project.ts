@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { posix, sep, win32 } from 'node:path';
 
+const idOf = (path: string) => 'p_' + createHash('sha256').update(path).digest('hex').slice(0, 12);
+
 export interface Project {
+  /** Chaves internas da 2.x. Apelidos ignoravam a caixa em todo sistema, personagens só no Windows. */
+  aliasId: string;
+  roomId: string;
   projectId: string;
   projectName: string;
 }
@@ -23,7 +28,8 @@ export function projectOf(cwd: string | undefined): Project | undefined {
   if (!name) return undefined;
   // Pasta de trabalho de um agente do OpenBot: o nome é um código comprido. Fica só o começo dele.
   const openbot = /^agent-([0-9a-f]{4})[0-9a-f]{4}-[0-9a-f]{4}-/.exec(name);
-  return { projectId: `p_${createHash('sha256').update(clean).digest('hex').slice(0, 12)}`, projectName: openbot ? `agente ${openbot[1]}` : name.slice(0, 60) };
+  const projectId = idOf(clean), aliasId = idOf(clean.toLowerCase());
+  return { projectId, aliasId, roomId: path === win32 ? aliasId : projectId, projectName: openbot ? `agente ${openbot[1]}` : name.slice(0, 60) };
 }
 
 /** O caminho está dentro da pasta? A barra `/` vale sempre; a `\` só no Windows, porque no Linux ela pode fazer parte de um nome. */

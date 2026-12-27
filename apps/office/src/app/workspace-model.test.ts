@@ -3,11 +3,13 @@ import type { AgentSnapshot } from '@aioffice3/protocol';
 import {
   LONG_SHELL_MS,
   buildAttentionQueue,
+  buildProjectSummaries,
   computeTopCounters,
   detectNotifyEvents,
   diffActivityEvents,
   signatureOf,
 } from './workspace-model.ts';
+import { summarizeProviders } from './settings-ui.ts';
 
 function makeAgent(partial: Partial<AgentSnapshot> & Pick<AgentSnapshot, 'id' | 'name'>): AgentSnapshot {
   const provider = partial.provider ?? 'claude-code';
@@ -34,12 +36,20 @@ describe('workspace-model', () => {
         approval: { requestId: 'r1', kind: 'command', text: 'npm run migrate', note: 'Rodar migração', actionHash: 'h1', at: now - 1_000, expiresAt: now + 60_000 },
       }),
       makeAgent({ id: 'a4', name: 'Off', status: 'offline', projectId: 'p3', projectName: 'Outro' }),
+      { ...makeAgent({ id: 'a5', name: 'Sub', status: 'working', statusSince: now - 500, projectId: 'p1', projectName: 'API', provider: 'omp' }), parentId: 'a1' } as AgentSnapshot,
     ];
 
-    expect(computeTopCounters(agents)).toEqual({ rooms: 2, agents: 3, working: 1, shells: 1, attention: 2 });
+    expect(computeTopCounters(agents)).toEqual({ rooms: 2, agents: 4, working: 2, shells: 1, attention: 2, subagents: 1 });
 
     const queue = buildAttentionQueue(agents, now);
     expect(queue.map((i) => `${i.agentId}:${i.kind}`)).toEqual(['a3:approval', 'a2:waiting', 'a1:long_shell']);
+
+    const projects = buildProjectSummaries(agents);
+    expect(projects.map((p) => p.name)).toEqual(['Web', 'API']);
+    expect(projects[0]).toMatchObject({ total: 2, attention: 2, working: 1 });
+    expect(projects[1]).toMatchObject({ total: 2, shells: 1, working: 1, subagents: 1 });
+
+    expect(summarizeProviders(agents).map((p) => `${p.label}:${p.count}:${p.subagents}`)).toEqual(['Claude Code:3:0', 'OMP:1:1']);
   });
 
   it('gera eventos de atividade e notificações apenas em transições reais', () => {

@@ -4,11 +4,13 @@
  * Não escreve nada e não chama o Codex. Sem `talk`, declara só `observe`; com `talk`, declara
  * também o que a entrega de instruções (deliver.ts) consegue fazer por cada sessão.
  */
+import { amount } from '../history/usage.ts';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { AgentStatus } from '@aioffice3/protocol';
 import { clip, oneLine } from '../redact.ts';
 import { BUSY_STALE_MS, DONE_FOR_MS, type SessionAdapterOptions } from './claude-code.ts';
+import { detectGitHubResult, githubCallOf } from './github.ts';
 import { sessionFinder, type SessionFile } from './files.ts';
 import { projectOf, shortPath } from './project.ts';
 import { newTail, readHead, readNewLines, type Tail } from './tail.ts';
@@ -23,6 +25,7 @@ const HEAD_BYTES = 16 * 1024;
 const TEXT_MAX = 6000;
 
 interface Session {
+  usage?: import('../history/usage.ts').Usage;
   id: string;
   sessionId: string;
   tail: Tail;
@@ -35,6 +38,8 @@ interface Session {
   /** Pedido de aprovação em aberto. */
   ask?: string;
   mtime: number;
+  /** Ao trocar de formato, um comando pode vir no registro antigo e no atual. */
+  commandIds: Set<string>;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -67,6 +72,11 @@ function apply(session: Session, line: string, emit: Emit): void {
   const send = (event: Omit<NewEvent, 'at'>): void => emit(session.id, { ...event, at });
   const kind = str(payload.type);
 
+  if (kind === 'token_count') {
+    const u = obj(obj(payload.info)?.total_token_usage);
+    if (u) session.usage = { tokensIn: amount(u.input_tokens), tokensOut: amount(u.output_tokens) };
+    return;
+  }
   if (kind === 'task_started') {
     session.seen = true;
     session.phase = 'busy';
@@ -93,9 +103,16 @@ function apply(session: Session, line: string, emit: Emit): void {
     send({ kind: 'approval.requested', text: session.ask });
     return;
   }
-  if (kind !== 'item_completed') return;
-  const item = obj(payload.item);
+  const item: Record<string, unknown> | undefined = kind === 'exec_command_end'
+    ? { ...payload, type: 'CommandExecution', id: payload.call_id }
+    : kind === 'item_completed' ? obj(payload.item) : undefined;
   if (!item) return;
+  if (item.type === 'CommandExecution' && str(item.id)) {
+    const id = str(item.id);
+    if (session.commandIds.has(id)) return;
+    session.commandIds.add(id);
+    if (session.commandIds.size > 512) session.commandIds.delete(session.commandIds.values().next().value!);
+  }
   session.seen = true;
   session.lastAt = at;
   session.ask = undefined;
@@ -116,7 +133,16 @@ function apply(session: Session, line: string, emit: Emit): void {
       const duration = obj(item.duration);
       const ms = duration ? Math.round(Number(duration.secs ?? 0) * 1000 + Number(duration.nanos ?? 0) / 1e6) : undefined;
       if (typeof item.cwd === 'string' && item.cwd && !session.cwd) session.cwd = item.cwd;
-      send({ kind: 'terminal', text: clip(`$ ${command}`, 1200), tool: { name: 'Terminal', ok: item.exit_code === 0, ...(ms !== undefined && Number.isFinite(ms) ? { durationMs: ms } : {}) } });
+      const script = Array.isArray(item.command) && ['-c', '-lc'].includes(str(item.command.at(-2)))
+        ? str(item.command.at(-1)) : command;
+      const confirmed = typeof item.exit_code === 'number' && item.status !== 'declined' && item.status !== 'cancelled';
+      const call = confirmed && githubCallOf('Bash', { command: script });
+      const output = str(item.aggregated_output) || str(item.formatted_output) || str(item.output) || str(item.stdout);
+      const github = call && detectGitHubResult(call, {
+        content: item.exit_code === 0 ? output : 'Exit code ' + item.exit_code + '\n' + output,
+        isError: item.exit_code !== 0, tur: {},
+      });
+      send({ kind: 'terminal', ...(github ? { github } : {}), text: clip(`$ ${command}`, 1200), tool: { name: 'Terminal', ...(confirmed ? { ok: item.exit_code === 0 } : {}), ...(ms !== undefined && Number.isFinite(ms) ? { durationMs: ms } : {}) } });
       session.doing = 'Rodando comandos no terminal';
       break;
     }
@@ -166,11 +192,11 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
 
   const track = (found: SessionFile): Session => {
     let session = sessions.get(found.file);
-    if (!session) {
+    if (!session || found.size < session.tail.offset) {
       const name = basename(found.file, '.jsonl');
       const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.exec(name)?.[0] ?? name;
       session = {
-        id: codexAgentId(uuid),
+        id: codexAgentId(uuid), commandIds: new Set(),
         sessionId: uuid, tail: newTail(found.file), cwd: cwdFromHead(found.file), seen: false, phase: 'none', lastAt: found.mtime, mtime: found.mtime,
       };
       sessions.set(found.file, session);
@@ -182,7 +208,7 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
     name: 'codex',
     available: () => existsSync(options.dir),
     poll(now, emit) {
-      const found = finder.recent(now, now - options.recentMs, options.max);
+      const found = options.only ? [options.only] : finder.recent(now, now - options.recentMs, options.max);
       const live = new Set(found.map((f) => f.file));
       for (const file of sessions.keys()) if (!live.has(file)) sessions.delete(file);
       const out: SourceAgent[] = [];
@@ -221,7 +247,7 @@ export function codexAdapter(options: SessionAdapterOptions): Adapter {
           capabilities: !reachable ? ['observe'] : origin ? ['observe', 'send_when_idle', 'queue_next_turn', 'interrupt'] : ['observe', 'send_when_idle', 'queue_next_turn'],
           ...(reachable ? { delivery: { via: origin ? 'direct' as const : 'copy' as const, access } } : {}),
           ...(origin ? { continues: codexAgentId(origin) } : {}),
-          activeAt: session.mtime,
+          activeAt: session.mtime, ...(session.usage ? { usage: session.usage } : {}),
         });
       }
       return out;

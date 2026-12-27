@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentSnapshot } from '@aioffice3/protocol';
-import { availableProviders, groupAndFilterAgents, moveInOrder, normalizeText } from './list-model.ts';
+import { availableAccounts, availableProviders, groupAndFilterAgents, moveBeforeInOrder, moveInOrder, normalizeText } from './list-model.ts';
 
 function sampleAgent(partial: Partial<AgentSnapshot> & Pick<AgentSnapshot, 'id' | 'name'>): AgentSnapshot {
   const provider = partial.provider ?? 'claude-code';
@@ -52,5 +52,34 @@ describe('list-model', () => {
     expect(ordered[1].agents.map((a) => a.id)).toEqual(['a2', 'a1']);
 
     expect(moveInOrder(['p-app', 'p-site'], 'p-site', -1, ['p-app', 'p-site'])).toEqual(['p-site', 'p-app']);
+    expect(moveBeforeInOrder(['a', 'b', 'c'], 'c', 'a', ['a', 'b', 'c'])).toEqual(['c', 'a', 'b']);
+  });
+
+  it('calcula a distribuição de estados por projeto para a barra de andamento', () => {
+    const rich: AgentSnapshot[] = [
+      sampleAgent({ id: 'r1', name: 'A', status: 'waiting_user', projectId: 'p', projectName: 'Core' }),
+      sampleAgent({ id: 'r2', name: 'B', status: 'working', projectId: 'p', projectName: 'Core' }),
+      sampleAgent({ id: 'r3', name: 'C', status: 'shell', projectId: 'p', projectName: 'Core' }),
+      sampleAgent({ id: 'r4', name: 'D', status: 'done', projectId: 'p', projectName: 'Core' }),
+      sampleAgent({ id: 'r5', name: 'E', status: 'idle', projectId: 'p', projectName: 'Core' }),
+    ];
+    const [group] = groupAndFilterAgents(rich, { query: '', provider: 'all', status: 'all' });
+    expect(group).toMatchObject({ attention: 1, working: 1, shells: 1, done: 1, idle: 1 });
+  });
+
+  it('filtra por conta e aninha subagentes logo abaixo do agente pai', () => {
+    const withSub: AgentSnapshot[] = [
+      sampleAgent({ id: 'p1', name: 'Pai', status: 'idle', projectId: 'proj', projectName: 'Core', key: { provider: 'claude-code', account: 'pessoal', agent: 'p1', session: 'p1' } }),
+      sampleAgent({ id: 'other', name: 'Outro', status: 'working', projectId: 'proj', projectName: 'Core', key: { provider: 'claude-code', account: 'trabalho', agent: 'other', session: 'other' } }),
+      { ...sampleAgent({ id: 's1', name: 'Filho', status: 'working', projectId: 'proj', projectName: 'Core', key: { provider: 'claude-code', account: 'pessoal', agent: 's1', session: 's1' } }), parentId: 'p1' } as AgentSnapshot,
+    ];
+
+    expect(availableAccounts(withSub)).toEqual(['pessoal', 'trabalho']);
+    const grouped = groupAndFilterAgents(withSub, { query: '', provider: 'all', account: 'all', status: 'all' });
+    expect(grouped[0].subagents).toBe(1);
+    expect(grouped[0].agents.map((a) => a.id)).toEqual(['other', 'p1', 's1']);
+
+    const onlyPessoal = groupAndFilterAgents(withSub, { query: '', provider: 'all', account: 'pessoal', status: 'all' });
+    expect(onlyPessoal[0].agents.map((a) => a.id)).toEqual(['p1', 's1']);
   });
 });

@@ -92,7 +92,7 @@ async function boot(): Promise<void> {
     onQuotaPick: () => quotasUi?.open(),
     onCharacters: () => people?.open(),
     coins: (id) => wallets.coins(id),
-    onMatch: (winner, loser, bet) => { const paid = wallets.match(winner, loser, bet, Date.now()); people?.refresh(); return paid; },
+    onMatch: (winner, loser, bet, what) => { const paid = wallets.match(winner, loser, bet, Date.now(), what); people?.refresh(); return paid; },
   };
 
   let editor: EditorHandle;
@@ -131,6 +131,10 @@ async function boot(): Promise<void> {
       return here.portrait?.(seed, mine ? undefined : character, mine?.parts) ?? null;
     } : undefined,
     terminal: terminal ?? undefined,
+    social: {
+      wallet: (id) => wallets.get(id),
+      openCharacter: (id) => people?.open(id),
+    },
     place: {
       of(agentId) {
         const at = tower.placements().get(agentId);
@@ -179,14 +183,24 @@ async function boot(): Promise<void> {
   // O botão da barra também avisa quando há versão nova. No navegador ele mostra só a versão.
   mountAbout({ slot: editor.topSlot, link: api.link, hubVersion: api.hubVersion });
 
-  // Operação diária da tela: fila de atenção, contadores no topo, Atividade ao vivo, avisos e Ajuda (?).
+  // Operação diária da tela: fila de atenção, central por projeto, Histórico/Meu dia/Replay, Configurações, Atividade ao vivo, avisos e Ajuda (?).
+  let replayAgents: EditorAgent[] | null = null;
   mountWorkspaceUi({
     source,
     slot: editor.topSlot,
     link: api.link,
+    desktop: desktopBridge(),
+    floorRooms: () => tower.doc().floors.find((f) => f.officeId === tower.floorId())?.rooms ?? [],
     onOpenAgent: (id) => panel?.open(id),
     onFocusAgent: (id) => here.focusAgent(id),
     onOpenSearch: () => panel?.openSearch(),
+    onOpenCharacters: () => people?.open(),
+    renderSceneSettings: here.renderSettings,
+    onReplayAgents: (agents) => {
+      replayAgents = agents;
+      if (agents !== null) here.setAgents(agents);
+      else pushAgents();
+    },
   });
 
   // Cada andar só recebe os agentes que estão nele, já com a sala de cada um.
@@ -195,10 +209,14 @@ async function boot(): Promise<void> {
   let directoryKey = '';
   const pushAgents = (): void => {
     const floorId = tower.floorId(), at = tower.placements();
-    here.setAgents(source.list().filter((a) => a.status !== 'offline' && (at.get(a.id)?.floorId ?? floorId) === floorId).map((a): EditorAgent => ({
-      id: a.id, name: a.name, seed: a.appearanceSeed, parts: a.parts, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
-      roomId: at.get(a.id)?.roomId,
-    })));
+    if (replayAgents !== null) {
+      here.setAgents(replayAgents);
+    } else {
+      here.setAgents(source.list().filter((a) => a.status !== 'offline' && (at.get(a.id)?.floorId ?? floorId) === floorId).map((a): EditorAgent => ({
+        id: a.id, name: a.name, seed: a.appearanceSeed, parts: a.parts, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,
+        roomId: at.get(a.id)?.roomId, parentId: a.parentId, activityKind: a.activityKind, lastCommand: a.lastCommand, githubEvent: a.githubEvent,
+      })));
+    }
     const tags = roomTags(tower.doc(), floorId, tower.stats()), nextTags = JSON.stringify([floorId, tags]);
     if (nextTags !== tagsKey) {
       tagsKey = nextTags;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QuotaAccount } from '@aioffice3/protocol';
-import { ageWords, leftOf, levelOf, quotaAlerts, quotaCards, quotaSummary, resetWords, span, wallPages } from './quotas.ts';
+import { ageWords, leftOf, levelOf, quotaAlerts, quotaCards, quotaSummary, quotaTopChips, resetWords, span, wallPages } from './quotas.ts';
 
 const NOW = Date.UTC(2027, 0, 15, 8, 0, 0); // sexta-feira
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -144,4 +144,21 @@ it('distingue ciclo mensal do Go de um limite de 30 dias', () => {
     { kind: 'billing', usedPercent: 91 }, { kind: 'week', usedPercent: 47 },
   ] })], NOW);
   expect(card?.tight).toMatchObject({ label: 'Ciclo mensal', perModel: false, left: 9, level: 'critical' });
+});
+
+it('monta chips separados por conta para o topo priorizando provedores distintos sem somar contas', () => {
+  const cards = quotaCards([
+    account({ id: 'c1', provider: 'claude-code', label: 'Claude Pessoal', windows: [{ kind: 'session', usedPercent: 38 }] }),
+    account({ id: 'c2', provider: 'omp', label: 'OMP · Codex #2', windows: [{ kind: 'week', usedPercent: 85 }], state: 'stale', readAt: NOW - 45 * MIN }),
+    account({ id: 'c2b', provider: 'omp', label: 'OMP · Codex #1', windows: [{ kind: 'week', usedPercent: 80 }], state: 'stale', readAt: NOW - 45 * MIN }),
+    account({ id: 'c3', provider: 'antigravity', label: 'Antigravity', windows: [{ kind: 'session', usedPercent: 100 }], exhausted: true }),
+    account({ id: 'c5', provider: 'omp', label: 'OMP Demo', demo: true, windows: [{ kind: 'session', usedPercent: 99 }] }),
+  ], NOW);
+  const top = quotaTopChips(cards, 3);
+  expect(top.overflow).toBe(1);
+  expect(top.chips.map((c) => `${c.shortLabel}:${c.text}:${c.level}`)).toEqual([
+    'Antigravity:0%:out',
+    'OMP #2:≤15%:low',
+    'Claude:62%:ok',
+  ]);
 });

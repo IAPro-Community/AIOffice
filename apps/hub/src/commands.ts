@@ -20,7 +20,7 @@ const DEMO_STEPS: [ReceiptState, number][] = [['queued', 600], ['delivered', 150
 const DEMO_NOTE = 'Simulação: este é um agente de demonstração. Nenhuma sessão real recebeu a instrução.';
 
 const NO_ROUTE = 'A central ainda não tem um caminho seguro para entregar instruções a este agente.';
-const PROVIDER_WORDS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
+const PROVIDER_WORDS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', omp: 'OMP', antigravity: 'Antigravity' };
 
 export interface Commands {
   /** Valida e registra. Erro de formato vira HttpError 400; recusa por regra vira recibo `rejected`. */

@@ -11,7 +11,7 @@ export function dutyOf(status: string): Duty | null {
   return status === 'waiting_user' ? 'help' : 'roam';
 }
 
-export interface Seat { id: string; x: number; z: number; face: [number, number]; computer: boolean; /** Sala onde o assento está. */ room?: string }
+export interface Seat { id: string; x: number; z: number; face: [number, number]; computer: boolean; /** Sala onde o assento está. */ room?: string; /** Mesa com computador em frente. */ desk?: string }
 export interface Spot { x: number; z: number; face: [number, number] }
 
 /** Cadeiras viradas para uma mesa. As mesas com computador vêm primeiro. */
@@ -23,7 +23,8 @@ export function seatsOf(doc: OfficeScene): Seat[] {
     const table = doc.items.find((o) => CATALOG[o.catalogId].table && overlaps(rectOf(o), probe));
     if (!table) continue;
     const x = (r.x + r.w / 2) * HALF, z = (r.z + r.d / 2) * HALF;
-    seats.push({ id: it.id, x, z, face: f, computer: table.catalogId.startsWith('desk') && table.variant !== 'clean', room: roomAt(doc, x, z)?.id });
+    const computer = table.catalogId.startsWith('desk') && table.variant !== 'clean';
+    seats.push({ id: it.id, x, z, face: f, computer, room: roomAt(doc, x, z)?.id, ...(computer ? { desk: table.id } : {}) });
   }
   return seats.sort((a, b) => Number(b.computer) - Number(a.computer));
 }
@@ -31,12 +32,15 @@ export function seatsOf(doc: OfficeScene): Seat[] {
 /**
  * Quem já tem lugar continua nele; quem chega pega o primeiro livre. Sem lugar: fica fora do mapa.
  * Com `roomOf`, quem tem sala só usa assento dela, e escolhe antes de quem pode sentar em qualquer canto.
+ * Com `parentOf`, o subagente senta o mais perto possível de quem o chamou: ponha o pai antes dele em `ids`.
  */
-export function assignSeats(ids: readonly string[], seats: readonly Seat[], held: ReadonlyMap<string, string>, roomOf: (id: string) => string | undefined = () => undefined): Map<string, Seat> {
+export function assignSeats(ids: readonly string[], seats: readonly Seat[], held: ReadonlyMap<string, string>, roomOf: (id: string) => string | undefined = () => undefined, parentOf: (id: string) => string | undefined = () => undefined): Map<string, Seat> {
   const out = new Map<string, Seat>(), used = new Set<string>();
   const give = (id: string, ok: (s: Seat) => boolean): void => {
-    const room = roomOf(id), s = seats.find((k) => !used.has(k.id) && (!room || k.room === room) && ok(k));
-    if (s && !out.has(id)) { out.set(id, s); used.add(s.id); }
+    if (out.has(id)) return;
+    const room = roomOf(id), by = out.get(parentOf(id) ?? ''), free = seats.filter((k) => !used.has(k.id) && (!room || k.room === room) && ok(k)), far = (k: Seat): number => Number(!k.computer) * 100 + Math.hypot(k.x - by!.x, k.z - by!.z);
+    const s = by ? free.sort((a, b) => far(a) - far(b))[0] : free[0];
+    if (s) { out.set(id, s); used.add(s.id); }
   };
   for (const id of ids) give(id, (s) => s.id === held.get(id));
   for (const id of ids) if (roomOf(id)) give(id, () => true);
@@ -246,7 +250,7 @@ export function mainRegions(doc: OfficeScene, map: WalkMap): Set<number> {
 }
 
 /** Lugar de pausa. Em `rest` o boneco para em (x, z) e senta em `sit`. */
-export interface Leisure extends Spot { id: string; kind: 'coffee' | 'play' | 'rest' | 'meet' | 'talk'; /** Lugar na fila da cafeteira, ou lado da dupla de conversa: `group:n`. */ group?: string; n?: number; sit?: { x: number; z: number }; room?: string; /** De frente para uma TV: dá para assistir ou jogar videogame. */ screen?: boolean }
+export interface Leisure extends Spot { id: string; kind: 'coffee' | 'play' | 'rest' | 'meet' | 'talk' | 'wash'; /** Lugar na fila da cafeteira, ou lado da dupla de conversa: `group:n`. */ group?: string; n?: number; sit?: { x: number; z: number }; room?: string; /** De frente para uma TV: dá para assistir ou jogar videogame. */ screen?: boolean; /** Só com companhia: ninguém joga pingue-pongue sozinho. */ duo?: boolean; /** Onde o corpo fica de verdade, encostado no móvel: a célula do chão para um pouco antes. */ close?: { x: number; z: number }; /** Bica da torneira. */ tap?: { x: number; z: number } }
 
 /** Até onde se enxerga a TV, em metros, e quanto ela pode ficar de lado (cosseno). */
 const TV_FAR = 5.5, TV_AIM = 0.8;
@@ -267,14 +271,14 @@ export function leisureSpots(doc: OfficeScene, map: WalkMap): Leisure[] {
   const out: Leisure[] = [], good = mainRegions(doc, map);
   // De onde se chega a pé. Vão fechado atrás de um móvel não serve; sala inteira sem porta, sim (lá o boneco aparece).
   const reach = (x: number, z: number, c: number | null): number | null => (c === null || good.has(map.region(c)) ? c : map.beside(x, z, good) ?? (map.open.filter((k) => map.region(k) === map.region(c)).length >= 12 ? c : null));
-  const add = (id: string, kind: 'play' | 'rest' | 'meet', x: number, z: number, face: [number, number], want: { x: number; z: number }, sit: boolean): void => {
+  const add = (id: string, kind: 'play' | 'rest' | 'meet' | 'wash', x: number, z: number, face: [number, number], want: { x: number; z: number }, sit: boolean, more: Partial<Leisure> = {}): void => {
     const c = map.nearest(want.x, want.z);
     if (c === null) return;
     const p = map.at(c);
     if (Math.hypot(p.x - want.x, p.z - want.z) > 0.8) return;
     const from = reach(want.x, want.z, c);
     const room = roomAt(doc, x, z)?.id;
-    if (from !== null) out.push({ id, kind, ...map.at(from), face, ...(sit ? { sit: { x, z } } : {}), room, ...(kind === 'rest' && tvAhead(doc, x, z, face, room) ? { screen: true } : {}) });
+    if (from !== null) out.push({ id, kind, ...map.at(from), face, ...(sit ? { sit: { x, z } } : {}), room, ...(kind === 'rest' && tvAhead(doc, x, z, face, room) ? { screen: true } : {}), ...more });
   };
   for (const it of doc.items) {
     const def = CATALOG[it.catalogId], r = rectOf(it), f = FACING[it.rot], cx = (r.x + r.w / 2) * HALF, cz = (r.z + r.d / 2) * HALF;
@@ -286,10 +290,14 @@ export function leisureSpots(doc: OfficeScene, map: WalkMap): Leisure[] {
         const o = (i - (def.rest - 1) / 2) * step, x = cx + Math.abs(f[1]) * o, z = cz + Math.abs(f[0]) * o;
         add(`${it.id}:${i}`, 'rest', x, z, f, { x: x + f[0] * (deep + 0.5), z: z + f[1] * (deep + 0.5) }, true);
       }
-    } else if (it.catalogId === 'arcade_cabinet') add(it.id, 'play', cx, cz, [-f[0] || 0, -f[1] || 0], { x: cx + f[0] * (deep + 0.5), z: cz + f[1] * (deep + 0.5) }, false);
-    else if (it.catalogId === 'pingpong_table') for (const k of [1, -1]) {
+    } else if (it.catalogId === 'arcade_cabinet') add(it.id, 'play', cx, cz, [-f[0] || 0, -f[1] || 0], { x: cx + f[0] * (deep + 0.5), z: cz + f[1] * (deep + 0.5) }, false, { close: { x: cx + f[0] * 0.66, z: cz + f[1] * 0.66 } });
+    else if (it.catalogId === 'kitchen_sink') {
+      // A cuba fica um pouco para o lado: é na frente dela que se lava a mão.
+      const at = (side: number, front: number): { x: number; z: number } => ({ x: cx + f[1] * side + f[0] * front, z: cz - f[0] * side + f[1] * front });
+      add(it.id, 'wash', cx, cz, [-f[0] || 0, -f[1] || 0], at(0.1, deep + 0.5), false, { close: at(0.1, 0.7), tap: at(0.1, -0.1) });
+    } else if (it.catalogId === 'pingpong_table') for (const k of [1, -1]) {
       const ux = r.w >= r.d ? k : 0, uz = r.w >= r.d ? 0 : k, half = (Math.max(r.w, r.d) * HALF) / 2 + 0.5;
-      add(`${it.id}:${k}`, 'play', cx, cz, [-ux || 0, -uz || 0], { x: cx + ux * half, z: cz + uz * half }, false);
+      add(`${it.id}:${k}`, 'play', cx, cz, [-ux || 0, -uz || 0], { x: cx + ux * half, z: cz + uz * half }, false, { duo: true, close: { x: cx + ux * 1.68, z: cz + uz * 1.68 } });
     }
   }
   const meeting = new Set((doc.rooms ?? []).filter((r) => r.role === 'meeting').map((r) => r.id));

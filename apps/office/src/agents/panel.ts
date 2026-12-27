@@ -16,15 +16,22 @@ import { FINAL_RECEIPT_STATES, type AgentApproval, type AgentSnapshot, type Comm
 import type { AgentsSource, QueuedInstruction } from '../app/contracts.ts';
 import { advanceTrail, emptyTrail, liveStepTitle, liveView, type LiveTrail } from './live.ts';
 import {
-  availableProviders, groupAndFilterAgents, loadAgentOrder, loadRoomOrder, moveInOrder, saveAgentOrder, saveRoomOrder,
+  availableAccounts, availableProviders, groupAndFilterAgents, loadAgentOrder, loadRoomOrder, moveBeforeInOrder, moveInOrder, saveAgentOrder, saveRoomOrder,
   type StatusFilter,
 } from './list-model.ts';
 import { loadTemplates, removeTemplate, resetTemplates, saveTemplates, upsertTemplate, type WorkflowTemplate } from './templates.ts';
+import { bondBetween, personaFor, TRAITS, type Bond } from '../social/persona.ts';
+import { TURN_REWARD, type Wallet } from '../social/wallet.ts';
 import {
   ACCESS_WORDS, FEED_FILTERS, FEED_FILTER_WORDS, RECEIPT_WORDS, STATUS_WORDS,
-  accessWords, approvalDeadline, approvalTitle, canInterrupt, clock, inFeedFilter, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend,
+  accessWords, approvalDeadline, approvalTitle, canInterrupt, clock, destinationBadge, inFeedFilter, parentIdOf, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend,
   type FeedFilter, type QuickOrder, type SendOption,
 } from './words.ts';
+
+export interface AgentSocial {
+  wallet(agentId: string): Wallet | undefined;
+  openCharacter(agentId: string): void;
+}
 
 export interface AgentPanelOptions {
   source: AgentsSource;
@@ -37,6 +44,8 @@ export interface AgentPanelOptions {
   place?: AgentPlaces;
   /** Terminal interativo. Ausente ou desligado: o painel não oferece. */
   terminal?: AgentTerminal;
+  /** Personagem, personalidade, carteira e relações dentro da gaveta (D14). */
+  social?: AgentSocial;
 }
 
 export interface AgentTerminal {
@@ -123,6 +132,8 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   let optionsKey = '';
   let stopArmed = 0;
   let placeKey = '';
+  let socialKey = '';
+  let socialOpen = false;
   let access: InstructionAccess = 'talk';
   let routeOpen = false;
   /** Conversa que responde à última instrução, quando não é a que está aberta. */
@@ -146,6 +157,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const storage = typeof localStorage !== 'undefined' ? localStorage : null;
   let listQuery = '';
   let listProvider = 'all';
+  let listAccount = 'all';
   let listStatus: StatusFilter = 'all';
   let roomOrder: string[] = loadRoomOrder(storage);
   let agentOrder: Record<string, string[]> = loadAgentOrder(storage);
@@ -192,6 +204,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const sessTitle = el('div', { class: 'ag-title' });
   const sessInfo = el('div', { class: 'ag-info' });
   const sessPlace = el('div', { class: 'ag-place', hidden: true });
+  const sessSocial = el('div', { class: 'ag-social-wrap', hidden: true });
   const search = el('input', { type: 'search', class: 'ag-search', placeholder: 'Buscar nesta conversa', 'aria-label': 'Buscar nesta conversa', oninput: () => applyFilter() });
   const counter = el('span', { class: 'ag-count', 'aria-live': 'polite' });
   const filterRow = el('div', { class: 'ag-filter', role: 'group', 'aria-label': 'O que mostrar da conversa' },
@@ -201,6 +214,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const empty = el('p', { class: 'ag-empty' }, 'Carregando a conversa…');
   const liveBox = el('section', { class: 'ag-live', 'aria-label': 'O que o agente está fazendo agora', hidden: true });
   const refBox = el('div', { class: 'ag-ref', hidden: true });
+  const destBox = el('div', { class: 'ag-dest', hidden: true });
   const chips = el('div', { class: 'ag-chips', role: 'group', 'aria-label': 'Pedidos prontos', hidden: true });
   const tplBox = el('section', { class: 'ag-tpl-box', 'aria-label': 'Modelos de fluxo', hidden: true });
   const input = el('textarea', { class: 'ag-input', rows: 2, maxlength: TEXT_MAX, placeholder: 'Escreva o que você quer deste agente (Ctrl+Enter envia)', 'aria-label': 'Instrução para o agente' });
@@ -211,7 +225,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const why = el('p', { class: 'ag-why' });
   const problem = el('p', { class: 'ag-problem', role: 'alert', hidden: true });
   const receipts = el('div', { class: 'ag-receipts', 'aria-live': 'polite' });
-  const composer = el('footer', { class: 'ag-composer' }, refBox, chips, tplBox, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
+  const composer = el('footer', { class: 'ag-composer' }, refBox, destBox, chips, tplBox, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
@@ -223,6 +237,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     el('header', { class: 'ag-head' }, el('button', { type: 'button', class: 'ag-back', 'aria-label': 'Voltar para a lista de agentes', onclick: () => showList() }, '‹'), sessTitle, closeBtn()),
     sessInfo,
     sessPlace,
+    sessSocial,
     el('div', { class: 'ag-tools' }, filterRow, search, counter),
     el('div', { class: 'ag-scroll' }, empty, feed, liveBox),
     approvalBox,
@@ -249,7 +264,9 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
 
   function renderListFilters(allAgents: readonly AgentSnapshot[]): void {
     const providers = availableProviders(allAgents);
+    const accounts = availableAccounts(allAgents);
     if (listProvider !== 'all' && !providers.includes(listProvider)) listProvider = 'all';
+    if (listAccount !== 'all' && !accounts.includes(listAccount)) listAccount = 'all';
     const statusChoices: { key: StatusFilter; label: string }[] = [
       { key: 'all', label: 'Todos' },
       { key: 'attention', label: 'Precisam' },
@@ -269,6 +286,12 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
         'aria-pressed': String(listProvider === p),
         onclick: () => { listProvider = listProvider === p ? 'all' : p; renderList(); },
       }, providerName(p))) : []),
+      ...(accounts.length > 1 ? accounts.map((acc) => el('button', {
+        type: 'button',
+        class: 'ag-pill ag-pill-acc',
+        'aria-pressed': String(listAccount === acc),
+        onclick: () => { listAccount = listAccount === acc ? 'all' : acc; renderList(); },
+      }, `Conta: ${acc}`)) : []),
     ];
     listFiltersBar.replaceChildren(...buttons);
   }
@@ -286,7 +309,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     }
     const groups = groupAndFilterAgents(
       allAgents,
-      { query: listQuery, provider: listProvider, status: listStatus },
+      { query: listQuery, provider: listProvider, account: listAccount, status: listStatus },
       {
         placeLabelOf: (id) => options.place?.of(id)?.label,
         roomOrder,
@@ -300,7 +323,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
           el('button', {
             type: 'button',
             class: 'ag-pill',
-            onclick: () => { listQuery = ''; listSearch.value = ''; listProvider = 'all'; listStatus = 'all'; renderList(); },
+            onclick: () => { listQuery = ''; listSearch.value = ''; listProvider = 'all'; listAccount = 'all'; listStatus = 'all'; renderList(); },
           }, 'Limpar filtros'),
         ),
       );
@@ -314,35 +337,134 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
       saveRoomOrder(storage, roomOrder);
       renderList();
     };
+    const dropProject = (draggedKey: string, targetKey: string): void => {
+      if (!draggedKey || draggedKey === targetKey) return;
+      roomOrder = moveBeforeInOrder(roomOrder, draggedKey, targetKey, groupKeys);
+      saveRoomOrder(storage, roomOrder);
+      renderList();
+    };
     const moveAgentInProject = (groupKey: string, agentId: string, delta: -1 | 1, ids: readonly string[]): void => {
       const nextIds = moveInOrder(agentOrder[groupKey] ?? [], agentId, delta, ids);
       agentOrder = { ...agentOrder, [groupKey]: nextIds };
       saveAgentOrder(storage, agentOrder);
       renderList();
     };
+    const dropAgentInProject = (groupKey: string, draggedId: string, targetId: string, ids: readonly string[]): void => {
+      if (!draggedId || draggedId === targetId) return;
+      const nextIds = moveBeforeInOrder(agentOrder[groupKey] ?? [], draggedId, targetId, ids);
+      agentOrder = { ...agentOrder, [groupKey]: nextIds };
+      saveAgentOrder(storage, agentOrder);
+      renderList();
+    };
 
+    let dragRoomKey = '';
+    let dragAgent: { groupKey: string; agentId: string } | null = null;
+    const byId = new Map(allAgents.map((a) => [a.id, a]));
     listBody.replaceChildren(...groups.flatMap((group, gIdx) => {
       const agentIds = group.agents.map((a) => a.id);
-      return [
-        el('div', { class: 'ag-group-head' },
-          el('h3', { class: 'ag-group' }, group.name, el('span', { class: 'ag-group-count' }, String(group.agents.length))),
-          groups.length > 1 ? el('span', { class: 'ag-order-btns' },
-            el('button', { type: 'button', class: 'ag-ord', disabled: gIdx === 0, 'aria-label': `Subir projeto ${group.name}`, title: 'Subir projeto', onclick: () => moveProject(group.key, -1) }, '↑'),
-            el('button', { type: 'button', class: 'ag-ord', disabled: gIdx === groups.length - 1, 'aria-label': `Descer projeto ${group.name}`, title: 'Descer projeto', onclick: () => moveProject(group.key, 1) }, '↓'),
-          ) : null,
+      const total = Math.max(1, group.agents.length);
+      const pct = (n: number): string => `${Math.round((n / total) * 100)}%`;
+      const progParts = [
+        group.attention ? `${group.attention} atenção` : '',
+        group.working ? `${group.working} trab.` : '',
+        group.shells ? `${group.shells} cmd` : '',
+        group.done ? `${group.done} concl.` : '',
+        group.idle ? `${group.idle} ${group.idle === 1 ? 'livre' : 'livres'}` : '',
+      ].filter(Boolean);
+      const groupHead = el('div', {
+        class: 'ag-group-head',
+        draggable: groups.length > 1 ? 'true' : undefined,
+        title: groups.length > 1 ? 'Arraste para reordenar o projeto' : undefined,
+      },
+        el('h3', { class: 'ag-group' },
+          group.name,
+          el('span', { class: 'ag-group-count' }, String(group.agents.length)),
+          group.subagents ? el('span', { class: 'ag-group-subcount', title: `${group.subagents} ${group.subagents === 1 ? 'subagente' : 'subagentes'}` }, `+${group.subagents} sub`) : null,
         ),
-        ...group.agents.map((agent, aIdx) => el('div', { class: 'ag-row-wrap' },
-          el('button', { type: 'button', class: 'ag-row', 'data-agent': agent.id, onclick: () => openSession(agent.id) },
-            face(agent),
-            el('span', { class: 'ag-row-main' },
-              el('span', { class: 'ag-row-top' }, el('strong', {}, agent.name), chip(agent)),
-              el('span', { class: 'ag-row-sub' }, cut(agent.status === 'waiting_user' ? agent.waitingFor ?? 'Espera uma resposta sua.' : agent.activity ?? `${providerName(agent.provider)} · ${since(agent.statusSince)}`, 140)),
-              options.place?.of(agent.id) ? el('span', { class: 'ag-row-where' }, options.place.of(agent.id)?.label) : null)),
-          group.agents.length > 1 ? el('span', { class: 'ag-row-ord' },
-            el('button', { type: 'button', class: 'ag-ord', disabled: aIdx === 0, 'aria-label': `Subir ${agent.name}`, title: 'Subir na sala', onclick: () => moveAgentInProject(group.key, agent.id, -1, agentIds) }, '↑'),
-            el('button', { type: 'button', class: 'ag-ord', disabled: aIdx === group.agents.length - 1, 'aria-label': `Descer ${agent.name}`, title: 'Descer na sala', onclick: () => moveAgentInProject(group.key, agent.id, 1, agentIds) }, '↓'),
-          ) : null,
-        )),
+        groups.length > 1 ? el('span', { class: 'ag-order-btns' },
+          el('button', { type: 'button', class: 'ag-ord', disabled: gIdx === 0, 'aria-label': `Subir projeto ${group.name}`, title: 'Subir projeto', onclick: () => moveProject(group.key, -1) }, '↑'),
+          el('button', { type: 'button', class: 'ag-ord', disabled: gIdx === groups.length - 1, 'aria-label': `Descer projeto ${group.name}`, title: 'Descer projeto', onclick: () => moveProject(group.key, 1) }, '↓'),
+        ) : null,
+      );
+      if (groups.length > 1) {
+        groupHead.addEventListener('dragstart', (ev) => {
+          dragRoomKey = group.key;
+          dragAgent = null;
+          groupHead.classList.add('ag-dragging');
+          ev.dataTransfer?.setData('text/plain', `room:${group.key}`);
+        });
+        groupHead.addEventListener('dragend', () => { dragRoomKey = ''; groupHead.classList.remove('ag-dragging'); });
+        groupHead.addEventListener('dragover', (ev) => {
+          if (!dragRoomKey || dragRoomKey === group.key) return;
+          ev.preventDefault();
+          groupHead.classList.add('ag-drop-over');
+        });
+        groupHead.addEventListener('dragleave', () => groupHead.classList.remove('ag-drop-over'));
+        groupHead.addEventListener('drop', (ev) => {
+          ev.preventDefault();
+          groupHead.classList.remove('ag-drop-over');
+          if (dragRoomKey) dropProject(dragRoomKey, group.key);
+        });
+      }
+
+      const progressBar = el('div', { class: 'ag-group-prog', 'aria-label': `Andamento em ${group.name}: ${progParts.join(', ')}` },
+        el('div', { class: 'ag-prog-bar', 'aria-hidden': 'true' },
+          group.attention ? el('span', { class: 'ag-prog-seg ag-prog-attn', style: `width:${pct(group.attention)}` }) : null,
+          group.working ? el('span', { class: 'ag-prog-seg ag-prog-work', style: `width:${pct(group.working)}` }) : null,
+          group.shells ? el('span', { class: 'ag-prog-seg ag-prog-shell', style: `width:${pct(group.shells)}` }) : null,
+          group.done ? el('span', { class: 'ag-prog-seg ag-prog-done', style: `width:${pct(group.done)}` }) : null,
+          group.idle ? el('span', { class: 'ag-prog-seg ag-prog-idle', style: `width:${pct(group.idle)}` }) : null,
+        ),
+        progParts.length ? el('span', { class: 'ag-prog-txt' }, progParts.join(' · ')) : null,
+      );
+
+      return [
+        groupHead,
+        progressBar,
+        ...group.agents.map((agent, aIdx) => {
+          const pid = parentIdOf(agent);
+          const parent = pid ? byId.get(pid) : undefined;
+          const wrap = el('div', {
+            class: `ag-row-wrap${pid ? ' ag-row-subagent' : ''}`,
+            draggable: group.agents.length > 1 ? 'true' : undefined,
+          },
+            el('button', { type: 'button', class: 'ag-row', 'data-agent': agent.id, onclick: () => openSession(agent.id) },
+              face(agent),
+              el('span', { class: 'ag-row-main' },
+                el('span', { class: 'ag-row-top' },
+                  el('strong', {}, agent.name),
+                  pid ? el('span', { class: 'ag-sub-tag', title: parent ? `Subagente de ${parent.name}` : 'Subagente' }, 'Subagente') : null,
+                  chip(agent),
+                ),
+                el('span', { class: 'ag-row-sub' }, cut(agent.status === 'waiting_user' ? agent.waitingFor ?? 'Espera uma resposta sua.' : agent.activity ?? `${providerName(agent.provider)} · ${since(agent.statusSince)}`, 140)),
+                options.place?.of(agent.id) ? el('span', { class: 'ag-row-where' }, options.place.of(agent.id)?.label) : null)),
+            group.agents.length > 1 ? el('span', { class: 'ag-row-ord' },
+              el('button', { type: 'button', class: 'ag-ord', disabled: aIdx === 0, 'aria-label': `Subir ${agent.name}`, title: 'Subir na sala', onclick: () => moveAgentInProject(group.key, agent.id, -1, agentIds) }, '↑'),
+              el('button', { type: 'button', class: 'ag-ord', disabled: aIdx === group.agents.length - 1, 'aria-label': `Descer ${agent.name}`, title: 'Descer na sala', onclick: () => moveAgentInProject(group.key, agent.id, 1, agentIds) }, '↓'),
+            ) : null,
+          );
+          if (group.agents.length > 1) {
+            wrap.addEventListener('dragstart', (ev) => {
+              dragAgent = { groupKey: group.key, agentId: agent.id };
+              dragRoomKey = '';
+              wrap.classList.add('ag-dragging');
+              ev.dataTransfer?.setData('text/plain', `agent:${agent.id}`);
+            });
+            wrap.addEventListener('dragend', () => { dragAgent = null; wrap.classList.remove('ag-dragging'); });
+            wrap.addEventListener('dragover', (ev) => {
+              if (!dragAgent || dragAgent.groupKey !== group.key || dragAgent.agentId === agent.id) return;
+              ev.preventDefault();
+              wrap.classList.add('ag-drop-over');
+            });
+            wrap.addEventListener('dragleave', () => wrap.classList.remove('ag-drop-over'));
+            wrap.addEventListener('drop', (ev) => {
+              ev.preventDefault();
+              wrap.classList.remove('ag-drop-over');
+              if (dragAgent && dragAgent.groupKey === group.key) dropAgentInProject(group.key, dragAgent.agentId, agent.id, agentIds);
+            });
+          }
+          return wrap;
+        }),
       ];
     }));
     listBody.scrollTop = y;
@@ -377,8 +499,110 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
         move));
   }
 
+  /** Seção "Personagem e Vida social" dentro da gaveta do agente (D14). */
+  function renderSocial(): void {
+    const social = options.social;
+    const agent = find(current);
+    if (!social || !agent || agent.status === 'offline') {
+      if (socialKey !== '') {
+        socialKey = '';
+        sessSocial.hidden = true;
+        sessSocial.replaceChildren();
+      }
+      return;
+    }
+    const wallet = social.wallet(agent.id);
+    const others = source.list().filter((o) => o.id !== agent.id && o.status !== 'offline');
+    const key = JSON.stringify([
+      agent.id,
+      agent.appearanceSeed,
+      socialOpen,
+      wallet?.coins ?? 0,
+      wallet?.wins ?? 0,
+      wallet?.losses ?? 0,
+      wallet?.ledger.length ?? 0,
+      wallet?.ledger[0]?.at ?? 0,
+      others.map((o) => [o.id, o.name, o.appearanceSeed]),
+    ]);
+    if (key === socialKey) return;
+    socialKey = key;
+    sessSocial.hidden = false;
+
+    const persona = personaFor(agent.appearanceSeed);
+    const coins = wallet?.coins ?? 0;
+    const coinText = `${coins} ${coins === 1 ? 'moeda' : 'moedas'}`;
+    const traitsSummary = persona.traits.map((t) => `${TRAITS[t].emoji} ${TRAITS[t].label}`).join(' · ');
+    const bondBlock = (kind: Bond): HTMLElement => {
+      const matches = others.filter((o) => bondBetween(agent.appearanceSeed, o.appearanceSeed) === kind);
+      return el('div', { class: 'ag-social-bond' },
+        el('span', { class: 'ag-social-k' }, kind === 'amizade' ? 'Amizades' : 'Rivalidades'),
+        matches.length
+          ? el('div', { class: 'ag-social-names' }, ...matches.map((o) => {
+            const score = wallet?.vs[o.id];
+            return el('button', {
+              type: 'button',
+              class: 'ag-pill',
+              onclick: () => openSession(o.id),
+            }, `${o.name}${score ? ` (${score[0]}×${score[1]})` : ''}`);
+          }))
+          : el('span', { class: 'ag-note' }, kind === 'amizade' ? 'Ninguém ainda.' : 'Paz total.'),
+      );
+    };
+    const games = wallet && wallet.wins + wallet.losses
+      ? `${wallet.wins}V · ${wallet.losses}D em jogos`
+      : `Sem partidas · +${TURN_REWARD} por tarefa`;
+
+    const details = el('details', {
+      class: 'ag-social',
+      open: socialOpen,
+      ontoggle: (event: Event) => {
+        socialOpen = (event.currentTarget as HTMLDetailsElement).open;
+      },
+    },
+    el('summary', { class: 'ag-social-sum' },
+      el('span', { class: 'ag-social-title' },
+        el('strong', {}, 'Vida social'),
+        el('span', { class: 'ag-social-pill' }, coinText),
+        el('span', { class: 'ag-social-traits' }, traitsSummary),
+      ),
+      el('button', {
+        type: 'button',
+        class: 'ag-jump ag-social-edit',
+        onclick: (event: Event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          social.openCharacter(agent.id);
+        },
+      }, 'Editar personagem'),
+    ),
+    el('div', { class: 'ag-social-body' },
+      el('div', { class: 'ag-social-sec' },
+        el('div', { class: 'ag-social-traits-full' }, ...persona.traits.map((t) =>
+          el('span', { class: 'ag-trait-chip', title: TRAITS[t].desc }, `${TRAITS[t].emoji} ${TRAITS[t].label}`),
+        )),
+        el('p', { class: 'ag-note' }, 'Bordão: ', el('q', {}, persona.catchphrase)),
+      ),
+      el('div', { class: 'ag-social-bonds' }, bondBlock('amizade'), bondBlock('rivalidade')),
+      el('div', { class: 'ag-social-sec' },
+        el('p', { class: 'ag-social-wallet' }, el('strong', {}, coinText), el('span', { class: 'ag-note' }, ` · ${games}`)),
+        wallet?.ledger.length
+          ? el('ul', { class: 'ag-social-ledger' }, ...wallet.ledger.slice(0, 5).map((entry) =>
+            el('li', {},
+              el('span', { class: 'ag-note' }, clock(entry.at)),
+              el('span', { class: 'ag-social-ltxt' }, entry.text),
+              el('strong', { class: entry.delta < 0 ? 'ag-neg' : entry.delta > 0 ? 'ag-pos' : '' }, entry.delta ? `${entry.delta > 0 ? '+' : '−'}${Math.abs(entry.delta)}` : '0'),
+            ),
+          ))
+          : null,
+      ),
+    ),
+    );
+    sessSocial.replaceChildren(details);
+  }
+
   function renderSessionHead(): void {
     renderPlace();
+    renderSocial();
     const agent = find(current);
     if (!agent) {
       sessTitle.replaceChildren(el('strong', {}, lastName || 'Agente'));
@@ -389,6 +613,14 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     sessTitle.replaceChildren(face(agent), el('span', { class: 'ag-title-text' }, el('strong', {}, agent.name), el('small', {}, `${providerName(agent.provider)}${agent.projectName ? ` · ${agent.projectName}` : ''} · ${since(agent.statusSince)}`)), chip(agent));
     const info: HTMLElement[] = [];
     if (agent.demo) info.push(el('p', { class: 'ag-note' }, 'Agente de demonstração: não há uma sessão real por trás dele.'));
+    const pid = parentIdOf(agent);
+    if (pid) {
+      const parent = find(pid);
+      info.push(el('p', { class: 'ag-note ag-linked' },
+        parent ? `Subagente delegado por ${parent.name}.` : 'Subagente em observação.',
+        parent ? el('button', { type: 'button', class: 'ag-jump', onclick: () => openSession(parent.id) }, 'Ver agente pai') : null,
+      ));
+    }
     // Conversa aberta pela central e o agente de que ela saiu: um aponta para o outro.
     if (agent.continues) {
       const origin = find(agent.continues);
@@ -612,9 +844,13 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     const canStop = !!agent && canInterrupt(agent);
     const levels: InstructionAccess[] = opts.length && agent?.delivery ? agent.delivery.access : [];
     const quick = opts.length && agent ? quickOrders(agent) : [];
-    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canStop}#${agent ? `${agent.status}#${agent.provider}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}#${templatesOpen}`;
+    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canStop}#${agent ? `${agent.status}#${agent.provider}#${parentIdOf(agent) ?? ''}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}#${templatesOpen}`;
     if (key === optionsKey && !force) return;
     optionsKey = key;
+    const dest = agent ? destinationBadge(agent) : null;
+    destBox.hidden = !dest;
+    destBox.className = dest ? `ag-dest ag-dest-${dest.tone}` : 'ag-dest';
+    destBox.textContent = dest ? dest.label : '';
     sessView.classList.toggle('ag-can-send', opts.length > 0);
     input.hidden = opts.length === 0;
     chips.hidden = opts.length === 0;
@@ -961,7 +1197,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
 
   function openSession(agentId: string, carry?: { sent: Sent[]; access: InstructionAccess }): void {
     current = agentId;
-    next = 0; lastSeq = 0; total = 0; retry = null; optionsKey = ''; stopArmed = 0; follow = null; approvalKey = '';
+    next = 0; lastSeq = 0; total = 0; retry = null; optionsKey = ''; stopArmed = 0; follow = null; approvalKey = ''; socialKey = ''; socialOpen = false;
     // Abrir um agente à mão começa do zero, no nível mais contido. Seguir a conversa que responde mantém os recibos.
     sent = carry?.sent ?? [];
     for (const entry of sent) entry.home = agentId;

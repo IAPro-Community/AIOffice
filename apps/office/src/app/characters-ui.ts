@@ -141,7 +141,7 @@ export function mountCharactersUi(options: CharactersUiOptions): CharactersUi {
       el('section', { class: 'ch-bonds' }, bond('amizade'), bond('rivalidade')),
       el('section', {}, el('h3', {}, 'Carteira'),
         el('p', { class: 'ch-money' }, el('strong', {}, coins(w?.coins ?? 0)), el('span', { class: 'ch-soft' }, games)),
-        el('p', { class: 'ch-soft' }, `São moedas de brincadeira. Cada pedido terminado paga ${TURN_REWARD}, e o jokenpô entre quem está livre faz elas trocarem de mãos.`),
+        el('p', { class: 'ch-soft' }, `São moedas de brincadeira. Cada pedido terminado paga ${TURN_REWARD}, e os jogos entre quem está livre (jokenpô, pingue-pongue e videogame) fazem elas trocarem de mãos.`),
         !!w?.ledger.length && el('h4', {}, 'Extrato'),
         !!w?.ledger.length && el('ul', { class: 'ch-ledger' }, ...w.ledger.slice(0, LEDGER_SHOWN).map((e) => el('li', {}, el('span', { class: 'ch-soft' }, when(e.at)), el('span', {}, e.text), el('b', { class: e.delta < 0 ? 'less' : e.delta ? 'more' : '' }, e.delta ? `${e.delta > 0 ? '+' : '−'}${Math.abs(e.delta)}` : '0'))))),
     ];

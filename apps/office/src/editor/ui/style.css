@@ -85,12 +85,19 @@
   .pause > div { max-width: 380px; display: grid; justify-items: center; gap: 8px; } .pause strong { font-size: 17px; } .pause p { margin: 0; color: var(--e-muted); line-height: 1.45; } .pause .btn { margin-top: 6px; }
   .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; isolation: isolate; } .labels[hidden] { display: none; }
   .labels button { position: absolute; left: 0; top: 0; max-width: 190px; display: grid; justify-items: center; gap: 2px; padding: 0 0 2px; border: 0; background: none; pointer-events: auto; will-change: transform; }
+  /* Sem espaço para o nome: some até a câmera chegar perto; clicar no boneco continua valendo. */
+  .labels button { transition: opacity .18s; } .labels button.packed:not(:focus-visible) { opacity: 0; pointer-events: none; }
   .labels .who { max-width: 100%; padding: 1px 7px; overflow: hidden; text-overflow: ellipsis; background: rgba(16,20,28,.9); border-radius: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; }
   .labels .who::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #8f9bb3; vertical-align: 1px; }
   .labels [data-status=working] .who::before { background: var(--e-ok); } .labels [data-status=shell] .who::before { background: #b69cff; } .labels [data-status=waiting_user] .who::before { background: #ffc145; } .labels [data-status=done] .who::before { background: var(--e-accent); }
   .labels .call { padding: 3px 9px; background: #ffc145; color: #2a1b00; border-radius: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
   .labels .does { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; background: #f6f8fc; color: #18202e; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; } .labels .does span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .labels canvas { flex: none; image-rendering: pixelated; } .labels .does canvas { max-height: 18px; width: auto !important; }
   .labels .mark { position: absolute; top: 100%; left: 50%; margin-left: 9px; pointer-events: none; }
+  .labels .mark.storm { position: static; margin: 1px 0 0; }
+  @media (max-width: 700px) { .labels button:not(.on, .over, .talking, :hover, :focus-visible) .does:has(canvas) span { display: none; } }
+  .labels .sub { margin-left: 6px; padding: 0 4px; background: #f2b33d; color: #2a2000; border-radius: 3px; font: 800 9.5px/14px system-ui; letter-spacing: .02em; }
+  .labels .mood { position: absolute; left: 0; top: 0; z-index: 2500; display: grid; justify-items: center; padding: 6px 16px 7px; border-radius: 7px; font-size: 16px; font-weight: 750; line-height: 1.2; white-space: nowrap; box-shadow: 0 3px 12px rgba(0,0,0,.35); } .labels .mood small { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 600; }
+  .labels .mood.party { background: #f6c445; color: #2b1d00; } .labels .mood.alarm { background: #b3202c; color: #fff; }
   .labels .coin { position: absolute; bottom: 100%; left: 50%; display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; background: #17452a; color: #c4f5d3; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; transform: translate(-50%, -3px); animation: ed3-coin 1.9s ease-out both; } .labels .coin.less { background: #56221f; color: #ffd3cd; }
   .labels.mute button:not(.on, .over, .talking, :hover, :focus-visible) .who { display: none; }
   .labels button:hover:not(.on) .who { background: #2b3447; } .labels .on .who { background: var(--e-accent); color: var(--e-ink); }

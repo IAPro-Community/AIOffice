@@ -180,7 +180,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
   app.onLift = () => options.onLiftPick?.();
   app.onQuota = () => options.onQuotaPick?.();
   app.agents.coinsOf = (id) => options.coins?.(id) ?? 0;
-  app.agents.onMatch = (winner, loser, bet) => options.onMatch?.(winner, loser, bet) ?? 0;
+  app.agents.onMatch = (winner, loser, bet, what) => options.onMatch?.(winner, loser, bet, what) ?? 0;
   app.agents.onCount = drawNote;
   small.addEventListener('change', () => { sheet = !small.matches; draw(); }, { signal });
   ed.addEventListener('dragover', (e) => e.preventDefault());
@@ -244,6 +244,54 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
     topSlot,
     navSlot,
     portrait,
+    renderSettings(box, section) {
+      const redraw = (focusKey = ''): void => {
+        if (section === 'season') {
+          box.replaceChildren(...seasonPage(app, () => {}, redraw).slice(1));
+        } else if (section === 'sound') {
+          box.replaceChildren(...soundPage(app, () => {}, redraw).slice(1));
+        } else {
+          const auto = app.habits.clock;
+          const radio = (k: string, label: string, on: boolean, onclick: () => void): HTMLElement =>
+            h('button', { type: 'button', role: 'radio', 'data-turn': k, 'aria-checked': String(on), onclick }, h('span', {}, label));
+          const flip = (k: string, label: string, on: boolean, onclick: () => void): HTMLElement =>
+            h('button', { type: 'button', role: 'switch', class: 'flip', 'data-turn': k, 'aria-checked': String(on), onclick }, h('span', {}, label), h('i', { 'aria-hidden': 'true' }));
+          const bubbleLabels: Record<Bubbles, string> = { important: 'Só importantes', all: 'Todos', none: 'Nenhum' };
+          const livelyLabels: Record<Liveliness, string> = { calm: 'Calma', normal: 'Normal', lively: 'Animada' };
+          box.replaceChildren(
+            h('div', { class: 'ws-scene-block' },
+              h('span', { class: 'ws-scene-lbl' }, 'Iluminação'),
+              h('div', { class: 'opts opts-4', role: 'radiogroup', 'aria-label': 'Iluminação da cena' },
+                radio('light-auto', 'Relógio', auto, () => { app.setHabits({ clock: true }); redraw('light-auto'); }),
+                ...TIMES.map(([t]) => radio(`light-${t}`, TIME_NAMES[t], !auto && app.doc.time === t, () => { app.pickTime(t); redraw(`light-${t}`); })),
+              ),
+            ),
+            h('div', { class: 'ws-scene-block' },
+              h('span', { class: 'ws-scene-lbl' }, 'Balões de atividade'),
+              h('div', { class: 'opts opts-3', role: 'radiogroup', 'aria-label': 'Balões de atividade' },
+                ...BUBBLES.map((b) => radio(`bub-${b}`, bubbleLabels[b], app.habits.bubbles === b, () => { app.setHabits({ bubbles: b }); redraw(`bub-${b}`); })),
+              ),
+            ),
+            h('div', { class: 'ws-scene-block' },
+              h('span', { class: 'ws-scene-lbl' }, 'Agitação da cena'),
+              h('div', { class: 'opts opts-3', role: 'radiogroup', 'aria-label': 'Agitação da cena' },
+                ...LIVELINESS.map((lv) => radio(`liv-${lv}`, livelyLabels[lv], app.habits.liveliness === lv, () => { app.setHabits({ liveliness: lv }); redraw(`liv-${lv}`); })),
+              ),
+            ),
+            flip('names', 'Mostrar nomes dos agentes', app.habits.names, () => { app.setHabits({ names: !app.habits.names }); redraw('names'); }),
+            flip('dim', 'Apagar luz de sala vazia', app.habits.dim, () => { app.setHabits({ dim: !app.habits.dim }); redraw('dim'); }),
+            flip('light-gfx', 'Visual leve (menos efeitos 3D)', app.stage.quality !== 'full', () => {
+              const nextLight = app.stage.quality === 'full';
+              app.stage.adapt = nextLight;
+              app.stage.setQuality(nextLight ? 'light' : 'full');
+              redraw('light-gfx');
+            }),
+          );
+        }
+        if (focusKey) box.querySelector<HTMLElement>(`[data-turn="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+      };
+      redraw();
+    },
     dispose() {
       app.flush(); ended.abort(); clearTimeout(toastTimer); clearTimeout(pauseTimer);
       app.plates.dispose(); app.agents.dispose(); app.stage.dispose(); ed.remove();

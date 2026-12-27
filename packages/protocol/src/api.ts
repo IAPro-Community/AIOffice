@@ -43,7 +43,7 @@ export const API = {
   /** PUT { id } -> { id } (404 se não existe) */
   activeOffice: '/api/active-office',
   /**
-   * GET -> BuildingRecord (404 se ainda não foi gravado)
+   * GET -> BuildingRecord | null (200, revisão 0 para rascunho da 2.x, null se vazio)
    * PUT SaveBuildingRequest -> BuildingMeta (409 + ApiError.revision se `baseRevision` não bate)
    */
   building: '/api/building',
@@ -98,7 +98,7 @@ export interface SaveOfficeRequest {
 }
 
 export interface BuildingMeta {
-  /** Começa em 1 e sobe 1 a cada gravação. */
+  /** 0 para rascunho. A primeira gravação gera a revisão 1. */
   revision: number;
   /** Epoch em ms. */
   updatedAt: number;

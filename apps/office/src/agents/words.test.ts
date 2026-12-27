@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentSnapshot, AgentStatus, Capability } from '@aioffice3/protocol';
-import { ACCESS_WORDS, accessWords, approvalDeadline, approvalTitle, canInterrupt, inFeedFilter, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend } from './words.ts';
+import { ACCESS_WORDS, accessWords, approvalDeadline, approvalTitle, canInterrupt, destinationBadge, inFeedFilter, parentIdOf, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend } from './words.ts';
 
 const agent = (status: AgentStatus, capabilities: Capability[]): AgentSnapshot => ({
   id: 'a1', key: { provider: 'codex', account: 'x', agent: 'a', session: 's' }, name: 'Teste', provider: 'codex',
@@ -117,5 +117,28 @@ describe('rodar comandos com aprovação', () => {
     expect(inFeedFilter('message.user', 'tools')).toBe(false);
     expect(inFeedFilter('approval.requested', 'talk') && inFeedFilter('approval.requested', 'tools')).toBe(true);
     expect(inFeedFilter('status', 'talk') || inFeedFilter('status', 'tools')).toBe(false);
+  });
+});
+
+describe('novos provedores, subagentes e destino explícito', () => {
+  it('traduz omp, antigravity e opencode', () => {
+    expect(providerName('omp')).toBe('OMP');
+    expect(providerName('antigravity')).toBe('Antigravity');
+    expect(providerName('opencode')).toBe('OpenCode');
+  });
+
+  it('identifica subagente e explica destino explícito antes do envio', () => {
+    const sub = { ...agent('working', ['observe']), provider: 'claude-code', parentId: 'pai-1' } as AgentSnapshot;
+    expect(parentIdOf(sub)).toBe('pai-1');
+    expect(destinationBadge(sub)).toEqual({ label: 'Subagente · somente observação', tone: 'observe' });
+    expect(whyNoSend(sub)).toContain('subagente');
+
+    const copy = { ...agent('idle', ['observe', 'send_when_idle']), delivery: { via: 'copy' as const, access: ['talk' as const] } };
+    expect(destinationBadge(copy)?.tone).toBe('copy');
+    const direct = { ...agent('idle', ['observe', 'send_when_idle']), delivery: { via: 'direct' as const, access: ['talk' as const] } };
+    expect(destinationBadge(direct)?.tone).toBe('direct');
+    const obs = { ...agent('idle', ['observe']), provider: 'omp' };
+    expect(destinationBadge(obs)).toEqual({ label: 'Somente observação (OMP)', tone: 'observe' });
+    expect(destinationBadge({ ...agent('idle', ['observe']), demo: true })).toBeNull();
   });
 });

@@ -4,7 +4,7 @@
  */
 import './quotas.css';
 import type { AgentSnapshot, QuotaAccount } from '@aioffice3/protocol';
-import { LEVEL_WORDS, ageWords, leftWords, quotaAlerts, quotaCards, quotaSummary, resetWords, wallPages, type QuotaBar, type QuotaCard, type QuotaLevel, type QuotasSource } from './quotas.ts';
+import { LEVEL_WORDS, ageWords, leftWords, quotaAlerts, quotaCards, quotaSummary, quotaTopChips, resetWords, wallPages, type QuotaBar, type QuotaCard, type QuotaLevel, type QuotasSource } from './quotas.ts';
 
 type Attr = string | number | boolean | undefined | ((event: Event) => void);
 type Child = Node | string | null | undefined | false;
@@ -48,10 +48,14 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
   let toastTimer = 0;
 
   const value = el('span', { class: 'qt-val' });
+  const strip = el('span', { class: 'qt-strip', hidden: true });
   const launcher = el('button', { type: 'button', class: 'qt-launch', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => (isOpen ? ui.close() : ui.open()) },
-    el('span', { class: 'qt-gauge', 'aria-hidden': 'true' }), el('span', { class: 'qt-word' }, 'Cotas'), value);
+    el('span', { class: 'qt-gauge', 'aria-hidden': 'true' }), el('span', { class: 'qt-word' }, 'Cotas'), value, strip);
   options.slot.append(launcher);
 
+  /** Quantas contas cabem ao lado do medidor sem empurrar os outros botões para fora da barra (medido com nomes e números no tamanho máximo). */
+  const roomForChips = (): number => (innerWidth >= 1880 ? 3 : innerWidth >= 1740 ? 2 : 1);
+  let chipRoom = roomForChips();
   let page = 0;
   const counter = el('strong', { 'aria-live': 'polite' });
   const move = (step: number) => {
@@ -144,12 +148,27 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
     options.onWall?.(visible, now);
     const cards = quotaCards(source.accounts(), now);
     const sum = quotaSummary(cards, now);
-    launcher.className = `qt-launch qt-${sum.level}`;
+    chipRoom = roomForChips();
+    const top = quotaTopChips(cards, chipRoom);
+    launcher.className = `qt-launch qt-${sum.level}${top.chips.length ? ' qt-has-strip' : ''}`;
     launcher.title = sum.title;
     launcher.setAttribute('aria-label', sum.title);
     // "resta 22%": a palavra some em janela estreita e fica o número.
     const words = source.loading() ? '…' : sum.text, rest = /^resta (.+)$/.exec(words);
     value.replaceChildren(...(rest ? [el('span', { class: 'qt-rest' }, 'resta '), rest[1]!] : [words]));
+    strip.hidden = source.loading() || top.chips.length === 0;
+    if (!strip.hidden) {
+      strip.replaceChildren(
+        ...top.chips.map((ch) =>
+          el('span', { class: `qt-mini qt-${ch.level}`, 'data-provider': ch.provider },
+            el('span', { class: 'qt-mini-dot', 'aria-hidden': 'true' }),
+            el('span', { class: 'qt-mini-name' }, ch.shortLabel),
+            el('span', { class: 'qt-mini-pct' }, ch.text),
+          ),
+        ),
+        ...(top.overflow > 0 ? [el('span', { class: 'qt-mini-more' }, `+${top.overflow}`)] : []),
+      );
+    }
 
     const next = quotaAlerts(seen, cards, now);
     // Enquanto a central não responde, não há retrato novo para comparar.
@@ -207,6 +226,7 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
 
   addEventListener('resize', () => {
     if (isOpen) position();
+    if (roomForChips() !== chipRoom) render();
   });
   source.subscribe(render);
   render();

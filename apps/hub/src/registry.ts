@@ -2,6 +2,8 @@
  * Junta os adaptadores numa lista só de agentes e guarda a linha do tempo de cada um.
  * É aqui que os segredos são ocultados: nada entra na memória da central sem passar por `redact`.
  */
+import { createHash } from 'node:crypto';
+import type { GitHubEventKind } from './agents/github.ts';
 import type { AgentApproval, AgentSnapshot, AgentStatus, AgentsResponse, TimelineEvent, TimelineResponse } from '@aioffice3/protocol';
 import { APPROVAL_PREVIEW_KEEP, APPROVAL_TEXT_KEEP, clip, oneLine, redact } from './redact.ts';
 import { hash32, type Adapter, type NewEvent, type SourceAgent } from './agents/types.ts';
@@ -9,6 +11,7 @@ import { hash32, type Adapter, type NewEvent, type SourceAgent } from './agents/
 export type DemoMode = 'auto' | 'always' | 'never';
 
 export interface RegistryOptions {
+  profile?: import('./previous-profile.ts').PreviousProfile;
   /** Adaptadores de agentes reais. */
   adapters: Adapter[];
   /** Elenco de demonstração; ausente = sem demonstração. */
@@ -24,6 +27,8 @@ export interface Registry {
   /** Lê as fontes de novo, se já passou o intervalo mínimo. */
   refresh(now: number): void;
   list(): AgentsResponse;
+  /** Só para métricas locais, sem expor o identificador da última resposta. */
+  usage?(id: string): SourceAgent['usage'];
   get(id: string): AgentSnapshot | undefined;
   /** `null` quando a central nunca viu este agente. */
   timeline(id: string, after: number, limit: number): TimelineResponse | null;
@@ -41,7 +46,34 @@ const TEXT_KEEP = 8000;
 /** Linha do tempo de quem saiu da lista some depois deste tempo. */
 const FORGET_AFTER_MS = 30 * 60_000;
 
-interface Log {
+type ActivityKind = 'think' | 'message' | 'read' | 'edit' | 'search' | 'shell' | 'delegate' | 'tool' | 'wait';
+interface SceneSignals {
+  parentId?: string;
+  githubEvent?: { seq: number; at: number; kind: GitHubEventKind };
+  activityKind?: ActivityKind;
+  lastCommand?: { seq: number; at: number; ok: boolean };
+}
+
+function activityOf(event: TimelineEvent): ActivityKind | undefined {
+  switch (event.kind) {
+    case 'terminal': return event.tool?.ok === undefined ? 'shell' : 'think';
+    case 'file.change': return 'edit';
+    case 'message.user':
+    case 'tool.result': return 'think';
+    case 'message.agent': return 'message';
+    case 'tool.call': {
+      const name = event.tool?.name ?? '';
+      if (name === 'Terminal') return 'shell';
+      if (/^(Subagente|task|agent)$/i.test(name)) return 'delegate';
+      if (/^(Ler arquivo|Abrir página|read|view_file|read_file)$/i.test(name)) return 'read';
+      if (/^(Editar arquivo|edit|write|write_to_file|replace_file_content)$/i.test(name)) return 'edit';
+      if (/^(Procurar|Buscar na web|grep|find|search|grep_search|find_by_name)$/i.test(name)) return 'search';
+      return 'tool';
+    }
+  }
+}
+
+interface Log extends SceneSignals {
   events: TimelineEvent[];
   lastSeq: number;
   seenAt: number;
@@ -49,7 +81,9 @@ interface Log {
 
 export function createRegistry(options: RegistryOptions): Registry {
   const minPoll = options.minPollMs ?? 1500;
+  const reported = new Map<string, { kind: GitHubEventKind; until: number }>();
   const logs = new Map<string, Log>();
+  const usage = new Map<string, NonNullable<SourceAgent['usage']>>();
   const known = new Map<string, { status: AgentStatus; since: number }>();
   let agents: AgentSnapshot[] = [];
   let signature = '';
@@ -69,7 +103,7 @@ export function createRegistry(options: RegistryOptions): Registry {
     return log;
   };
 
-  const append = (agentId: string, event: NewEvent): void => {
+  const append = (agentId: string, { github, ...event }: NewEvent): void => {
     const log = logOf(agentId);
     let hidden = false;
     const clean = (text: string): string => {
@@ -83,8 +117,24 @@ export function createRegistry(options: RegistryOptions): Registry {
     if (event.file) stored.file = { ...event.file, path: clean(event.file.path) };
     if (event.receipt?.reason !== undefined) stored.receipt = { ...event.receipt, reason: clean(event.receipt.reason) };
     if (hidden) stored.redacted = true;
+    log.activityKind = activityOf(stored) ?? log.activityKind;
+    if ((stored.kind === 'terminal' || stored.kind === 'tool.result') &&
+        stored.tool?.name === 'Terminal' && typeof stored.tool.ok === 'boolean') {
+      log.lastCommand = { seq: stored.seq, at: stored.at, ok: stored.tool.ok };
+    }
     log.events.push(stored);
     if (log.events.length > TIMELINE_KEEP) log.events.splice(0, log.events.length - TIMELINE_KEEP);
+    // Só eventos ao vivo. Uma cópia ou reabertura não aciona a cena de novo.
+    if (github && known.has(agentId) && stored.at <= clock && clock - stored.at <= 60_000) {
+      const project = agents.find(a => a.id === agentId)?.projectId;
+      if (!project) return;
+      const { kind, number, branch, repo, tag, workflow } = github;
+      const ci = kind.startsWith('ci_');
+      const key = createHash('sha256').update(JSON.stringify([project, ci ? 'ci' : kind, number, branch, repo, tag, workflow])).digest('hex');
+      if (reported.get(key)?.kind === kind) return;
+      reported.set(key, { kind, until: clock + (ci ? 60_000 : 12_000) });
+      log.githubEvent = { seq: stored.seq, at: stored.at, kind };
+    }
   };
 
   const short = (text: string | undefined, max: number): string | undefined => {
@@ -112,7 +162,7 @@ export function createRegistry(options: RegistryOptions): Registry {
     };
   };
 
-  const snapshot = (agent: SourceAgent, now: number): AgentSnapshot => {
+  const snapshot = (agent: SourceAgent, now: number): AgentSnapshot & SceneSignals => {
     const before = known.get(agent.id);
     let since = before?.since ?? agent.activeAt;
     if (before && before.status !== agent.status) {
@@ -124,6 +174,7 @@ export function createRegistry(options: RegistryOptions): Registry {
     const waitingFor = agent.status === 'waiting_user' ? short(agent.waitingFor, 400) : undefined;
     const approval = agent.status === 'waiting_user' && agent.approval ? approvalView(agent.approval) : undefined;
     const log = logOf(agent.id);
+    if (!before || (log.githubEvent && now - log.githubEvent.at > 60_000)) delete log.githubEvent;
     log.seenAt = now;
     return {
       id: agent.id,
@@ -134,6 +185,12 @@ export function createRegistry(options: RegistryOptions): Registry {
       ...(agent.projectName ? { projectName: short(agent.projectName, 100) } : {}),
       status: agent.status,
       statusSince: since,
+      ...(agent.parentId ? { parentId: agent.parentId } : {}),
+      ...(agent.status === 'shell' ? { activityKind: 'shell' as const }
+        : agent.status === 'waiting_user' ? { activityKind: 'wait' as const }
+        : agent.status === 'working' ? { activityKind: log.activityKind ?? 'think' } : {}),
+      ...(log.githubEvent ? { githubEvent: log.githubEvent } : {}),
+      ...(log.lastCommand ? { lastCommand: log.lastCommand } : {}),
       ...(activity ? { activity } : {}),
       ...(waitingFor ? { waitingFor } : {}),
       ...(approval ? { approval } : {}),
@@ -152,6 +209,7 @@ export function createRegistry(options: RegistryOptions): Registry {
       if (now - polledAt < minPoll) return;
       polledAt = now;
       clock = now;
+      for (const [key, { until }] of reported) if (until <= now) reported.delete(key);
       const nextCounts: Record<string, number> = {};
       let real: SourceAgent[] = [];
       for (const adapter of options.adapters) {
@@ -164,8 +222,12 @@ export function createRegistry(options: RegistryOptions): Registry {
         nextCounts[adapter.name] = found.length;
         real.push(...found);
       }
+      if (options.profile) real = options.profile.identify(real);
       real.sort((a, b) => b.activeAt - a.activeAt);
-      real = real.slice(0, options.maxAgents);
+      // Réplicas breves não expulsam o agente que recebe a resposta ou uma aprovação.
+      const primary = real.filter(a => !a.parentId).slice(0, options.maxAgents);
+      const parents = new Set(primary.map(a => a.id));
+      real = [...primary, ...real.filter(a => a.parentId && parents.has(a.parentId)).slice(0, options.maxAgents - primary.length)];
       let cast: SourceAgent[] = [];
       if (options.demo && (options.demoMode === 'always' || (options.demoMode === 'auto' && real.length === 0))) {
         cast = options.demo.poll(now, append);
@@ -173,6 +235,8 @@ export function createRegistry(options: RegistryOptions): Registry {
       }
       counts = nextCounts;
       castOn = cast.length > 0;
+      usage.clear();
+      for (const a of real) if (a.usage) usage.set(a.id, { ...a.usage });
       const listed = [...real, ...cast];
       agents = listed.map((agent) => snapshot(agent, now));
       // Dois agentes com o mesmo nome: o projeto entra no nome para dar para distinguir.
@@ -200,6 +264,7 @@ export function createRegistry(options: RegistryOptions): Registry {
       }
     },
 
+    usage: id => usage.get(id),
     list: () => ({ agents, version }),
 
     get: (id) => agents.find((a) => a.id === id),

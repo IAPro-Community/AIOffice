@@ -33,6 +33,11 @@ describe('assentos', () => {
     expect(assignSeats(['x', 'y'], [seat('a')], new Map()).has('y')).toBe(false);
     expect(assignSeats(['x'], [seat('b')], new Map([['x', 'a']])).get('x')!.id).toBe('b');
   });
+  it('subagente senta ao lado de quem o chamou, de preferência com computador', () => {
+    const seats = [0, 1, 2, 3].map((x) => ({ ...seat(`c${x}`), x })), r = assignSeats(['pai', 'filho'], seats, new Map([['pai', 'c3']]), () => undefined, (id) => (id === 'filho' ? 'pai' : undefined));
+    expect(r.get('pai')!.id).toBe('c3'); expect(r.get('filho')!.id).toBe('c2');
+    expect(assignSeats(['pai', 'filho'], [seats[0], { ...seats[2], computer: false }, seats[3]], new Map([['pai', 'c3']]), () => undefined, (id) => (id === 'filho' ? 'pai' : undefined)).get('filho')!.id).toBe('c0');
+  });
   it('dois agentes nunca dividem a mesma cadeira', () => {
     const r = assignSeats(['x', 'y'], [seat('a'), seat('b')], new Map([['x', 'a'], ['y', 'a']]));
     expect(new Set([...r.values()].map((s) => s.id)).size).toBe(2);

@@ -8,7 +8,7 @@
  * O editor desenha, edita e mostra os bonecos. Ele não fala com a central.
  */
 import type { AppearanceParts } from '@aioffice/shared/appearance.ts';
-import type { AgentSnapshot, AgentStatus, Command, QuotaAccount, Receipt, TimelineResponse } from '@aioffice3/protocol';
+import type { ActivityKind, AgentSnapshot, AgentStatus, Command, QuotaAccount, Receipt, TimelineResponse } from '@aioffice3/protocol';
 
 /**
  * O documento do escritório é do editor. Cada documento é um andar do prédio.
@@ -108,6 +108,13 @@ export interface EditorAgent {
    * até a sala nova passando pelas portas. Ausente: qualquer lugar do andar.
    */
   roomId?: string;
+  /** Subagente: o `id` de quem delegou. Ele senta perto e, ao acabar, entrega o resultado a esse agente. */
+  parentId?: string;
+  /** Tipo do trabalho de agora: escolhe o ícone do balão e a tela do monitor. */
+  activityKind?: ActivityKind;
+  /** A cena só reage quando `seq` muda depois da primeira leitura. */
+  lastCommand?: AgentSnapshot['lastCommand'];
+  githubEvent?: AgentSnapshot['githubEvent'];
 }
 
 /** Conversa mostrada em balão sobre o boneco. Textos já curtos e sem formatação: escreva como texto puro. */
@@ -143,8 +150,8 @@ export interface EditorOptions {
   onCharacters?(): void;
   /** Moedas do agente, para a aposta do jokenpô. Ausente: jogam só pela honra. */
   coins?(agentId: string): number;
-  /** Uma partida de jokenpô acabou na cena. Devolve quantas moedas mudaram de mãos. */
-  onMatch?(winnerId: string, loserId: string, bet: number): number;
+  /** Uma partida acabou na cena (`what`: "no jokenpô", "no pingue-pongue"). Devolve quantas moedas mudaram de mãos. */
+  onMatch?(winnerId: string, loserId: string, bet: number, what?: string): number;
 }
 
 export interface EditorHandle {
@@ -212,6 +219,8 @@ export interface EditorHandle {
   setQuotas?(accounts: readonly QuotaAccount[], now?: number): void;
   /** Faixa vazia logo abaixo da barra de cima, onde a casca põe os botões das salas do andar. */
   readonly navSlot?: HTMLElement;
+  /** Preenche um container com controles ao vivo da cena (aparência/luz, cenários de época ou sons). */
+  renderSettings?(host: HTMLElement, section: 'appearance' | 'season' | 'sound'): void;
 
   dispose(): void;
 }

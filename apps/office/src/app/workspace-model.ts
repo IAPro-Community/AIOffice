@@ -1,5 +1,5 @@
 import type { AgentSnapshot, AgentStatus } from '@aioffice3/protocol';
-import { STATUS_WORDS, providerName } from '../agents/words.ts';
+import { STATUS_ORDER, STATUS_WORDS, parentIdOf, providerName } from '../agents/words.ts';
 
 export interface TopCounters {
   rooms: number;
@@ -7,6 +7,23 @@ export interface TopCounters {
   working: number;
   shells: number;
   attention: number;
+  subagents: number;
+}
+
+export interface ProjectSummary {
+  key: string;
+  name: string;
+  total: number;
+  working: number;
+  attention: number;
+  shells: number;
+  subagents: number;
+  done: number;
+  idle: number;
+  providers: string[];
+  latestAt: number;
+  highlight: string;
+  agents: AgentSnapshot[];
 }
 
 export type AttentionKind = 'approval' | 'waiting' | 'long_shell';
@@ -57,13 +74,72 @@ export function computeTopCounters(agents: readonly AgentSnapshot[]): TopCounter
   let working = 0;
   let shells = 0;
   let attention = 0;
+  let subagents = 0;
   for (const agent of online) {
     if (agent.projectId || agent.projectName) projects.add(agent.projectId || agent.projectName || '');
     if (agent.status === 'working') working += 1;
     if (agent.status === 'shell') shells += 1;
     if (agent.status === 'waiting_user' || !!agent.approval) attention += 1;
+    if (parentIdOf(agent)) subagents += 1;
   }
-  return { rooms: projects.size, agents: online.length, working, shells, attention };
+  return { rooms: projects.size, agents: online.length, working, shells, attention, subagents };
+}
+
+export function buildProjectSummaries(agents: readonly AgentSnapshot[]): ProjectSummary[] {
+  const online = agents.filter((a) => a.status !== 'offline');
+  const map = new Map<string, ProjectSummary>();
+  for (const agent of online) {
+    const key = agent.projectId || agent.projectName || 'Sem projeto';
+    let item = map.get(key);
+    if (!item) {
+      item = {
+        key,
+        name: agent.projectName ?? 'Sem projeto',
+        total: 0,
+        working: 0,
+        attention: 0,
+        shells: 0,
+        subagents: 0,
+        done: 0,
+        idle: 0,
+        providers: [],
+        latestAt: 0,
+        highlight: '',
+        agents: [],
+      };
+      map.set(key, item);
+    }
+    item.total += 1;
+    item.agents.push(agent);
+    if (agent.status === 'working') item.working += 1;
+    if (agent.status === 'shell') item.shells += 1;
+    if (agent.status === 'waiting_user' || !!agent.approval) item.attention += 1;
+    if (agent.status === 'done') item.done += 1;
+    if (agent.status === 'idle') item.idle += 1;
+    if (parentIdOf(agent)) item.subagents += 1;
+    const prov = providerName(agent.provider);
+    if (!item.providers.includes(prov)) item.providers.push(prov);
+    if (agent.statusSince > item.latestAt) item.latestAt = agent.statusSince;
+  }
+
+  const out = [...map.values()];
+  for (const p of out) {
+    p.agents.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name, 'pt-BR'));
+    p.providers.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const lead = p.agents[0];
+    if (lead) {
+      p.highlight = lead.approval
+        ? `${lead.name}: pede aprovação (${lead.approval.note || lead.approval.text})`
+        : lead.status === 'waiting_user'
+          ? `${lead.name}: ${lead.waitingFor || 'espera resposta sua'}`
+          : lead.activity
+            ? `${lead.name}: ${lead.activity}`
+            : `${lead.name}: ${STATUS_WORDS[lead.status]}`;
+    }
+  }
+  return out.sort(
+    (a, b) => b.attention - a.attention || b.working - a.working || b.shells - a.shells || a.name.localeCompare(b.name, 'pt-BR'),
+  );
 }
 
 export function buildAttentionQueue(agents: readonly AgentSnapshot[], now = Date.now()): AttentionItem[] {

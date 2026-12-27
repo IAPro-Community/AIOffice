@@ -1,5 +1,185 @@
 # VERIFY — AIOffice
 
+## 2026-12-26 | AiOffice 3.x | Funções da 2.4.7 integradas na `main`: sessões e sinais, histórico, telas e realismo da cena (Arquiteto, canal AiOffice)
+- `npm run desktop:verify` no estado final: saída 0. Extensão 51/51, central 162/162, tela 369/369 (34 arquivos), central compilada 1/1, aplicativo 57/57. **640 testes, 0 falhas, 0 pulados.** Tipos e build limpos.
+- Barra de cima, tela compilada no navegador do OpenBot, em Montar e em Ver, com conteúdo normal e com o pior caso (12 em atenção, 12 trabalhando, 12 comandos, 12 subagentes, 99 na atividade, 12 agentes, 3 terminais, 2 celulares, andar com aviso, replay ligado, nome de andar longo, cota esgotada ou chips no máximo). Critério: nenhum botão escondido, nenhuma rolagem, 11 botões, menu dentro da janela, nome do escritório inteiro escondido ou com 50 px ou mais.
+  - Central de demonstração (2 contas de cota): 38 larguras de 761 a 2560 px, 152 medidas, 0 ruins.
+  - Central com sessões fictícias (sem cota): 32 larguras de 761 a 2560 px, 128 medidas, 0 ruins.
+- Sessões fictícias numa central separada (antes do terceiro retrato): salas por projeto, balões com ícone de atividade, comando que deu certo e que falhou, subagente dentro do pai, eventos de GitHub com faixa, pedido de atenção, Histórico com 4 sessões em "Hoje", Meu dia e barra do Replay. Sem erro na página.
+- Depois do terceiro retrato, em 800×620 e 1360×900: Configurações abre com 5 abas (Geral, Cena, Extensão, Ferramentas, Sobre), tudo dentro da janela, sem sobra lateral; lista de agentes com barra de andamento por projeto, itens de arrastar e setas. 0 erros na página. Texto novo da aba Ferramentas visto na tela, sem códigos internos. Depois dessa troca de texto: tipos limpos, build limpo e os testes de extensão, central e tela de novo (51, 162 e 369, 0 falhas).
+- Varredura do que muda em relação à `main`: sem e-mail, caminho pessoal ou segredo (só dados de teste).
+- **Não conferido:** os controles de dentro de cada aba das Configurações e o arrastar na lista (só a presença); plateia, nomes e realismo da cena depois da junção (valem as medidas do 3D acima); contadores por projeto no cartão da central em 1360 px; o fim das sessões fictícias; aplicativo empacotado com este estado; atualização de verdade a partir da 2.4.7; comparação lado a lado com a 2.4.7.
+- Visto e ainda aberto: no Replay as figuras do passado ficam junto das de agora (linha 17 do 3D); numa cena muito baixa (300 px) nomes ainda se cobrem.
+- Central de aceite em 4850 e instalação 2.4.7 não tocadas. Centrais de teste em 4873 a 4876 encerradas e pastas temporárias apagadas.
+
+## 2026-12-26 | AiOffice 3.x | Plateia nas partidas e nomes sem empilhar (3D, canal AiOffice)
+- `apps/office`: 360/360 testes (34 arquivos), tipos limpos e build verde.
+- Navegador, central de teste separada, 12 pessoas em Lounge e Copa, 10 minutos simulados com os quadros acionados à mão: 24 partidas (14 jokenpô, 6 pingue-pongue, 4 videogame), 14 com plateia, 0 erros, 0 lugar repetido.
+- Nomes em 390 px: antes, cerca de 22 pares cobertos por amostra; agora cerca de 0,5. O que resta são cruzamentos enquanto o nome desliza (o mais longo durou cerca de 1,4 s).
+- Poltrona vista de frente: pessoa em cima do assento. Vista de trás não conferida.
+- Visto antes desta rodada: com 12 pessoas no Lounge, às vezes duas em pé ficam a menos de 0,6 m.
+- **Não conferido:** fluidez em velocidade normal numa tela real e aplicativo instalado.
+- `.data` idêntico ao início (md5) e 4850/4851 respondendo 200.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 4 de telas: Configurações ao vivo, chips de cota, progresso na lista e conferência responsiva (Design, canal AiOffice)
+- `apps/office`: `typecheck` limpo; `vitest run` com **355/355 testes passando** (32 arquivos, +2 casos novos cobrindo `quotaTopChips`, `moveBeforeInOrder` e distribuição de estados por projeto); `vite build` desktop + mobile verde.
+- Conferência interativa e visual por capturas no navegador do OpenBot em `http://127.0.0.1:4882` (central compilada com pasta temporária descartável `/tmp/aioffice-design-qa`, encerrada e apagada após o teste; instalação 2.4.7 e `.data` intocados):
+  - **1906 px:** barra superior sem corte (`topScrollW: 1906`, `menuRight: 1894`), indicador verde de central ativa, chips de cota no topo exibindo 3 provedores distintos com desambiguador (`OMP #2 ≤21%`, `Claude 32%`, `Codex ≤38%`, `+7`) sem somar contas.
+  - **1360×820 px (com captura visual):** após ajuste responsivo (economizando 91 px no `.slot`, de 857 para 766 px), barra superior em Ver com 0 botões cortados (`topScrollW: 1345`, `menuRight: 1333`, logo `34×34` intacto) e 5 abas de Configurações em uma única linha (`top: 124`). Na base `d9cafae` (sem o `2f4e4d5` da `main`), o modo Montar em 1360 px ainda precisa da compressão da barra do editor já integrada na `main`.
+  - **Configurações ao vivo (Geral e Cena):** alternância do interruptor `Sons do escritório` (`false → true → false`), volume + 4 categorias (`Avisos`, `Teclado`, `Elevador`, `Rodas`), 10 opções de iluminação/balões/agitação, 3 interruptores (nomes, apagar sala vazia, visual leve), 13 opções de cenário (`Automático`, `Original` + 11 temas) e alternância real `Automático (4 horários) → Natal (0 horários) → Automático (4 horários)`.
+  - **Lista lateral e gaveta:** 7 barras de andamento por projeto visíveis e cabeçalhos arrastáveis (`draggable="true"`), e seção `Vida social` sem a expressão antiga `"no jokenpô"`.
+  - **390×844 px (com captura visual):** todos os 6 painéis/cartões (`Configurações`, `Agentes`, `Histórico`, `Central de trabalho`, `Cotas`, `Ajuda`) abrem dentro da tela com `fitsX: true`, `fitsY: true` e `overflowsX: false`.
+- **Não conferido:** arrastar com mouse real no aplicativo empacotado, sons ouvidos em caixa de som, notificações nativas com janela minimizada, barra em 1080/800 px combinada com o `2f4e4d5` da `main`, celular físico, leitor de tela e comparação lado a lado com a 2.4.7 instalada.
+
+## 2026-12-26 | AiOffice 3.x | Identidade da 2.4.7 e primeira abertura (Agentes, A12 e C14)
+- Reproduzido GET /api/building com 404 antes da correção. No Linux com Node 22, npm run typecheck passou. npm --workspace @aioffice3/hub test passou duas vezes, 162/162 por rodada, sem pulos. Casos incluem perfis inválidos, links, ambiguidade de pasta, nomes, busca, concorrência e preferência pelo prédio atual.
+- NameStore e RoomAliases de v2.4.7 geraram perfil descartável. Com a central 3.x compilada em porta livre, readBuilding, reconcile, dress e handedOver da tela preservaram nome, apelido, semente, cabelo, sessão dona e sucessão. Gravada edição e reaberta a central com a edição mantida e ambos os arquivos antigos idênticos. Sem janela do aplicativo, sessões reais ou instalação.
+
+## 2026-12-26 | AiOffice 3.x | Sentar no móvel, jogos de dois e lavar as mãos (3D, canal AiOffice)
+- `vitest run` em `apps/office`: 32 arquivos, 353 testes, 0 falhas. `tsc --noEmit -p apps/office` limpo. `vite build` em pasta temporária concluído.
+- Navegador, central separada com agentes de exemplo (4870 e 4871, já encerradas), 1921 px: sentado no sofá (frente e costas), puff, cadeira de mesa trabalhando no computador, cadeira de reunião, banco e banqueta; pingue-pongue escolhido pela própria cena, bola no ar e fim em 5 a 2; videogame em dupla; lavar as mãos de lado e de costas.
+- Cena acelerada: 10 minutos no lounge com 18 partidas (10 de videogame, 7 de pingue-pongue, 1 jokenpô), 10 minutos na copa com 15 lavagens de mãos; 0 erros, nenhum lugar ocupado por dois. Em cerca de 30 s desses 10 minutos um jogador esperava o outro chegar à mesa.
+- Os 5 arquivos de andares gravados não mudaram (md5) e 4850 e 4851 respondem 200.
+- **Não conferido:** tela de 390 px, poltrona, personagem com folha de desenho própria sentado, fluidez em tempo real (a aba de teste avança quadro a quadro), aplicativo instalado.
+
+## 2026-12-26 | AiOffice 3.x | Rodadas de conferência da `main` e barra de cima na janela mínima (Arquiteto, canal AiOffice)
+- Código conferido: `origin/main` `3bc21f2` e, depois da correção, `2f4e4d5` (PR 14, CI Node 22 e 24 e CodeQL verdes). Tudo em clone próprio, pasta temporária e agentes de demonstração; nada na instalação 2.4.7 nem nos dados do Fernando.
+- **Rodada automática** (`npm run desktop:verify`, rodada 3 vezes, a última no código final): extensão 51/51, central 133/133, tela 332/332 (28 arquivos), central compilada com a página do celular 1/1, aplicativo 57/57. Total 574, 0 falhas, 0 pulados; tipos e compilação limpos.
+- **Rodada na tela** (navegador do OpenBot, central de teste em porta local, 0 exceções e 0 erros de console em todos os passos): as 6 abas do Montar; troca de estilo com gravar, desfazer, refazer e recarregar; colocar móvel; criar e apagar andar; lista e conversa de agente com envio de instrução (demonstração: recebida e na fila); cartões de Cotas, Celular, Sobre, Fila de atenção e Ajuda; terminal (desligado, não liguei); menu ☰ (nomes, balões, agitação, foto, exportar, visual leve, cenário); atalho de sala.
+- **Rodada no aplicativo montado** (DEB novo do mesmo código, aberto por CDP): abre a cerca de 144 quadros por segundo, ponte e saúde corretas, os 7 cartões dentro da janela, "Verificar agora" no Sobre responde, páginas Personagens e Sons, andar inteiro enquadrado em Montar e em Ver.
+- **Defeito achado e corrigido** (`apps/office/src/app/shell.css`): a 800 px, o mínimo da janela, a fila de atenção, a atividade e a ajuda ficavam escondidas atrás da rolagem lateral da barra; abaixo de 760 px o menu ☰ saía da janela. Depois da correção, medido de 761 a 1920 px (15 larguras, Ver e Montar, contador de atividade forçado ao maior tamanho): 0 botões escondidos, menu dentro, sem rolagem de página. No aplicativo montado: 800, 900, 1000, 1100 e 1360 px nos dois modos, 0 escondidos, e os 7 cartões dentro de 800×620. Abaixo de 760 px (só navegador) o menu fica dentro e os 2 a 4 últimos botões rolam de lado.
+- Vistos e não tratados como defeito confirmado: etiquetas de nome se sobrepõem quando dois bonecos ficam juntos (3D); linha de erro `404 /api/building` a cada abertura enquanto o prédio nunca foi gravado (central); uma vez a câmera apareceu aproximada com a conversa de um agente aberta sem comando meu, não reproduzido em 100 s de observação nem após recarregar (a janela de teste ficou na área de trabalho do Fernando, um clique real é a causa mais provável).
+- Não conferido: partida de jokenpô ou pingue-pongue e lavar as mãos acontecendo (nenhuma apareceu nas fotos), sons de ouvido, avisos nativos, "Ligar o terminal" e "Ligar a entrada de aparelhos" pela pergunta nativa de verdade, celular e túnel reais, agentes reais, Windows e macOS, leitor de tela, baixar e instalar pelo Sobre, janela de senha do sistema e a subida real 2.4.7 → 3.x. A largura da janela no aplicativo foi simulada pelo CDP, não arrastada com o mouse.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 3 de telas: D09 Histórico, D10 Meu dia e D11 Replay (Design, canal AiOffice)
+- `apps/office`: `typecheck` limpo; `vitest run` com 344/344 testes passando (30 arquivos, 6 testes novos em `history-model.test.ts`); `vite build` desktop + mobile verde; `apps/hub` compilado para o ensaio local.
+- Conferência interativa e visual no navegador do OpenBot em `http://127.0.0.1:4881` (central compilada em pasta temporária própria fora de `.data` e fora de `~/.aioffice`, encerrada e apagada após o teste):
+  - **Barra superior:** `1921 px` (`menuRight: 1894`, sem corte) e `1360 px` (`menuRight: 1340`, sem corte, botão recolhendo para `Hist.`). Em `1080 px` na base `d9cafae` (5 commits atrás da `main` `3bc21f2` que já tem `.shell-slot` com rolagem lateral e botões mais curtos), `ws-hist-btn` encolheu para `◷` (32 px), mas a barra antiga ainda estoura (`1292 px`) até integrar com a `main`.
+  - **D09 Histórico (7 dias):** listou 30 sessões reais desta máquina (2 dias, 8 ativas com botão `Abrir conversa` e 22 encerradas com selo `Encerrada · só leitura`); clique abriu a leitura com 4 eventos reais, selo `Somente leitura`, aviso de recorte recente e nenhuma caixa de envio.
+  - **D10 Meu dia:** exibiu os 4 cartões de destaque (gargalo esperando você, trabalhando, atividade e consumo parcial `249 mil tok · custo não informado`), nota explícita de que ausência de custo não significa gratuidade, legenda interativa, gráfico empilhado de 24 horas + tabela recolhível e 8 linhas de projetos/contas sem warnings.
+  - **D11 Replay:** exibiu seletor de dias e troca de origem `3.x (atual)` vs `2.x (anterior)` (sem somar); `Iniciar replay na cena 3D` fechou o diálogo, abriu a barra flutuante `REPLAY` com relógio (`14:01:00` → `21:19:26`), velocidades `60×`/`180×`/`600×`, barra deslizante e contagem de quadros (`7/7`); `Voltar ao vivo` ocultou a barra e restaurou o estado ao vivo.
+  - **Limitação observada na captura do Replay:** ao entrar em replay, os bonecos ao vivo saem andando até a porta (comportamento atual de `editor/view/agents.ts` quando um agente sai da lista), ficando brevemente na cena junto com os bonecos `replay:*` nos primeiros segundos até chegarem à saída. Anotado em `HANDOFF.md` para o 3D ao implementar o item 17.
+- Não conferido: largura 1080/800 px combinada com a barra comprimida da `main` (`3bc21f2`), erro 409 ao vivo no leitor de histórico (tratado no cliente), celular físico, leitor de tela e comparação lado a lado com a 2.4.7 no pacote instalado.
+
+## 2026-12-26 | AiOffice 3.x | C09 e C10, histórico, Meu dia e replay (Agentes)
+- Linux, Node 22, dados fictícios. Tipos da raiz sem erro e 154/154 testes locais da central. Em cópia de `d9cafae` com o bloco de sessões e o de histórico, sem os quatro testes do túnel, passaram tipos da central, 150/150 testes e compilação. O anexo de código passou em `git apply --check` sobre a base com sessões.
+- Oito casos novos em `apps/hub/test/history.test.ts`. Busca e paginação HTTP, restrição da extensão, mudança durante leitura, meia-noite, esperas simultâneas, suspensão, reinício, consumo, arquivos antigos, retenção, dano e link simbólico. Reproduzi três falhas e corrigi a contagem dupla de edição no Claude, o ícone preso na volta ao repouso e a tradução da atividade antiga de terminal.
+- Ensaio separado gerou resumo e replay com os módulos de `v2.4.7:apps/office-web/shared` e abriu duas vezes a central 3.x compilada em portas locais livres. Nas duas execuções conferi 42 s de trabalho, 300 tokens de entrada, espera seguida de trabalho, busca de sessão, gravação nova e originais idênticos byte a byte. Faltam tela, aplicativo instalado, Windows e perfis reais.
+
+## 2026-12-26 | AiOffice 3.x | Sinais da central na cena: linhas 3D 4, 6, 7, 8 e 9 (3D, canal AiOffice)
+- `tsc -p apps/office` limpo, 338 de 338 testes de `apps/office` verdes e build da tela em pasta temporária.
+- Do começo ao fim, com sessão de Claude de exemplo gravada em pasta temporária e a central de verdade em 4870: ícone e tela trocam, comando de 12 s com `gh pr merge` termina, quem fez comemora de pé, a sala comemora e a faixa "PR mergeado!" dura 12 s; o subagente leva os papéis, diz "Terminei. Aqui está!", ouve "Recebido" e sai.
+- Com dados postos direto na cena: comando que falha (chuva), comando de 3 s (não reage), falha de CI, CI que volta, release, PR aberto, push (não faz nada), balões desligados e só importantes, movimento reduzido (sem papel picado), Montar (limpa tudo) e largura de 390 px (sem rolagem lateral).
+- A janela de teste estava coberta e o navegador desenhava cerca de 1 quadro por segundo: o relógio da cena foi adiantado por código. A fluidez a olho não foi medida.
+- Não conferido: PR, release e CI de verdade no GitHub, subagente real, aplicativo instalado, celular físico, comparação lado a lado com a 2.4.7. No celular, o balão só com ícone foi conferido pela medida na página em 390 px, não por captura.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 2 de telas: D01, D02, D04, D05, D07, D08, D13, D14 e D16 (Design, canal AiOffice)
+- `apps/office`: `npm --prefix apps/office run typecheck` sem erro; `npm --prefix apps/office test` com 327/327 testes passando (28 arquivos, novos testes em `words.test.ts`, `list-model.test.ts` e `workspace-model.test.ts`), repetidos após a correção visual e remoção da dependência de `update-notice.ts`; `npm --prefix apps/office run build` (desktop + mobile) verde.
+- Conferência interativa e visual no navegador do OpenBot em `http://127.0.0.1:4879` (preview temporário da build da tela, desligado após o teste; 9 a 10 agentes reais da central local):
+  - **Barra superior:** sem corte em 1921 px (`maxRight: 1844`) e, após corrigir os breakpoints de 1520/1440 px, inteira em 1360 px (`menuRight: 1333`, `anyClipped: []`) mesmo sem a compressão adicional já existente na `main`.
+  - **Central de trabalho (D04):** abriu com abas `Fila de atenção (0)` e `Por projeto (8)`; seletor com 8 projetos; clique no agente da aba de projeto abriu a gaveta diretamente.
+  - **Vida social e destino na gaveta (D14 e D16):** selo `Destino: cópia da conversa (original não vê)` visível acima do compositor; seção `Vida social` expandiu mostrando 3 traços, bordão, Amizades/Rivalidades, `100 moedas` e extrato sem estouro lateral (`overflowX: false`, `cRight: 1334` em gaveta terminando em `1361`); botão `Editar personagem` abriu a `Ficha do personagem` do mesmo agente.
+  - **Configurações unificadas e Extensão Chrome (D05, D08, D13):** abriu com 4 abas; `Testar aviso` exibiu o toast na tela; aba `Extensão Chrome` mostrou link do ZIP, 5 passos, bloco de atualização da 2.x e `Copiar endereço` retornou confirmação de cópia para `chrome://extensions`; aba `Ferramentas` listou os provedores reais detectados (Claude Code e Codex); `Escape` fechou o diálogo.
+  - **Defeitos achados na captura visual e corrigidos:** (1) corte à direita em 1360 px antes dos breakpoints de 1520/1440 px; (2) estouro horizontal na coluna de Amizades/Rivalidades e traços repetidos quando `Vida social` estava expandida. Ambos corrigidos, retestados e confirmados em novas capturas.
+- Não conferido: largura de 1080/800 px combinada com a barra comprimida da `main` (`3bc21f2`), subagentes/OMP/Antigravity reais na tela (cobertos em testes unitários), notificação nativa em segundo plano, ponte real do desktop no bloco Sobre, celular físico, leitor de tela e comparação lado a lado com a 2.4.7 no pacote instalado.
+
+## 2026-12-26 | AiOffice 3.x | Integração de três blocos na `main` em `3bc21f2` (Arquiteto, canal AiOffice)
+- Linux, Node 22, cópia própria do repositório. `npm run desktop:verify` no código final de cada PR, saída 0, 0 falhas, 0 pulados. PR 12: extensão 51, central 133, tela 289 (24 arquivos), central compilada com a página do celular 1, aplicativo 57. PR 13: os mesmos, com tela 332 (28 arquivos).
+- GitHub, nos dois PRs: Node 22 e Node 24 verdes, CodeQL verde, e ensaio do fluxo de release no ramo (verificação no Windows, pacote Linux, pacote Windows, montagem) verde, sem publicar. Depois: PRs como MERGED, 0 etiquetas `v3*`, última release v2.4.7.
+- Tela no navegador do OpenBot, central de teste na 4873 com dados temporários e agentes de exemplo:
+  - Barra de cima em 1921, 1360, 1080 e 800 px: sem estouro; nome do escritório com 240, 236 a 240, 38 e 22 px; em 800 px os botões de fora rolam (301 de 431 a 455 px). Os nove botões da barra abrem o cartão dentro da janela em 800 e 1080 px.
+  - Design: fila de atenção abre e fecha com Escape; ajuda abre e fecha com Escape e com o ×; faixa de atividade com 40 itens, filtro Concluídos com 3, e encolhe quando a gaveta de agentes abre; busca por nome e por projeto, aviso de lista vazia, filtro por ferramenta, ordem dos projetos trocada pela seta; "Modelos" com 6 textos e "Preencher" pôs o texto na caixa sem enviar (1 evento antes, 1 depois).
+  - 3D: cenário Halloween escolhido e visto no modo Ver (foto na conversa, não anexada); página Sons liga e desliga; lista de personagens com carteira; ficha; editar nome, cabelo e acessório, salvar; nome novo na cena e na lista de agentes; `characters` gravado em `/api/building` (revisão 2) e mantido depois de recarregar. Nenhum erro de página no período.
+- Não vi: partida de jokenpô acontecendo (em uns 6 minutos no modo Ver nenhuma começou; o 3D registrou uma partida inteira na conferência dele), sons de ouvido, avisos do sistema (o navegador de teste bloqueia), túnel e celular de verdade, e nada disso no aplicativo instalado.
+
+## 2026-12-26 | Sessões e sinais da 2.4.7 para o escritório 3.x (Agentes)
+- Linux, Node 22.23.4, dados fictícios em pastas temporárias. Passaram os 13 testes novos, os 146 testes da central local incluindo os quatro de túnel da entrega anterior e `npm run typecheck` na raiz. Apliquei só o patch de sessões em cópia de `origin/main` local (61a55a0), conferi tipos da central e 142/142 testes.
+- Compilei central e tela em pasta temporária. Com as duas novas fontes desligadas, 2 agentes de exemplo. Ligadas, 4. No navegador, Claude com subagente, OMP e Antigravity IDE. Abri os dois novos históricos e vi o OMP terminar sem recarregar. O teste visual antecedeu a inclusão dos sinais GitHub. Repeti a compilação e conferi as contagens pela API depois.
+- Testes locais cobrem arquivos incompletos, sigilo, rejeição de envio, troca de link, comando em segundo plano, resultado antigo e atual do Codex e eventos GitHub sem repetir a mesma notificação. Não testei contas reais, instalação, comparação visual com a 2.4.7 ou efeitos da cena.
+
+## 2026-12-26 | AiOffice 3.x | Personagens, personalidade e jokenpô (3D, canal AiOffice)
+- `apps/office`: tipos sem erro, 324/324 testes (28 arquivos) e `vite build` para pasta temporária sem erro. Depois disso só mudou `characters.css`; build repetido.
+- Navegador do OpenBot, central de teste na 4870 e tela na 4871, dados temporários, agentes de exemplo:
+  - Editor: nome, pele, cabelo e acessório trocados e salvos; boneco, etiqueta, lista e retrato da gaveta mudaram; continuou depois de recarregar. Nome repetido recusado com aviso; boné e gorro travados com cabelo que não combina; setas do teclado, Escape, Sortear outro e Voltar ao sorteio funcionaram.
+  - Jokenpô: uma partida inteira com falas, aposta de 20 e resultado; Clara +20, Eva −20, carteira e extrato iguais ao da cena. Para não esperar, os agentes foram postos como livres e o relógio da partida foi adiantado.
+  - Pedido terminado pagou 5 moedas. Largura de 390px (quadro dentro da página) sem corte.
+- Não conferido na tela: herança do personagem pela próxima sessão e atualização de mudança feita em outra janela (só testes); agentes reais; celular físico; leitor de tela; lado a lado com a 2.4.7.
+
+## 2026-12-26 | AiOffice 3.x | Bloco "Sobre" e largura da barra de cima, `9b1df99` (Arquiteto, canal AiOffice)
+- `npm run desktop:verify` no código final: saída 0. Extensão 51/51, central 129/129, tela 282/282 (21 arquivos), central compilada com a página do celular 1/1, aplicativo 57/57, 0 falhas, 0 pulados.
+- GitHub (PR 11): Node 22 e Node 24 verdes, com o passo novo "Built hub with the phone page" verde nos dois; CodeQL verde. Ensaio do empacotamento no ramo: verificação no Windows, pacote Windows, pacote Linux e conferência dos arquivos verdes; nada publicado (0 etiquetas `v3*`, última versão 2.4.7).
+- Na tela, navegador sem o aplicativo (central de teste em pasta temporária, agentes de demonstração): botão "v3.0.0", bloco com "Central 3.0.0", explicação de que quem atualiza é o aplicativo, sem botão de verificar; Escape fecha e devolve o foco.
+- Na tela, com ponte de teste no lugar do aplicativo: "Verificar agora" chamou a verificação silenciosa uma vez; estados disponível, baixando, baixada, instalando, erro, manual, desligada e "à frente" apareceram com o texto e o botão certos; o botão da barra mostrou "Nova versão 3.0.1", "42%", "Nova", "…", "!" conforme a largura.
+- Dentro do aplicativo empacotado (DEB do código final, extraído em pasta temporária, ponte real, consulta real e pública ao GitHub): `getStatus` trouxe versão 3.0.0 e modo `linux-portable`; "Verificar agora" passou por "Verificando se há versão nova…" e terminou em "Esta cópia (3.0.0) está à frente da última versão publicada (2.4.7)."; janela de 1080px com a barra inteira (último botão em 1068) e o nome do escritório com 103px.
+- Largura da barra medida no navegador: 1360px (janela padrão) cabe com o nome em 240px; 1100px cabe; 1000px cabe com o nome em 147px; 800px (mínimo da janela) cabe, até com aviso de versão (790 de 800). Antes desta mudança a barra pedia cerca de 1230px e o menu saía da tela.
+- Não conferido: baixar e instalar pelo bloco no aplicativo de verdade (só testes, ponte de teste e o ensaio anterior da atualização); ausência da janela de aviso na verificação silenciosa no aplicativo real (só teste de unidade); Windows e macOS na tela; a 2.4.7 instalada; leitor de tela. Em 800px o nome do escritório fica com 22px: quem resolve é a barra do editor (grupo de horário e modos).
+
+## 2026-12-26 | AiOffice 3.x | Operação diária de telas: D01–D04, D12, D13 e D15 (Design, canal AiOffice)
+- `apps/office`: `npm --prefix apps/office run typecheck` sem erro; `npm --prefix apps/office test` com 302/302 testes (26 arquivos, 7 testes novos em `list-model.test.ts`, `templates.test.ts` e `workspace-model.test.ts`), repetidos após corrigir a ordenação inicial da Atividade; `npm --prefix apps/office run build` (desktop + mobile) verde.
+- Conferência visual e interativa no navegador do OpenBot em `http://127.0.0.1:4869` (preview temporário da build da tela, desligado após o teste; 9 agentes reais lidos da central local):
+  - Barra superior alinhada em `1921×938` sem corte nem quebra de linha (`anyClippedRight: false`).
+  - Fila de atenção (`0 precisam · 1 trab.`): abriu com resumo da central/projetos/agentes e fechou automaticamente ao abrir Ajuda.
+  - Ajuda (`?`): abriu e fechou pelo botão e por `Escape`.
+  - Faixa inferior de Atividade + Gaveta de Agentes abertas juntas: 10 linhas de atividade visíveis, `feedDrawerOverlap: false` (faixa encerra em `1454px`, gaveta começa em `1481px`, zero sobreposição).
+  - Busca e reordenação na lista de agentes: filtrou 9 → 4 linhas, limpou de volta para 9, botão `↓` moveu o primeiro projeto (`projectMoved: true`).
+  - Modelos de fluxo (`Modelos ▾`): 6 modelos listados, "Preencher" colocou 153 caracteres na caixa sem enviar e fechou a lista.
+  - Defeito visual encontrado na captura: ordem inicial da Atividade mostrava horários antigos acima dos novos (só eventos novos iam ao topo). Corrigido em `workspace-model.ts`, coberto por teste e recompilado.
+- Não conferido: notificação nativa do sistema com a janela em segundo plano, encaixe simultâneo com terminal dock aberto em tela estreita/celular real, leitor de tela, aplicativo instalado e comparação lado a lado com a 2.4.7.
+
+## 2026-12-26 | Central | Validade do acesso temporário pelo celular
+
+Antes da correção, os três testes de reabertura aceitaram a autorização antiga (200 em vez de 403). Depois, `npm run typecheck` e os 133 testes da central passaram. Em cópia temporária de `61a55a0`, o teste `mobile-build.test.mjs` falhou nos arquivos extraídos do pacote Linux anterior à correção e passou 3 vezes com a correção. Túnel simulado e dados fictícios. Sem instalação, celular físico, internet ou Windows.
+
+## 2026-12-26 | AiOffice 3.x | Temas de época e sons (3D, canal AiOffice)
+- `apps/office`: tipos sem erro e 295/295 testes (23 arquivos), repetidos depois da última correção. `vite build` para pasta temporária sem erro, também repetido.
+- Navegador do OpenBot, central de teste na 4870 e tela na 4871, dados temporários, agentes de exemplo:
+  - Os 11 temas e o Original desenhados na tela. Automático por data simulada: 26/12 Natal, 20/10 Halloween, 10/08 às 21 h Aurora.
+  - Em Montar não há tema; ao voltar para Ver ele volta. Documento do andar idêntico antes e depois.
+  - Três voltas de troca de tema sem acúmulo de memória gráfica. Custo por quadro: Original 2,9 a 3,1 ms; Natal, Halloween e Junina até 3,25 ms.
+  - Sons: teclado, fliperama, elevador e tarefa concluída tocaram sozinhos na cena; campainha e pingue-pongue só pelo botão de ouvir. Desligado: nenhum som em 5 s.
+  - Menu a 390 px sem sobra lateral; horário fora de ordem é recusado, com aviso visível e o valor anterior de volta.
+- Não conferido: som ouvido por uma pessoa, pingue-pongue tocando pela própria cena, silêncio com a aba escondida (só em teste), "reduzir movimento" ligado, celular físico, Windows, aplicativo montado, `desktop:verify`, lado a lado com a 2.4.7.
+
+## 2026-12-26 | AiOffice 3.x | Integração do bloco 1 da cena (Arquiteto, canal AiOffice)
+- No meu clone, em cima de `61a55a0`: `npm run desktop:verify` com extensão 51, central 129, tela 274, aplicativo 56, 0 falhas. `node --test apps/hub/test/mobile-build.test.mjs` passa (não entra no `npm test`; roda à mão depois de `npm run build`).
+- PR 10 em `837ed9c`: CI (Node 22 e 24) e CodeQL verdes; ensaio do fluxo de release no ramo verde no Windows e no Linux, sem publicar.
+- Na tela (navegador do OpenBot, central de teste na 4872 com a tela compilada, pasta pessoal e dados temporários, só agentes de exemplo): relógio mostra dia às 10:00, fim de tarde às 17:30 e noite às 21:30; escolher Noite desliga o relógio e a escolha volta ao recarregar; menu ☰ com nomes, balões, agitação e luz de sala vazia; nomes e balões somem ao desligar; à noite, sala ocupada acesa e sala vazia escura, e o lounge acendeu quando um agente entrou.
+- NÃO conferido por mim: estágios da espera de comando (pipoca, teia, cochilo), roda de quatro e TV em uso, agitação medida, agente de verdade, celular físico, aplicativo instalado, lado a lado com a 2.4.7.
+
+## 2026-12-26 | AiOffice 3.x | Atualização no Linux fora do AppImage, A3 e A4 (Arquiteto, canal AiOffice)
+- `npm run desktop:verify` no meu clone (Linux, Node 22): extensão 51, central 129, tela 265, aplicativo 56 testes, 0 falhas, 0 pulados (correção: eu tinha chamado os 51 da extensão de "tela" e deixado os 265 da tela de fora).
+- PR 9 em `61a55a0`: CI (Node 22 e 24) e CodeQL verdes. Ensaio do fluxo de release no ramo (sem tag, nada publicado): conferência no Windows, pacote e abertura do aplicativo montado no Windows e no Linux, todos verdes.
+- Ensaio de ponta a ponta em pasta temporária, com dois DEB montados do código final (3.0.0 e 3.0.1), rodado duas vezes (com e sem `--no-sandbox`):
+  - DEB 3.0.0 extraído numa pasta do usuário é reconhecido como `portable` e abre (central no ar, tela 3D presente);
+  - download adulterado em 1 byte: barrado, pasta intacta, aviso de erro, nada reinicia;
+  - download certo: confere, extrai, troca a pasta, pede para reabrir. O MESMO caminho de antes abre a 3.0.1; a cópia em `.anterior` ainda abre a 3.0.0.
+- A rede foi de mentira (entrega os arquivos que a release anunciaria); o resto foi o código real.
+- NÃO conferido: janela de senha do sistema (`pkexec`) de verdade; download real do GitHub por esses caminhos (só com uma release 3.x publicada); reabertura automática do aplicativo depois da troca (no ensaio o pedido de reabrir foi registrado, e eu abri à mão); a passagem 2.4.7 → 3.x na máquina do Fernando.
+
+## 2026-12-26 | Dados do perfil no ensaio de atualização A12 (Agentes)
+- Comparei o código de v2.4.7 com d9cafae. Em Node 22.23.4, duas duplas de caminhos fictícios (Linux e Windows) produziram a mesma chave de apelido por dupla na reprodução de `pathKey` da 2.x e IDs distintos com `projectOf` da 3.x. Não rodei o instalador nem li perfis reais.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 1 da cena (3D, canal AiOffice)
+- `apps/office`: tipos sem erro, 274/274 testes (21 arquivos), `vite build` da tela para pasta temporária sem erro. Sem `desktop:verify` e sem montar a página do celular nesta rodada.
+- Navegador do OpenBot, central de teste na 4870 e tela na 4871, dados temporários, agentes de exemplo postos na cena:
+  - Relógio: 21:30 abre de noite e 10:00 de dia, com o andar gravado intacto; escolher noite desliga o relógio e a escolha volta depois de recarregar.
+  - Espera: pipoca (55 s), braços cruzados (4 min), teia (12 min), cochilo (30 min), ampulheta com o tempo; a volta completa na cadeira foi medida quadro a quadro.
+  - Balões nos três modos ("nenhum" esconde também "Precisa de você" na cena; o botão Agentes continua avisando), nomes escondidos, três níveis de agitação, luz de sala vazia ligada e desligada, noite no visual leve.
+  - Lounge: roda de quatro, cochilo no sofá de quem está parado há muito tempo, videogame e TV (este último com os lugares limitados aos que veem a TV, para não esperar o acaso).
+  - Menu a 390 e 560 px cabe na tela com todas as opções.
+  - Custo da sala escura com 12 agentes, visual completo: 34,8 ms por quadro com e sem.
+- Não conferido: agente de verdade esperando comando longo, celular físico, "reduzir movimento" ligado, Windows, aplicativo montado, comparação lado a lado com a 2.4.7.
+
+## 2026-12-26 | AiOffice 3.0 | Retirada da v3.0.0 (Arquiteto, canal AiOffice)
+- Conferido depois de apagar: lista de releases mostra `v2.4.7` como a mais recente; a consulta "última release" do GitHub responde `v2.4.7`; nenhuma etiqueta `v3*` no repositório remoto; a página da release `v3.0.0` responde 404; `releases/latest/download/latest-linux.yml` traz `version: 2.4.7`.
+- Não conferido: se alguém que baixou a 3.0.0 antes da retirada a instalou (no máximo um download de fora por arquivo).
+
+## 2026-12-26 | AiOffice 3.x | Integração da central com o aplicativo e o celular (Agentes)
+- Linux, Node 22.23.4, revisão d9cafae. `npm run typecheck` terminou sem erro e `npm --workspace @aioffice3/hub test` passou 129/129.
+- Em pasta temporária com fontes de `git archive d9cafae`, dependências locais e o novo teste, compilei hub e office. Rodei `node --test apps/hub/test/mobile-build.test.mjs` três vezes com sucesso. A preferência do desktop ativa a entrada separada, a página, o JS e o CSS batem com os arquivos da compilação. O pareamento permite listar agentes de demonstração, o terminal fica restrito ao computador e a revogação e o fechamento bloqueiam o acesso.
+- Controle negativo na cópia temporária sem `apps/office/dist/mobile`. O teste falhou como esperado com “Página do celular não instalada.” A etiqueta 659b4d7 foi comparada por código, sem rodar o instalador.
+- Somente conexões locais e túnel simulado. Sem clique no menu, execução de JS em navegador, celular físico, atualização de perfil real, provedores ou Windows. O teste é separado da suíte pré-compilação e usa executável simulado de Unix.
+
 ## 2026-12-26 | AiOffice 3.0 | Release v3.0.0 publicada (Arquiteto, canal AiOffice)
 - Ensaio 1 (`main` em `fda7e7a`): falhou em "Verify source and release version", central 112/122 no Windows.
 - Depois da correção, em Linux: tipos sem erro e central 122/122. Ensaio 2 no commit `7682896`: verificação em Windows, pacotes Windows e Linux, teste de fumaça dos dois aplicativos empacotados e montagem dos arquivos, tudo verde.

@@ -73,7 +73,8 @@ export interface Scene {
   lifts: readonly (Heard & { id: string; seen: boolean })[];
   /** Só quem está à vista. */
   typing: readonly Heard[];
-  rallies: readonly (Heard & { id: string })[];
+  /** `beat`: batidas da bola até aqui, zero entre um ponto e outro; `table`: a última foi na mesa. Sem elas, o ritmo vem do relógio. */
+  rallies: readonly (Heard & { id: string; beat?: number; table?: boolean })[];
   arcades: readonly Heard[];
   /** Perto (1) ou longe (0,45): de longe tudo fica mais baixo. */
   near: number;
@@ -105,9 +106,9 @@ export class SoundCues {
     }
     const beats = new Map<string, number>(), beat = Math.floor(now / (RALLY / 2));
     for (const r of s.rallies) {
-      const prev = this.beats.get(r.id);
-      beats.set(r.id, beat);
-      if (prev !== undefined && prev !== beat) out.push({ kind: beat % 2 ? 'table' : 'pingpong', gain: s.near, pan: panOf(r.x) });
+      const prev = this.beats.get(r.id), now = r.beat ?? beat;
+      beats.set(r.id, now);
+      if (prev !== undefined && prev !== now && now > 0) out.push({ kind: r.table ?? now % 2 === 1 ? 'table' : 'pingpong', gain: s.near, pan: panOf(r.x) });
     }
     this.beats = beats;
     if (s.arcades.length && now >= this.nextArcade) { this.nextArcade = now + 500 + this.rng() * 900; out.push({ kind: 'arcade', gain: s.near * 0.8, pan: panOf(s.arcades[0].x) }); }

@@ -28,10 +28,19 @@ export const RECEIPT_WORDS: Record<ReceiptState, string> = {
 const PROVIDERS: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  omp: 'OMP',
+  antigravity: 'Antigravity',
+  opencode: 'OpenCode',
   openbot: 'OpenBot',
   muse: 'Muse',
   hermes: 'Hermes',
   demo: 'Demonstração',
+};
+
+/** Id do agente pai, quando a central informa que esta sessão é um subagente. */
+export const parentIdOf = (agent: AgentSnapshot): string | undefined => {
+  const raw = (agent as AgentSnapshot & { parentId?: unknown }).parentId;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 };
 
 export const providerName = (provider: string): string => PROVIDERS[provider] ?? provider;
@@ -163,12 +172,34 @@ export function routeBrief(agent: AgentSnapshot): string {
   return agent.delivery?.via === 'copy' ? 'Vai para uma cópia desta conversa. O agente original não vê.' : '';
 }
 
+export interface DestinationBadge {
+  label: string;
+  tone: 'copy' | 'direct' | 'observe';
+}
+
+/** Selo curto e explícito de destino antes do envio (ou modo somente observação). */
+export function destinationBadge(agent: AgentSnapshot): DestinationBadge | null {
+  if (parentIdOf(agent)) return { label: 'Subagente · somente observação', tone: 'observe' };
+  if (agent.delivery?.via === 'copy') return { label: 'Destino: cópia da conversa (original não vê)', tone: 'copy' };
+  if (agent.delivery?.via === 'direct') return { label: 'Destino: conversa aberta pela central', tone: 'direct' };
+  if (agent.demo) return null;
+  const caps = agent.capabilities;
+  const canSomething = caps.includes('send_when_idle') || caps.includes('steer_mid_turn') || caps.includes('queue_next_turn');
+  if (!canSomething) return { label: `Somente observação (${providerName(agent.provider)})`, tone: 'observe' };
+  return null;
+}
+
 /** Por que não há caixa de instrução, em frase simples. */
 export function whyNoSend(agent: AgentSnapshot): string {
   if (agent.status === 'offline') return 'Este agente está desligado. Dá para ler o que ele fez, mas não para mandar instrução.';
   const caps = agent.capabilities;
   const canSomething = caps.includes('send_when_idle') || caps.includes('steer_mid_turn') || caps.includes('queue_next_turn');
-  if (!canSomething) return `Este agente só pode ser observado por aqui. A ligação com o ${providerName(agent.provider)} ainda não aceita instruções.`;
+  if (!canSomething) {
+    if (parentIdOf(agent)) {
+      return 'Este é um subagente em observação. O resultado dele volta para o agente que delegou; não recebe instruções diretas por aqui.';
+    }
+    return `Este agente só pode ser observado por aqui. A ligação com o ${providerName(agent.provider)} ainda não aceita instruções.`;
+  }
   if (isBusy(agent)) return agent.continues ? 'Esta conversa está respondendo. Assim que ela terminar, dá para escrever de novo.' : 'Este agente só recebe instrução quando está parado, e agora ele está trabalhando.';
   return 'Este agente só recebe orientação enquanto trabalha, e agora ele está parado.';
 }

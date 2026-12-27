@@ -12,6 +12,17 @@ async function isolated(t: TestContext) {
   return hub;
 }
 
+test('prédio: abrir pela primeira vez devolve JSON nulo, sem erro e sem gravar', async (t) => {
+  const hub = await isolated(t);
+  for (let i = 0; i < 2; i++) {
+    const result = await hub.call('GET', API.building);
+    assert.equal(result.status, 200);
+    assert.equal(result.body, null);
+    assert.equal(result.headers['cache-control'], 'no-store');
+    assert.ok(!readdirSync(hub.dir).includes('building.json'));
+  }
+});
+
 test('prédio: recusa pedidos inválidos sem criar o arquivo', async (t) => {
   const hub = await isolated(t);
   const put = (body: unknown, headers = {}) => hub.call('PUT', API.building, body, headers);
@@ -26,7 +37,7 @@ test('prédio: recusa pedidos inválidos sem criar o arquivo', async (t) => {
   const conflict = await put({ ...body, baseRevision: 1 });
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.revision, 0);
-  assert.equal((await hub.call('GET', API.building)).status, 404);
+  assert.equal((await hub.call('GET', API.building)).body, null);
 });
 
 test('prédio: o documento aceita exatamente 256 KiB em UTF-8 e preserva campos desconhecidos', async (t) => {

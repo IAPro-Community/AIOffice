@@ -70,6 +70,10 @@ export interface AgentDelivery {
   access: InstructionAccess[];
 }
 
+/** Tipo do trabalho de agora, para o desenho da cena. */
+export type ActivityKind = 'think' | 'message' | 'read' | 'edit' | 'search' | 'shell' | 'delegate' | 'tool' | 'wait';
+export type GitHubEventKind = 'pr_opened' | 'pr_merged' | 'push' | 'ci_failed' | 'ci_passed' | 'release';
+
 export interface AgentKey {
   provider: string;
   account: string;
@@ -103,6 +107,13 @@ export interface AgentSnapshot {
   appearanceSeed: number;
   /** Agente de demonstração, sem sessão real por trás. */
   demo?: boolean;
+  /** Subagente: o `id` de quem delegou o trabalho. */
+  parentId?: string;
+  activityKind?: ActivityKind;
+  /** Resultado do último comando de terminal. `seq` muda a cada resultado novo. */
+  lastCommand?: { seq: number; at: number; ok: boolean };
+  /** Último evento de GitHub, só enquanto é recente. */
+  githubEvent?: { seq: number; at: number; kind: GitHubEventKind };
   /** Última posição da linha do tempo deste agente. */
   lastSeq: number;
 }

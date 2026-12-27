@@ -20,12 +20,28 @@ html, body { margin: 0; height: 100%; background: #14181f; color: #e8ecf5; font:
 .shell-slot { min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 4px; margin: -4px; }
 .shell-slot::-webkit-scrollbar { display: none; }
 .shell-slot > * { flex: none; }
-/* Janela de até 1100 px em Ver, ou abaixo de 1360 px em Montar (o mínimo do aplicativo é 800, o padrão é 1360): os quatro botões de luz saem da barra e ficam só no menu ☰. Sem isso, a 800 px a fila de atenção, a atividade e a ajuda ficavam escondidas atrás da rolagem e o nome do escritório virava um toco. */
-@media (max-width: 1100px) { .ed3 .grp.time { display: none; } .ed3 .menu .narrow { display: flex; } }
-@media (min-width: 1101px) and (max-width: 1359px) { .ed3:not(.live) .grp.time { display: none; } .ed3:not(.live) .menu .narrow { display: flex; } }
-/* Aperto da barra. Em Ver, de 761 a 900 px; em Montar (que ganha desfazer e refazer), de 761 a 1000 px: some o nome, que já estava espremido, e o estado de gravação vira só a bolinha, menos quando há erro, que continua escrito. Assim sobra folga para os contadores dos botões crescerem sem esconder nenhum. */
-@media (min-width: 761px) and (max-width: 900px) { .ed3 .top { gap: 8px; } .ed3 .top .name { display: none; } .ed3 .save:not([data-state=error]):not([data-state=conflict]) { font-size: 0; gap: 0; } .ed3 .modes button { padding: 0 9px; } }
-@media (min-width: 901px) and (max-width: 1000px) { .ed3:not(.live) .top { gap: 8px; } .ed3:not(.live) .top .name { display: none; } .ed3:not(.live) .save:not([data-state=error]):not([data-state=conflict]) { font-size: 0; gap: 0; } .ed3:not(.live) .modes button { padding: 0 9px; } }
-@media (min-width: 761px) and (max-width: 860px) { .ed3:not(.live) .brand img { display: none; } }
-@media (min-width: 761px) and (max-width: 799px) { .ed3:not(.live) .modes button span:not(.ico) { display: none; } }
+/* Abaixo de 1460 px (a janela padrão do aplicativo tem 1360; o mínimo é 800): os quatro botões de luz saem da barra e ficam só no menu ☰. Sem isso o nome do escritório virava um toco e, a 800 px, botões ficavam escondidos atrás da rolagem. */
+@media (max-width: 1459px) { .ed3 .grp.time { display: none; } .ed3 .menu .narrow { display: flex; } }
+/* Aperto da barra. Em Ver, de 761 a 990 px; em Montar (que ganha desfazer e refazer), de 761 a 1110 px: some o nome, que já estava espremido, e o estado de gravação vira só a bolinha, menos quando há erro, que continua escrito. Assim sobra folga para os contadores dos botões crescerem sem esconder nenhum. */
+@media (min-width: 761px) and (max-width: 990px) { .ed3 .top { gap: 8px; } .ed3 .top .name { display: none; } .ed3 .save:not([data-state=error]):not([data-state=conflict]) { font-size: 0; gap: 0; } .ed3 .modes button { padding: 0 9px; } }
+@media (min-width: 991px) and (max-width: 1110px) { .ed3:not(.live) .top { gap: 8px; } .ed3:not(.live) .top .name { display: none; } .ed3:not(.live) .save:not([data-state=error]):not([data-state=conflict]) { font-size: 0; gap: 0; } .ed3:not(.live) .modes button { padding: 0 9px; } }
+/* Mais apertado ainda: em Montar até 900 px, e nos dois modos abaixo de 800 px (só no navegador), Montar e Ver ficam só com o desenho. */
+@media (min-width: 761px) and (max-width: 900px) { .ed3:not(.live) .brand img, .ed3:not(.live) .modes button span:not(.ico) { display: none; } }
+@media (min-width: 761px) and (max-width: 799px) { .ed3 .modes button span:not(.ico) { display: none; } }
 @media (max-width: 1000px) { .ed3 .shell-slot { gap: 3px; } }
+/* Até 1359 px (abaixo da janela padrão do aplicativo) os avisos pequenos (terminais abertos, celulares ligados, andar que precisa de você, replay ligado) não ocupam largura: ficam no canto do botão. Com tudo aceso ao mesmo tempo, somavam uns 90 px e empurravam botões para trás da rolagem. */
+@media (max-width: 1359px) {
+  .ed3 :is(.tm-launch, .rm-launch, .bd-launch, .ws-hist-btn) { position: relative; }
+  .ed3 :is(.tm-count, .rm-count, .ws-hist-btn .ws-dot-replay) { position: absolute; top: 1px; right: 1px; min-width: 13px; padding: 1px 3px; font-size: 10px; line-height: 1.1; }
+  .ed3 .bd-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; }
+}
+/* Até 900 px, cota esgotada fica só no medidor vazio e na borda vermelha; a palavra "acabou" continua no título do botão e no cartão. */
+@media (max-width: 900px) { .ed3 .qt-launch.qt-out .qt-val { display: none; } }
+/* De 1900 a 2449 px, quando as cotas por conta aparecem ao lado do medidor, os outros botões ficam na forma curta (a mesma de até 1899 px): as palavras inteiras e as três contas juntas só cabem com folga a partir de 2450 px. */
+@media (min-width: 1900px) and (max-width: 2449px) {
+  .shell-slot:has(.qt-has-strip) :is(.tm-word, .rm-word, .bd-where, .qt-word, .qt-rest, .ag-word, .ws-attn-btn .ws-word, .ws-feed-btn .ws-word, .ws-hist-btn .ws-word, .ws-attn-btn .ws-stat-shell, .ws-attn-btn .ws-stat-sub) { display: none; }
+  .shell-slot:has(.qt-has-strip) .ag-launch::before { display: block; }
+  .shell-slot:has(.qt-has-strip) :is(.ws-feed-btn .ws-short, .ws-hist-btn .ws-short) { display: inline; }
+  .shell-slot:has(.qt-has-strip) .ws-btn { padding: 0 7px; gap: 4px; }
+  .shell-slot:has(.qt-has-strip) .ws-icon-btn { width: 32px; padding: 0; }
+}

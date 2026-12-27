@@ -14,6 +14,8 @@
  *   AIOFFICE_V3_RECENT_HOURS  só entram sessões mexidas nas últimas tantas horas (padrão 6)
  *   AIOFFICE_V3_CLAUDE_DIR    pasta de sessões do Claude Code (padrão ~/.claude/projects; "off" desliga)
  *   AIOFFICE_V3_CODEX_DIR     pasta de sessões do Codex (padrão ~/.codex/sessions; "off" desliga)
+ *   AIOFFICE_V3_OMP_DIR      sessões locais de OMP (padrão ~/.omp/agent/sessions; "off" desliga)
+ *   AIOFFICE_V3_ANTIGRAVITY_DIR  raiz dos perfis App, IDE e CLI (padrão ~/.gemini; "off" desliga)
  *   AIOFFICE_V3_CLAUDE_JSON   arquivo do Claude Code com o uso do plano (padrão ~/.claude.json; "off" desliga)
  *   AIOFFICE_V3_QUOTA_LIVE    pasta de coleta do plugin ou statusline do Claude Code (padrão ~/.habblaud/usage; "off" desliga)
  *   AIOFFICE_V3_STATIC        0 para não servir a tela montada (apps/office/dist) na mesma porta
@@ -32,6 +34,7 @@ import { HUB_DEFAULT_PORT, OFFICE_DEV_PORT } from '@aioffice3/protocol';
 import { claudeAgentId, claudeCodeAdapter } from './agents/claude-code.ts';
 import { codexAdapter, codexAgentId } from './agents/codex.ts';
 import { openBotAdapter, openBotCli } from './agents/openbot.ts';
+import { antigravityAdapter, ompAdapter } from './agents/observed.ts';
 import { demoAdapter } from './agents/demo.ts';
 import type { Adapter } from './agents/types.ts';
 import { createTerminals } from './pty/manager.ts';
@@ -42,6 +45,8 @@ import { createDelivery } from './deliver.ts';
 import { goSource } from './quota-go.ts';
 import { antigravitySource, usageCommand } from './quota-antigravity.ts';
 import { createQuotas } from './quotas.ts';
+import { previousProfile } from './previous-profile.ts';
+import { createHistory } from './history/index.ts';
 import { createRegistry, type DemoMode } from './registry.ts';
 import { findCloudflared } from './tunnel.ts';
 import { createRemote, remotePort } from './remote.ts';
@@ -96,6 +101,11 @@ const codexDir = env.AIOFFICE_V3_CODEX_DIR || join(homedir(), '.codex', 'session
 if (claudeDir !== 'off') adapters.push(claudeCodeAdapter({ dir: resolve(claudeDir), recentMs, max: maxAgents, talk: delivery }));
 if (codexDir !== 'off') adapters.push(codexAdapter({ dir: resolve(codexDir), recentMs, max: maxAgents, talk: delivery }));
 
+const ompDir = env.AIOFFICE_V3_OMP_DIR || join(homedir(), '.omp', 'agent', 'sessions');
+const geminiDir = env.AIOFFICE_V3_ANTIGRAVITY_DIR || join(homedir(), '.gemini');
+if (ompDir !== 'off') adapters.push(ompAdapter({ dir: resolve(ompDir), recentMs, max: maxAgents }));
+if (geminiDir !== 'off') adapters.push(antigravityAdapter({ dir: resolve(geminiDir), recentMs, max: maxAgents }));
+
 // A CLI do Antigravity consulta o próprio serviço. OpenCode Go é opcional e requer o caminho de uma chave.
 const claudeJson = env.AIOFFICE_V3_CLAUDE_JSON || join(homedir(), '.claude.json');
 const quotaLive = env.AIOFFICE_V3_QUOTA_LIVE || join(homedir(), '.habblaud', 'usage');
@@ -126,7 +136,8 @@ try {
   // Sem package.json legível: a versão fica como desconhecida.
 }
 
-const registry = createRegistry({ adapters, demo: demoAdapter(), demoMode, maxAgents });
+const profile = previousProfile(dataDir);
+const registry = createRegistry({ profile, adapters, demo: demoAdapter(), demoMode, maxAgents });
 const commands = createCommands(registry, delivery, join(dataDir, 'receipts.sqlite'));
 const cli = env.AIOFFICE_V3_OPENBOT_CLI;
 let native: ReturnType<typeof openBotAdapter> | undefined;
@@ -157,7 +168,10 @@ const terminals = await createTerminals({
     if (at && !delivery.running('claude-code', at.sessionId)) return at;
   },
 });
+const history = createHistory({ dir: dataDir, registry, sources: { claudeDir, codexDir, ompDir, geminiDir } });
 const hub = createHub({
+  profile,
+  history,
   terminals,
   live,
   remote,
@@ -183,6 +197,14 @@ hub.listen(port, HOST, () => {
   const now = Date.now();
   registry.refresh(now);
   commands.advance(now);
+  history.sample(now);
+  const sampling = setInterval(() => {
+    const at = Date.now();
+    registry.refresh(at);
+    history.sample(at);
+  }, 2000);
+  sampling.unref();
+  hub.once('close', () => clearInterval(sampling));
   if (remote && devicePort !== undefined) {
     remote.server.on('error', () => console.error('[hub] Entrada de aparelhos indisponível.'));
     remote.server.listen(devicePort, HOST);
@@ -208,6 +230,7 @@ queueTimer.unref();
 
 // O auxiliar do desktop também pode encerrar por process.exit, sem receber SIGTERM.
 process.once('exit', () => {
+  history.close();
   remote?.shutdown();
   terminals.close();
 });

@@ -17,6 +17,8 @@ import type { Registry } from './registry.ts';
 import type { Store } from './store.ts';
 
 export interface HubConfig {
+  profile?: import('./previous-profile.ts').PreviousProfile;
+  history?: ReturnType<typeof import('./history/index.ts').createHistory>;
   terminals?: import('./pty/manager.ts').Terminals;
   live?: import('./live.ts').Live;
   remote?: ReturnType<typeof import('./remote.ts').createRemote>;
@@ -163,9 +165,15 @@ export function createHub(config: HubConfig): Server {
       return;
     }
 
+    if (config.history && (head === 'history' || head === 'stats' || head === 'timeline')) {
+      if (extension) throw extensionDenied();
+      allow(req, res, 'GET');
+      return sendJson(res, 200, await config.history.request(parts, url.searchParams, now));
+    }
+
     if (head === 'health' && parts.length === 1) {
       allow(req, res, 'GET');
-      const body: HealthResponse = { ok: true, name: 'aioffice-hub', version: config.version, adapters: registry.adapters(), features: ['building', ...(config.terminals?.status.enabled ? ['pty'] : []), ...(config.quotas ? ['quotas'] : []), ...(config.talk?.() ? ['talk'] : [])] };
+      const body: HealthResponse = { ok: true, name: 'aioffice-hub', version: config.version, adapters: registry.adapters(), features: ['building', ...(config.history ? ['history', 'stats', 'timeline'] : []), ...(config.terminals?.status.enabled ? ['pty'] : []), ...(config.quotas ? ['quotas'] : []), ...(config.talk?.() ? ['talk'] : [])] };
       return sendJson(res, 200, body);
     }
 
@@ -202,7 +210,11 @@ export function createHub(config: HubConfig): Server {
       const method = allow(req, res, 'GET', 'PUT');
       if (method === 'GET') {
         const record = store.building();
-        if (!record) throw new HttpError(404, 'O prédio ainda não foi gravado na central.');
+        // Não antecipar a primeira gravação nem ocupar o lugar de um prédio trazido pelo navegador.
+        if (!record && config.profile && !store.list().offices.length) {
+          registry.refresh(now);
+          return sendJson(res, 200, config.profile.draft());
+        }
         return sendJson(res, 200, record);
       }
       return sendJson(res, 200, store.saveBuilding(await jsonBody(req, res, BUILDING_MAX_BYTES + ENVELOPE_SLACK), now));

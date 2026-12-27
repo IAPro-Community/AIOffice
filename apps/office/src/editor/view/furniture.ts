@@ -177,7 +177,6 @@ const B: Record<string, Build> = {
     for (const x of [-1.38, 1.38]) k.box(0.03, 0.006, 1.42, x, 0.758, 0, WHITE, { r: 0 });
     k.box(2.8, 0.006, 0.02, 0, 0.758, 0, WHITE, { r: 0 });
     k.box(0.015, 0.14, 1.56, 0, 0.76, 0, '#e8ecf5', { r: 0 }); legs(k, 2.3, 1.2, 0.71, p.metal);
-    k.cyl(0.09, 0.09, 0.02, -0.9, 0.76, 0.3, '#d8433f', { seg: 18 }); k.box(0.03, 0.02, 0.11, -0.9, 0.76, 0.43, p.wood, { r: 0 }); k.ball(0.025, 0.6, 0.79, -0.2, WHITE);
   },
   kitchen_counter: (k, p) => counter(k, p),
   kitchen_sink: (k, p) => {

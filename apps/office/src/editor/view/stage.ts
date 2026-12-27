@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { DirectoryLine, RoomTag } from '../../app/contracts.ts';
 import type { QuotaAccount } from '@aioffice3/protocol';
+import type { ScreenMode } from '@aioffice/client/src/art/index.ts';
 import { CATALOG } from '../model/catalog.ts';
 import { wallBehind } from '../model/ink.ts';
 import { lighter, Pulse, type Quality } from '../model/pulse.ts';
@@ -20,6 +21,7 @@ import {
 } from '../model/scene.ts';
 import { freeRuns, propOf, type Prop, type Season } from '../model/season.ts';
 import { boardLines, plateRoom, plateText, signRows } from '../model/wayfind.ts';
+import { Screens } from './activity.ts';
 import { furnitureGeometry } from './furniture.ts';
 import { Kit, Materials, type Bucket } from './kit.ts';
 import { QuotaPanel, type QuotaKind } from './quota.ts';
@@ -87,6 +89,10 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(30, 1, 0.5, 220);
   readonly controls: OrbitControls;
   readonly mats = new Materials();
+  /** Telas dos monitores que acompanham o trabalho de quem senta ali. */
+  readonly screens = new Screens();
+  private shown: ReadonlyMap<string, ScreenMode> | null = null;
+  private shownKey = '';
   /** Chamado a cada quadro no modo ao vivo. */
   onFrame: ((dt: number, t: number) => void) | null = null;
   onView: (() => void) | null = null;
@@ -623,6 +629,7 @@ export class Stage {
     for (const [b, geo] of furnitureGeometry(id, v, palette)) {
       const m = new THREE.Mesh(geo, this.mats.get(b));
       const lit = !(b === 'glow' || b === 'sky' || b.startsWith('screen:'));
+      if (b.startsWith('screen:')) m.userData.screen = b;
       m.castShadow = lit && b !== 'glass' && def.mount !== 'rug'; m.receiveShadow = lit;
       g.add(m);
     }
@@ -703,7 +710,21 @@ export class Stage {
       v.group.visible = !this.hidden.has(it.id);
     }
     for (const [id, v] of this.itemViews) if (!seen.has(id)) { this.itemsG.remove(v.group); clear(v.group, true); this.itemViews.delete(id); }
-    this.syncContact();
+    this.syncContact(); this.syncScreens();
+  }
+  /** O que cada mesa mostra no monitor. `null`: volta a tela que veio com o móvel. */
+  setScreens(on: ReadonlyMap<string, ScreenMode> | null): void {
+    const key = on ? [...on].join() : '';
+    if (key === this.shownKey) return;
+    this.shownKey = key; this.shown = on; this.syncScreens(); this.dirty = true;
+  }
+  private syncScreens(): void {
+    this.screens.reset();
+    for (const [id, v] of this.itemViews) {
+      const mode = this.shown?.get(id);
+      let n = 0;
+      for (const o of v.group.children) { const m = o as THREE.Mesh, b = m.userData.screen as Bucket | undefined; if (b) m.material = mode ? this.screens.get(mode, v.group.id + n++) : this.mats.get(b); }
+    }
   }
   private syncContact(): void {
     const on = this.doc.items.filter((it) => CATALOG[it.catalogId].mount === 'floor' && !this.hidden.has(it.id));
@@ -974,7 +995,7 @@ export class Stage {
     // O `forceContextLoss` abaixo é despedida, não pane.
     this.renderer.domElement.removeEventListener('webglcontextlost', this.gone); this.renderer.domElement.removeEventListener('webglcontextrestored', this.back);
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
-    this.scene.environment?.dispose(); this.composer.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss();
+    this.screens.dispose(); this.scene.environment?.dispose(); this.composer.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 

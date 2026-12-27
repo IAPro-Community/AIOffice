@@ -129,7 +129,7 @@ pre.ag-text { padding: 8px; border-radius: 5px; background: #0b0e13; font: 12px/
 
 /* Janela estreita: fica só o número, para o menu da barra de cima não sair da tela. */
 .ag-launch::before { content: ''; display: none; width: 13px; height: 14px; background: radial-gradient(circle at 50% 4px, currentColor 3.3px, transparent 3.8px), radial-gradient(ellipse 6.5px 6px at 50% 14px, currentColor 96%, transparent 100%); }
-@media (max-width: 1440px) { .ag-word { display: none; } .ag-launch::before { display: block; } }
+@media (max-width: 1899px) { .ag-word { display: none; } .ag-launch::before { display: block; } }
 @media (max-width: 1000px) { .ag-launch { padding: 0 9px; } }
 @media (max-width: 760px) { .ag-drawer { width: 100vw; border-left: 0; } .ag-launch { padding: 0 9px; } }
 @media (prefers-reduced-motion: no-preference) { .ag-drawer { animation: ag-in .16s ease-out; } @keyframes ag-in { from { transform: translateX(16px); opacity: 0; } } }
@@ -173,6 +173,18 @@ pre.ag-text { padding: 8px; border-radius: 5px; background: #0b0e13; font: 12px/
 .ag-ord { width: 24px; height: 24px; border: 1px solid var(--ag-line); border-radius: 5px; background: transparent; color: var(--ag-muted); font-size: 12px; line-height: 1; }
 .ag-ord:hover:not(:disabled) { border-color: var(--ag-accent); color: var(--ag-text); background: var(--ag-bg3); }
 .ag-ord:disabled { opacity: .28; cursor: default; }
+.ag-group-head[draggable=true], .ag-row-wrap[draggable=true] { cursor: grab; }
+.ag-dragging { opacity: .45; }
+.ag-drop-over { outline: 2px dashed var(--ag-accent); outline-offset: 1px; border-radius: var(--ag-r); }
+.ag-group-prog { display: grid; gap: 4px; margin: 0 6px 6px; }
+.ag-prog-bar { display: flex; height: 5px; width: 100%; border-radius: 999px; overflow: hidden; background: var(--ag-bg3); gap: 1px; }
+.ag-prog-seg { height: 100%; min-width: 3px; }
+.ag-prog-attn { background: var(--ag-warn); }
+.ag-prog-work { background: var(--ag-accent); }
+.ag-prog-shell { background: var(--ag-violet); }
+.ag-prog-done { background: var(--ag-ok); }
+.ag-prog-idle { background: rgba(179,189,208,.35); }
+.ag-prog-txt { font-size: 11.5px; color: var(--ag-muted); line-height: 1.2; }
 
 /* Biblioteca editável de modelos de fluxo (D15) */
 .ag-pill-tpl { border-color: rgba(124,200,255,.45); color: var(--ag-accent) !important; }
@@ -186,3 +198,43 @@ pre.ag-text { padding: 8px; border-radius: 5px; background: #0b0e13; font: 12px/
 .ag-tpl-meta strong { font-size: 13px; }
 .ag-tpl-meta span { font-size: 12px; color: var(--ag-muted); }
 .ag-tpl-ta { min-height: 70px; }
+
+/* Filtros por conta, subagentes aninhados (D02) */
+.ag-pill-acc { border-color: rgba(195,166,255,.4); }
+.ag-group-subcount { padding: 1px 6px; border-radius: 999px; background: rgba(195,166,255,.16); color: var(--ag-violet); font-size: 11px; font-weight: 700; }
+.ag-row-subagent { padding-left: 16px; position: relative; }
+.ag-row-subagent::before { content: ''; position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; border-radius: 2px; background: rgba(195,166,255,.4); }
+.ag-sub-tag { flex: none; padding: 1px 6px; border-radius: 999px; background: rgba(195,166,255,.18); color: var(--ag-violet); font-size: 11px; font-weight: 650; white-space: nowrap; }
+
+/* Destino explícito no compositor (D16) */
+.ag-dest { padding: 5px 9px; border-radius: 6px; font-size: 12px; font-weight: 650; border: 1px solid var(--ag-line2); background: var(--ag-bg); color: var(--ag-muted); }
+.ag-dest-copy { border-color: rgba(255,197,92,.45); background: rgba(255,197,92,.1); color: var(--ag-warn); }
+.ag-dest-direct { border-color: rgba(79,209,139,.4); background: rgba(79,209,139,.1); color: var(--ag-ok); }
+.ag-dest-observe { border-color: rgba(195,166,255,.35); background: rgba(195,166,255,.08); color: var(--ag-violet); }
+
+/* Personagem e Vida social dentro da gaveta do agente (D14) */
+.ag-social-wrap { flex: none; padding: 0 12px 8px; min-width: 0; }
+.ag-social { border: 1px solid var(--ag-line); border-radius: var(--ag-r); background: var(--ag-bg2); overflow: hidden; max-width: 100%; }
+.ag-social-sum { list-style: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; }
+.ag-social-sum::-webkit-details-marker { display: none; }
+.ag-social-title { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.ag-social-pill { padding: 1px 7px; border-radius: 999px; background: rgba(255,197,92,.16); color: var(--ag-warn); font-size: 11.5px; font-weight: 700; }
+.ag-social-traits { color: var(--ag-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ag-social[open] .ag-social-traits { display: none; }
+.ag-social-edit { flex: none; font-size: 12px; padding: 3px 9px; }
+.ag-social-body { display: grid; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--ag-line); background: var(--ag-bg); min-width: 0; }
+.ag-social-sec { display: grid; gap: 4px; min-width: 0; }
+.ag-social-traits-full { display: flex; flex-wrap: wrap; gap: 4px; }
+.ag-trait-chip { padding: 2px 7px; border-radius: 999px; background: var(--ag-bg2); border: 1px solid var(--ag-line); font-size: 12px; }
+.ag-social-bonds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
+.ag-social-bond { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ag-social-k { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ag-muted); }
+.ag-social-names { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ag-social-names .ag-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ag-social-wallet { margin: 0; font-size: 13px; }
+.ag-social-ledger { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 12px; min-width: 0; }
+.ag-social-ledger li { display: flex; align-items: baseline; gap: 6px; padding: 3px 6px; border-radius: 5px; background: var(--ag-bg2); min-width: 0; }
+.ag-social-ledger li strong { flex: none; }
+.ag-social-ltxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-pos { color: var(--ag-ok); }
+.ag-neg { color: var(--ag-crit); }

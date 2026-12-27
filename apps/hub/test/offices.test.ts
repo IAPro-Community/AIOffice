@@ -113,8 +113,8 @@ test('escritório: o limite em bytes inclui o envelope do pedido', async () => {
   assert.equal((await hub.call('GET', '/api/offices/borda')).status, 404);
 });
 
-test('prédio: 404 antes de gravar, criar, ler, conflito e tamanho', async () => {
-  assert.equal((await hub.call('GET', '/api/building')).status, 404);
+test('prédio: vazio antes de gravar, criar, ler, conflito e tamanho', async () => {
+  assert.equal((await hub.call('GET', '/api/building')).body, null);
   const doc = { kind: 'aioffice-building', version: 1, floors: [{ id: 'sede', role: 'reception' }] };
   const created = await hub.call('PUT', '/api/building', { baseRevision: 0, doc });
   assert.equal(created.status, 200);

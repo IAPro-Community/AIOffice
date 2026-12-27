@@ -91,4 +91,8 @@ describe('ambiente', () => {
     for (let t = 0; t < 2800; t += 50) got.push(...c.next(t, s).map((q) => q.kind));
     expect(got).toEqual(['table', 'pingpong', 'table', 'pingpong', 'table']);
   });
+  it('com jogo de verdade, o som segue a bolinha e cala entre os pontos', () => {
+    const c = new SoundCues(() => 1), hear = (beat: number, table = false): string[] => c.next(0, { lifts: [], typing: [], arcades: [], near: 1, rallies: [{ id: 'm', x: 0, beat, table }] }).map((q) => q.kind);
+    expect([hear(0), hear(1), hear(1), hear(2, true), hear(3), hear(0), hear(0), hear(1)]).toEqual([[], ['pingpong'], [], ['table'], ['pingpong'], [], [], ['pingpong']]);
+  });
 });

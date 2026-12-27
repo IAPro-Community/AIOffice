@@ -1,5 +1,5 @@
 import type { AgentSnapshot } from '@aioffice3/protocol';
-import { STATUS_ORDER, providerName } from './words.ts';
+import { STATUS_ORDER, parentIdOf, providerName } from './words.ts';
 
 export type StatusFilter = 'all' | 'attention' | 'active' | 'idle';
 
@@ -7,6 +7,7 @@ export interface ListFilters {
   query: string;
   provider: string;
   status: StatusFilter;
+  account?: string;
 }
 
 export interface ProjectGroup {
@@ -14,7 +15,11 @@ export interface ProjectGroup {
   name: string;
   agents: AgentSnapshot[];
   working: number;
+  shells: number;
   attention: number;
+  done: number;
+  idle: number;
+  subagents: number;
 }
 
 /** Mesmas chaves da 2.4.7 para preservar a ordem escolhida ao migrar. */
@@ -53,6 +58,7 @@ export function matchesQuery(agent: AgentSnapshot, rawQuery: string, placeLabel?
     agent.projectId ?? '',
     agent.provider,
     providerName(agent.provider),
+    agent.key?.account ?? '',
     agent.activity ?? '',
     agent.waitingFor ?? '',
     placeLabel ?? '',
@@ -72,6 +78,19 @@ export function availableProviders(agents: readonly AgentSnapshot[]): string[] {
   return out.sort((a, b) => providerName(a).localeCompare(providerName(b)));
 }
 
+export function availableAccounts(agents: readonly AgentSnapshot[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const agent of agents) {
+    const acc = (agent.key?.account ?? '').trim();
+    if (acc && !seen.has(acc)) {
+      seen.add(acc);
+      out.push(acc);
+    }
+  }
+  return out.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
 export function moveInOrder(order: readonly string[], key: string, delta: -1 | 1, fallbackKeys: readonly string[]): string[] {
   const base = [...order];
   for (const item of fallbackKeys) {
@@ -83,6 +102,27 @@ export function moveInOrder(order: readonly string[], key: string, delta: -1 | 1
   if (target < 0 || target >= base.length) return base;
   const next = base.slice();
   [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+export function moveBeforeInOrder(
+  order: readonly string[],
+  draggedKey: string,
+  targetKey: string,
+  fallbackKeys: readonly string[],
+): string[] {
+  if (draggedKey === targetKey) return [...order];
+  const base = [...order];
+  for (const item of fallbackKeys) {
+    if (!base.includes(item)) base.push(item);
+  }
+  const from = base.indexOf(draggedKey);
+  const to = base.indexOf(targetKey);
+  if (from < 0 || to < 0) return base;
+  const next = base.slice();
+  const [moved] = next.splice(from, 1);
+  const insertAt = next.indexOf(targetKey);
+  next.splice(insertAt < 0 ? next.length : insertAt, 0, moved);
   return next;
 }
 
@@ -114,8 +154,10 @@ export function groupAndFilterAgents(
     agentOrder?: Readonly<Record<string, readonly string[]>>;
   },
 ): ProjectGroup[] {
+  const accountFilter = filters.account ?? 'all';
   const filtered = agents.filter((agent) => {
     if (filters.provider !== 'all' && agent.provider !== filters.provider) return false;
+    if (accountFilter !== 'all' && (agent.key?.account ?? '').trim() !== accountFilter) return false;
     if (!matchesStatusFilter(agent, filters.status)) return false;
     return matchesQuery(agent, filters.query, options?.placeLabelOf?.(agent.id));
   });
@@ -129,21 +171,48 @@ export function groupAndFilterAgents(
     const key = projectKeyOf(agent);
     let group = byProject.get(key);
     if (!group) {
-      group = { key, name: agent.projectName ?? 'Sem projeto', agents: [], working: 0, attention: 0 };
+      group = { key, name: agent.projectName ?? 'Sem projeto', agents: [], working: 0, shells: 0, attention: 0, done: 0, idle: 0, subagents: 0 };
       byProject.set(key, group);
     }
     group.agents.push(agent);
-    if (isActiveAgent(agent)) group.working += 1;
     if (needsAttention(agent)) group.attention += 1;
+    else if (agent.status === 'shell') group.shells += 1;
+    else if (agent.status === 'working') group.working += 1;
+    else if (agent.status === 'done') group.done += 1;
+    else if (agent.status === 'idle') group.idle += 1;
+    if (parentIdOf(agent)) group.subagents += 1;
   }
 
   const groups = orderByList([...byProject.values()], (g) => g.key, options?.roomOrder ?? []);
   const perProject = options?.agentOrder ?? {};
   for (const group of groups) {
     const saved = perProject[group.key];
-    if (saved?.length) {
-      group.agents = orderByList(group.agents, (a) => a.id, saved);
+    const base = saved?.length ? orderByList(group.agents, (a) => a.id, saved) : group.agents;
+    // Aninha subagentes logo abaixo do agente pai quando ambos estão no mesmo projeto.
+    const idsInGroup = new Set(base.map((a) => a.id));
+    const childrenByParent = new Map<string, AgentSnapshot[]>();
+    const roots: AgentSnapshot[] = [];
+    for (const agent of base) {
+      const pid = parentIdOf(agent);
+      if (pid && pid !== agent.id && idsInGroup.has(pid)) {
+        const list = childrenByParent.get(pid) ?? [];
+        list.push(agent);
+        childrenByParent.set(pid, list);
+      } else {
+        roots.push(agent);
+      }
     }
+    const nested: AgentSnapshot[] = [];
+    const seen = new Set<string>();
+    const pushWithChildren = (item: AgentSnapshot): void => {
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      nested.push(item);
+      for (const child of childrenByParent.get(item.id) ?? []) pushWithChildren(child);
+    };
+    for (const root of roots) pushWithChildren(root);
+    for (const item of base) pushWithChildren(item);
+    group.agents = nested;
   }
   return groups;
 }

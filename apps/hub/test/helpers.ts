@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { demoAdapter } from '../src/agents/demo.ts';
 import type { Adapter } from '../src/agents/types.ts';
+import { previousProfile } from '../src/previous-profile.ts';
 import { createHub } from '../src/app.ts';
 import { createCommands } from '../src/commands.ts';
 import type { Delivery } from '../src/deliver.ts';
@@ -36,13 +37,15 @@ export const tempDir = (): string => mkdtempSync(join(tmpdir(), 'aioffice3-hub-'
 export async function startHub(options: { terminals?: import('../src/pty/manager.ts').Terminals; live?: import('../src/live.ts').Live; remote?: boolean; tunnel?: import('../src/tunnel.ts').TunnelOptions; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
   const dir = options.dataDir ?? tempDir();
   const clock = { now: 1_800_000_000_000 };
-  const registry = createRegistry({ adapters: options.adapters ?? [], demo: demoAdapter(), demoMode: options.demoMode ?? 'always', maxAgents: 12, minPollMs: 0 });
+  const profile = previousProfile(dir);
+  const registry = createRegistry({ profile, adapters: options.adapters ?? [], demo: demoAdapter(), demoMode: options.demoMode ?? 'always', maxAgents: 12, minPollMs: 0 });
   const delivery = options.delivery?.(registry);
   const commands = createCommands(registry, delivery, options.dataDir ? join(dir, 'receipts.sqlite') : undefined);
   const store = openStore(dir);
   const remote = options.remote ? createRemote(dir, registry, commands, () => clock.now, options.tunnel) : undefined;
   if (remote) await new Promise<void>(resolve => remote.server.listen(0, '127.0.0.1', resolve));
   const server = createHub({
+    profile,
     store, remote, terminals: options.terminals, live: options.live, registry, commands, version: 'teste', now: () => clock.now,
     ...(delivery ? { talk: () => delivery.ready('claude-code') } : {}),
     ...(options.staticDir ? { staticDir: options.staticDir } : {}),

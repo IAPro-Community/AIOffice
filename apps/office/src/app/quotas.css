@@ -17,6 +17,24 @@
 .qt-launch.qt-critical .qt-gauge::after { height: 14%; }
 .qt-launch.qt-out .qt-gauge::after, .qt-launch.qt-none .qt-gauge::after { height: 0; }
 .qt-val { color: var(--qt-level); font-weight: 650; font-variant-numeric: tabular-nums; }
+.qt-strip { display: none; align-items: center; gap: 5px; }
+.qt-strip[hidden] { display: none !important; }
+.qt-mini { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(160,176,210,.18); font-size: 12px; line-height: 1.1; }
+.qt-mini[data-provider='claude-code'] { --qt-brand: #ff7d3c; }
+.qt-mini[data-provider='codex'] { --qt-brand: #1fd6a6; }
+.qt-mini[data-provider='gemini'] { --qt-brand: #4f8dff; }
+.qt-mini[data-provider='openbot'] { --qt-brand: #ffd23f; }
+.qt-mini[data-provider='antigravity'] { --qt-brand: #82aaff; }
+.qt-mini[data-provider='opencode'] { --qt-brand: #e5ddc7; }
+.qt-mini[data-provider='omp'] { --qt-brand: #bc94f9; }
+.qt-mini-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--qt-brand, var(--qt-muted)); flex: none; }
+.qt-mini-name { color: var(--qt-muted); font-weight: 600; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+.qt-mini-pct { color: var(--qt-level); font-weight: 700; font-variant-numeric: tabular-nums; }
+.qt-mini-more { color: var(--qt-muted); font-size: 11.5px; font-weight: 700; }
+@media (min-width: 1600px) {
+  .qt-has-strip .qt-val { display: none; }
+  .qt-has-strip .qt-strip:not([hidden]) { display: inline-flex; }
+}
 
 .qt-card { position: fixed; z-index: 45; max-height: calc(100dvh - 74px); display: flex; flex-direction: column; background: var(--qt-bg); color: var(--qt-text); border: 1px solid var(--qt-line2); border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.5); font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .qt-card[hidden], .qt-toast[hidden] { display: none !important; }
@@ -66,7 +84,10 @@
 .qt-toast strong { color: var(--qt-level); }
 
 /* Janela média: a barra de cima fica só com o desenho e o número, para caber o nome do escritório. */
-@media (max-width: 1440px) { .qt-word, .qt-rest { display: none; } }
-@media (max-width: 1000px) { .qt-launch { padding: 0 9px; } }
-@media (max-width: 760px) { .qt-launch { padding: 0 9px; } }
+@media (max-width: 1899px) { .qt-rest { display: none; } }
+/* A palavra "Cotas" volta só a partir de 1980 px: com nome de andar comprido e todos os contadores acesos, ela espremia o nome do escritório numa tela de 1920. */
+@media (max-width: 1979px) { .qt-word { display: none; } }
+/* Sem nenhuma leitura, em janela estreita fica só o medidor vazio; o aviso por extenso continua no título do botão e no cartão. */
+@media (max-width: 1200px) { .qt-launch.qt-none .qt-val { display: none; } }
+@media (max-width: 1380px) { .qt-launch { padding: 0 9px; gap: 5px; } }
 @media (prefers-reduced-motion: reduce) { .qt-fill { transition: none; } }

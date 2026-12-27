@@ -222,6 +222,65 @@ export function createQuotasSource(api: Pick<OfficeApi, 'quotas'>): QuotasSource
   };
 }
 
+export interface QuotaTopChip {
+  id: string;
+  provider: string;
+  shortLabel: string;
+  text: string;
+  level: QuotaLevel;
+}
+
+const SHORT_PROVIDER: Record<string, string> = {
+  'claude-code': 'Claude',
+  codex: 'Codex',
+  antigravity: 'AGY',
+  opencode: 'OpenCode',
+  omp: 'OMP',
+  gemini: 'Gemini',
+  openbot: 'OpenBot',
+};
+
+function shortAccountLabel(card: QuotaCard): string {
+  const clean = card.label.trim();
+  if (clean && clean.length <= 12) return clean;
+  const base = SHORT_PROVIDER[card.provider] ?? clean.slice(0, 10);
+  const tag = /#\d+\b/.exec(clean)?.[0];
+  return tag ? `${base} ${tag}` : base;
+}
+
+/** Resumo por conta para exibir direto na barra superior em telas largas, sem nunca somar contas. */
+export function quotaTopChips(cards: readonly QuotaCard[], max = 3): { chips: QuotaTopChip[]; overflow: number } {
+  const pool = cards.some((c) => !c.demo) ? cards.filter((c) => !c.demo) : cards;
+  const numbered = pool.filter((c) => c.level !== 'none');
+  const sorted = [...numbered].sort((a, b) => RANK[b.level] - RANK[a.level] || (a.tight?.left ?? 0) - (b.tight?.left ?? 0));
+  // Mostra primeiro a conta mais apertada de cada provedor diferente; depois completa com as restantes.
+  const picked: QuotaCard[] = [];
+  const seenProvider = new Set<string>();
+  for (const c of sorted) {
+    if (picked.length >= max) break;
+    if (!seenProvider.has(c.provider)) {
+      seenProvider.add(c.provider);
+      picked.push(c);
+    }
+  }
+  for (const c of sorted) {
+    if (picked.length >= max) break;
+    if (!picked.includes(c)) picked.push(c);
+  }
+  const chips: QuotaTopChip[] = picked.map((c) => {
+    const t = c.tight;
+    const text = c.level === 'out' || !t ? '0%' : `${c.old ? '≤' : ''}${t.left}%`;
+    return {
+      id: c.id,
+      provider: c.provider,
+      shortLabel: shortAccountLabel(c),
+      text,
+      level: c.level,
+    };
+  });
+  return { chips, overflow: Math.max(0, sorted.length - chips.length) };
+}
+
 /** A primeira vista reserva espaço para as ferramentas mais usadas. As demais páginas
  * conservam as contas separadas e nunca somam leituras de origens diferentes. */
 export function wallPages(accounts: readonly QuotaAccount[]) {

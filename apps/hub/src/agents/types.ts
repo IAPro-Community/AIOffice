@@ -2,20 +2,29 @@
  * Contrato de um adaptador de agentes. Cada adaptador olha uma fonte (sessões do Claude Code,
  * do Codex, o elenco de demonstração) e conta o que viu. Ele nunca escreve na fonte.
  */
+import type { GitHubEvent } from './github.ts';
 import type { AgentApproval, AgentDelivery, AgentKey, AgentStatus, Capability, InstructionAccess, TimelineEvent } from '@aioffice3/protocol';
 
 /** Evento novo, ainda sem posição. A central numera, oculta segredos e guarda. */
-export type NewEvent = Omit<TimelineEvent, 'seq' | 'agentId' | 'redacted'>;
+export type NewEvent = Omit<TimelineEvent, 'seq' | 'agentId' | 'redacted'> & {
+  /** Interno. O registro publica só a categoria, sem repo, URL, branch ou argumentos. */
+  github?: GitHubEvent;
+};
 
 export type Emit = (agentId: string, event: NewEvent) => void;
 
 /** O que um adaptador sabe de um agente neste momento. */
 export interface SourceAgent {
+  usage?: import('../history/usage.ts').Usage;
   id: string;
   key: AgentKey;
   name: string;
   provider: string;
   projectId?: string;
+  /** Só para conciliar identidades da 2.x, nunca saem no retrato público. */
+  aliasId?: string;
+  roomId?: string;
+  legacySession?: string;
   projectName?: string;
   status: AgentStatus;
   activity?: string;
@@ -27,6 +36,8 @@ export interface SourceAgent {
   delivery?: AgentDelivery;
   /** `id` do agente de origem, quando esta conversa é uma cópia aberta pela central. */
   continues?: string;
+  /** Sessão que delegou o trabalho. Um subagente nunca é uma cópia para envio. */
+  parentId?: string;
   demo?: boolean;
   /** Último sinal de vida, em epoch ms. Ordena quem aparece quando há agentes demais. */
   activeAt: number;

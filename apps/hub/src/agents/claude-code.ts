@@ -5,10 +5,13 @@
  * também o que a entrega de instruções (deliver.ts) consegue fazer por cada sessão, e mostra o
  * pedido de aprovação que um turno aberto pela central deixou parado.
  */
+import { amount, accumulate } from '../history/usage.ts';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import type { AgentApproval, AgentStatus } from '@aioffice3/protocol';
 import { clip, oneLine } from '../redact.ts';
+import { detectGitHubResult, githubCallOf, githubFromExit, type GitHubCall } from './github.ts';
 import { sessionFinder, type SessionFile } from './files.ts';
 import { projectOf, shortPath } from './project.ts';
 import { newTail, readHead, readNewLines, type Tail } from './tail.ts';
@@ -18,6 +21,8 @@ import type { Adapter, Emit, NewEvent, SourceAgent, TalkLink } from './types.ts'
 export interface SessionAdapterOptions {
   /** Pasta das sessões. */
   dir: string;
+  /** Arquivo já resolvido pela consulta do histórico, sem subagentes nem entrega. */
+  only?: SessionFile;
   /** Só entram sessões mexidas nas últimas tantas horas. */
   recentMs: number;
   /** Máximo de sessões acompanhadas. */
@@ -54,6 +59,7 @@ const TURN_END_SYSTEM = new Set(['turn_duration', 'stop_hook_summary', 'away_sum
 const NOISE = /^\s*(?:<(?:command-|local-command|system-reminder|task-notification|user-prompt-submit-hook)|Caveat: The messages below|This session is being continued from a previous conversation)/;
 
 interface Pending {
+  github?: GitHubCall;
   editPath?: string;
   name: string;
   /** Frase para "o que faz agora". */
@@ -63,8 +69,10 @@ interface Pending {
 }
 
 interface Session {
+  usage?: import('../history/usage.ts').Usage;
   id: string;
   sessionId: string;
+  parentId?: string;
   tail: Tail;
   deep: boolean;
   cwd?: string;
@@ -77,6 +85,7 @@ interface Session {
   /** Hora do último registro de conversa. */
   lastAt: number;
   pending: Map<string, Pending>;
+  background: Map<string, { task: string; github?: GitHubCall }>;
   mtime: number;
 }
 
@@ -140,7 +149,7 @@ function apply(session: Session, line: string, emit: Emit): void {
   // Registros de bastidor (pedidos à API, anexos, medições) começam pelo tipo: pula sem interpretar.
   if (line.startsWith('{"type":"')) {
     const type = line.slice(9, line.indexOf('"', 9));
-    if (type !== 'ai-title' && type !== 'custom-title' && type !== 'user' && type !== 'assistant' && type !== 'system' && !line.includes('"cwd"')) return;
+    if (type !== 'ai-title' && type !== 'custom-title' && type !== 'user' && type !== 'assistant' && type !== 'system' && type !== 'attachment' && type !== 'queue-operation' && !line.includes('"cwd"')) return;
   }
   let rec: Record<string, unknown> | undefined;
   try {
@@ -148,7 +157,8 @@ function apply(session: Session, line: string, emit: Emit): void {
   } catch {
     return;
   }
-  if (!rec || rec.isSidechain === true) return;
+  if (!rec || (!session.parentId && rec.isSidechain === true)) return;
+  if (session.parentId && rec.sessionId && rec.sessionId !== session.sessionId) return;
   if (typeof rec.cwd === 'string' && rec.cwd) session.cwd = rec.cwd;
   const type = rec.type;
   if (type === 'ai-title') {
@@ -163,6 +173,29 @@ function apply(session: Session, line: string, emit: Emit): void {
   if (!Number.isFinite(at)) return;
   const send = (event: Omit<NewEvent, 'at'>): void => emit(session.id, { ...event, at });
 
+  // O Claude pode repetir o mesmo aviso na fila, no anexo e na mensagem do usuário.
+  const notification = (value: unknown): boolean => {
+    const text = str(value).trimStart();
+    if (!text.startsWith('<task-notification>')) return false;
+    const field = (key: string) => new RegExp('<' + key + '>([\\s\\S]*?)</' + key + '>').exec(text)?.[1]?.trim() ?? '';
+    const id = field('tool-use-id');
+    const job = session.background.get(id);
+    if (!job || (field('task-id') && field('task-id') !== job.task)) return true;
+    const status = field('status');
+    const code = /exit code (-?\d+)/i.exec(field('summary'))?.[1];
+    const failed = /^(failed|failure|error|errored|timeout|timed[_ -]?out)$/i.test(status);
+    const stopped = /^(killed|stopped|cancell?ed|aborted|interrupted|terminated)$/i.test(status);
+    if (!failed && !stopped && !/^(completed?|success|succeeded|done|finished|exited)$/i.test(status) && (status || !code)) return true;
+    session.background.delete(id);
+    const exit = code ? Number(code) : failed ? 1 : 0;
+    const github = !stopped && job.github && !(failed && exit === 0) && githubFromExit(job.github, exit, str(rec.gitBranch));
+    send({ kind: 'tool.result', tool: { name: 'Terminal', ok: !stopped && !failed && exit === 0 }, ...(github ? { github } : {}) });
+    return true;
+  };
+  if (type === 'queue-operation' && rec.operation === 'enqueue') return void notification(rec.content);
+  const attachment = type === 'attachment' && obj(rec.attachment);
+  if (attachment && attachment.type === 'queued_command') return void notification(attachment.prompt);
+
   if (type === 'system') {
     if (TURN_END_SYSTEM.has(str(rec.subtype))) {
       session.phase = 'ended';
@@ -175,14 +208,18 @@ function apply(session: Session, line: string, emit: Emit): void {
   if (!message) return;
 
   if (type === 'user') {
-    if (rec.isMeta === true || rec.isCompactSummary === true) return;
+    if (rec.isCompactSummary === true || notification(message.content)) return;
     const content = message.content;
     const blocks: unknown[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
     let counted = false;
     for (const raw of blocks) {
       const block = obj(raw);
       if (!block) continue;
+      if (block.type === 'text' && notification(block.text)) continue;
+      if (rec.isMeta === true) continue;
       if (block.type === 'text') {
+        // A instrução interna delegada não é uma mensagem da pessoa.
+        if (session.parentId) continue;
         const text = userText(str(block.text));
         if (!text || NOISE.test(text)) continue;
         counted = true;
@@ -201,13 +238,28 @@ function apply(session: Session, line: string, emit: Emit): void {
         const call = session.pending.get(id);
         session.pending.delete(id);
         const failed = block.is_error !== undefined && block.is_error !== false;
+        const tur = obj(rec.toolUseResult) ?? {};
+        if (id && call?.name === 'Terminal' && !failed) {
+          const text = Array.isArray(block.content) ? str(obj(block.content[0])?.text) : str(block.content);
+          const task = str(tur.backgroundTaskId) || str(tur.backgroundId) || str(tur.shellId) || str(tur.bash_id)
+            || /^Command\b[^"\n]{0,60}?\bbackground\w*\b[^"\n]{0,60}?\bID:\s*([A-Za-z0-9_-]{4,})/i.exec(text.trimStart())?.[1];
+          if (task) {
+            session.background.set(id, { task, github: call.github });
+            if (session.background.size > 64) session.background.delete(session.background.keys().next().value!);
+            send({ kind: 'status', text: 'Comando em segundo plano.' });
+            continue;
+          }
+        }
         const detail = failed ? (typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c) => str(obj(c)?.text)).join('\n') : '') : '';
         // O pedido de edição pode ter sido recusado. Só o resultado confirma a alteração.
         if (call?.editPath && !failed) {
           send({ kind: 'file.change', file: { path: call.editPath } });
         } else {
           const text = [call?.editPath, detail.trim()].filter(Boolean).join('\n');
-          send({ kind: 'tool.result', tool: { name: call?.name ?? 'Ferramenta', ok: !failed }, ...(text ? { text: clip(text, 600) } : {}) });
+          const github = call?.github && detectGitHubResult(call.github, {
+            content: block.content, tur, isError: failed, branch: str(rec.gitBranch),
+          });
+          send({ kind: 'tool.result', ...(github ? { github } : {}), tool: { name: call?.name ?? 'Ferramenta', ok: !failed }, ...(text ? { text: clip(text, 600) } : {}) });
         }
         if (session.phase !== 'ended') session.phase = 'busy';
       }
@@ -220,6 +272,8 @@ function apply(session: Session, line: string, emit: Emit): void {
   }
 
   if (type === 'assistant') {
+    const u = obj(message.usage);
+    if (u) accumulate(session, str(message.id), amount(u.input_tokens) + amount(u.cache_read_input_tokens) + amount(u.cache_creation_input_tokens), amount(u.output_tokens));
     const blocks = Array.isArray(message.content) ? message.content : [];
     for (const raw of blocks) {
       const block = obj(raw);
@@ -234,6 +288,7 @@ function apply(session: Session, line: string, emit: Emit): void {
         session.pending.set(str(block.id), {
           name: view.event.tool?.name ?? (view.event.kind === 'terminal' ? 'Terminal' : name),
           doing: view.doing,
+          github: block.id ? githubCallOf(name, obj(block.input) ?? {}) : undefined,
           ...(view.ask ? { ask: view.ask } : {}),
           ...(str(block.id) && EDITS_FILE.has(name) ? { editPath: view.event.tool?.summary } : {}),
         });
@@ -268,16 +323,25 @@ function view(session: Session, now: number): { status: AgentStatus; activity?: 
 
 export function claudeCodeAdapter(options: SessionAdapterOptions): Adapter {
   const finder = sessionFinder(options.dir, 1);
+  // Formatos da 2.4.7, inclusive tarefas em subagents/workflows/<execução>.
+  const childFile = /^agent-[\w-]+\.jsonl$/;
+  const childPath = [/./, /^[\w-]+$/, 'subagents'];
+  const children = sessionFinder(options.dir, 3, [...childPath, childFile]);
+  const workflows = sessionFinder(options.dir, 5, [...childPath, 'workflows', /./, childFile]);
   const sessions = new Map<string, Session>();
 
   const track = (found: SessionFile): Session => {
     let session = sessions.get(found.file);
-    if (!session) {
-      const sessionId = basename(found.file, '.jsonl');
+    if (!session || found.size < session.tail.offset) {
+      const path = relative(options.dir, found.file);
+      const parts = path.split(sep);
+      const parent = parts.length > 2 ? parts[1] : undefined;
+      const sessionId = parent || basename(found.file, '.jsonl');
       session = {
         cwd: found.size > FIRST_READ_BYTES ? initialCwd(found.file) : undefined,
-        id: claudeAgentId(sessionId),
-        sessionId, tail: newTail(found.file), deep: false, seen: false, phase: 'none', lastAt: found.mtime, pending: new Map(), mtime: found.mtime,
+        id: parent ? 'cc_sub_' + createHash('sha256').update(path).digest('hex').slice(0, 24) : claudeAgentId(sessionId),
+        ...(parent ? { parentId: claudeAgentId(parent) } : {}),
+        sessionId, tail: newTail(found.file), deep: false, seen: false, phase: 'none', lastAt: found.mtime, pending: new Map(), background: new Map(), mtime: found.mtime,
       };
       sessions.set(found.file, session);
     }
@@ -288,7 +352,13 @@ export function claudeCodeAdapter(options: SessionAdapterOptions): Adapter {
     name: 'claude-code',
     available: () => existsSync(options.dir),
     poll(now, emit) {
-      const found = finder.recent(now, now - options.recentMs, options.max);
+      const found = options.only ? [options.only] : finder.recent(now, now - options.recentMs, options.max);
+      const parents = new Set(found.map(f => f.file.slice(0, -6)));
+      const since = now - Math.min(options.recentMs, 10 * 60_000);
+      const tasks = options.only ? [] : [...children.recent(now, since, options.max), ...workflows.recent(now, since, options.max)]
+        .filter(f => parents.has(join(options.dir, ...relative(options.dir, f.file).split(sep).slice(0, 2))))
+        .sort((a, b) => b.mtime - a.mtime).slice(0, options.max);
+      found.push(...tasks);
       const live = new Set(found.map((f) => f.file));
       for (const file of sessions.keys()) if (!live.has(file)) sessions.delete(file);
       const out: SourceAgent[] = [];
@@ -319,6 +389,20 @@ export function claudeCodeAdapter(options: SessionAdapterOptions): Adapter {
           readable = false;
         }
         if (!session.seen) continue;
+        if (session.parentId) {
+          const parent = out.find(a => a.id === session.parentId);
+          if (!parent || !readable) continue;
+          const state = view(session, now);
+          const quiet = now - item.mtime;
+          if (quiet > (session.phase === 'ended' ? 5000 : session.pending.size ? 600_000 : 120_000)) continue;
+          out.push({
+            id: session.id, parentId: parent.id, provider: parent.provider,
+            key: { ...parent.key, agent: session.id },
+            name: 'Subagente · ' + parent.name, projectId: parent.projectId, projectName: parent.projectName,
+            ...state, ...(session.usage ? { usage: session.usage } : {}), capabilities: ['observe'], activeAt: item.mtime,
+          });
+          continue;
+        }
         const project = projectOf(session.cwd);
         const title = session.customTitle || session.title;
         const name = title || (project ? `Claude · ${project.projectName}` : 'Claude Code');
@@ -348,13 +432,13 @@ export function claudeCodeAdapter(options: SessionAdapterOptions): Adapter {
           capabilities: !reachable ? ['observe'] : origin ? ['observe', 'send_when_idle', 'queue_next_turn', 'interrupt', ...(access.includes('run') ? ['decide' as const] : [])] : ['observe', 'send_when_idle', 'queue_next_turn'],
           ...(reachable ? { delivery: { via: origin ? 'direct' as const : 'copy' as const, access } } : {}),
           ...(origin ? { continues: claudeAgentId(origin) } : {}),
-          activeAt: session.mtime,
+          activeAt: session.mtime, ...(session.usage ? { usage: session.usage } : {}),
         });
       }
       return out;
     },
     locate(agentId) {
-      for (const session of sessions.values()) if (session.id === agentId) return { sessionId: session.sessionId, ...(session.cwd ? { cwd: session.cwd } : {}) };
+      for (const session of sessions.values()) if (!session.parentId && session.id === agentId) return { sessionId: session.sessionId, ...(session.cwd ? { cwd: session.cwd } : {}) };
       return undefined;
     },
   };

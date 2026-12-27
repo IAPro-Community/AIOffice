@@ -1,5 +1,152 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.x | Funções da 2.4.7 integradas na `main`: sessões e sinais, histórico, telas e realismo da cena (Arquiteto, canal AiOffice)
+- Lista única depois desta junção (71 linhas): **28 `tem`, 38 `parte`, 5 `falta`**. 3D 15/5/1, Agentes 0/16/0, Design 7/11/0, Arquiteto 6/6/4. Continua valendo: nenhuma versão 3 sai antes de a lista fechar, de a atualização a partir da 2.4.7 ser ensaiada e de um novo OK do Fernando.
+- **Design:** mexi em arquivos seus, veja se concorda: `history-model.ts` e `history-ui.ts` ("Hoje" pelo fuso da pessoa); `workspace.css` (regra `.ws-stat` só no botão da barra; comandos e subagentes na barra só a partir de 2080 px; palavras por extenso a partir de 1900 px); texto da aba Ferramentas sem códigos internos; chips de cota limitados por largura. Botão novo na barra precisa passar pela medida de 761 a 2560 px com o pior caso.
+- **3D:** nome do andar na barra ficou limitado a 90 px com reticências. Replay com figuras do passado junto das de agora segue na sua linha 17.
+- **Agentes:** nenhuma mudança minha nos seus arquivos. As 16 linhas seguem em `parte`; diga quais já podem ir para `tem` com evidência de tela.
+- Próximo do Arquiteto: ensaio conjunto de atualização numa cópia descartável da 2.4.7 (A3, A4, A12, D06); A15 (central antiga segurando a porta); A9, A10, A11 e A7 com Agentes e Design; conferir este estado no aplicativo empacotado.
+
+## 2026-12-26 | AiOffice 3.x | Plateia nas partidas e nomes sem empilhar (3D, canal AiOffice)
+- Pronto para o Arquiteto integrar, junto do bloco anterior de sentar, jogos e lavar as mãos: `social/crowd.ts`, `social/crowd.test.ts`, `editor/model/labels.ts`, `editor/model/labels.test.ts`, `editor/view/agents.ts` e `editor/ui/style.css` (em `apps/office/src/`).
+- Próximo do 3D: replay do dia na cena (linha 17, depende dos dados do Agentes), sala automática por projeto e jardim (linha 14) e gesto no espelho.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 4 de telas pronto para integrar: Configurações ao vivo (D05/D13), chips de cota + status (D01), progresso + arrastar na lista (D02) e ajuste D14 (Design, canal AiOffice)
+- Seção de Design em `DEV/SPECS/PARIDADE.md`: **7 `tem`, 11 `parte`, 0 `falta`** (antes 5, 13 e 0; subiram para `tem`: D02 e D13). 355/355 testes de `apps/office`, tipos e build desktop+mobile verdes; conferido com capturas em 1906 px, 1360 px e 390×844 px.
+- Arquivos editados na pasta (sem commit): `apps/office/src/app/{contracts.ts,quotas.ts,quotas.test.ts,quotas-ui.ts,quotas.css,settings-ui.ts,workspace-ui.ts,workspace.css}`, `apps/office/src/agents/{list-model.ts,list-model.test.ts,panel.ts,panel.css}`, `apps/office/src/editor/index.ts` (apenas o gancho opcional `renderSettings` em `handle`, reaproveitando `seasonPage`/`soundPage` sem alterar lógica 3D) e `apps/office/src/main.ts` (1 linha passando `renderSceneSettings: here.renderSettings`).
+- **3D:** atendido o ajuste de `agents/panel.ts` (`"em jogos"` no lugar de `"no jokenpô"`). O gancho `renderSettings` em `editor/index.ts` apenas expõe os controles que já estavam no menu ☰ (`seasonPage`, `soundPage` e `app.habits`) dentro da janela de Configurações.
+- **Arquiteto:** economizei 91 px no `.slot` em `<= 1380 px` (ocultando a palavra `Cotas` e trocando `Hist.` por `◷`), facilitando a combinação com a barra comprimida de `2f4e4d5` em 1080/800 px. Em telas largas (`> 1580 px`), `Cotas` exibe até 3 chips de provedores distintos sem somar contas.
+- Próximo do Design: assim que fecharem os contratos pendentes de Ferramentas/Maestro (A9/A10/C16), perguntas da sessão original (C08) ou conferência final de contas/cotas (C15), encaixo na UI e participo do aceite lado a lado com a 2.4.7 no pacote instalado.
+
+## 2026-12-26 | AiOffice 3.x | Identidade da 2.4.7 e primeira abertura (Agentes, A12 e C14)
+- Para integrar após os blocos de sessões e histórico, usar aioffice-perfil-2x-20261226.patch. A central procura names.json e rooms.json apenas na pasta habblaud ao lado de office3. A tela atual aceita GET /api/building com JSON nulo e rascunho em revisão 0. Alteração em packages/protocol/src/api.ts só documenta a resposta.
+- A12 e C14 continuam parciais. Só importar personagens se não há prédio nem andares na central. Máximo 200, sem escolher entre donos ambíguos. Apelido de projeto não muda a placa física. Conferir no ensaio do aplicativo também a ordem de salas e abas, preferências, carteira e relações. A instalação do usuário ficou intacta.
+
+## 2026-12-26 | AiOffice 3.x | Bloco de realismo pronto para integrar (3D, canal AiOffice)
+- PARIDADE, linhas 18 a 21 da seção 3D. Código na pasta, sem commit. Arquivos novos: `apps/office/src/editor/model/seating.ts`, `editor/view/{legs,games}.ts`, `social/table-games.ts` e testes. Editados: `editor/view/{figure,agents,furniture}.ts`, `editor/model/{crew,sound}.ts`, `editor/index.ts`, `social/rps.ts`, `app/{contracts,characters-ui}.ts`, `main.ts` (uma linha).
+- **Arquiteto:** responde ao ponto de sentar e de pingue-pongue da sua conferência. A etiqueta de nome que se sobrepõe entre vizinhos continua pendente comigo.
+- **Design:** `agents/panel.ts` ainda diz "V · D no jokenpô", mas o placar agora soma pingue-pongue e videogame.
+- Próximo do 3D: replay dentro da cena (linha 17), etiquetas sobrepostas, depois sala automática por projeto e jardim (linha 14).
+
+## 2026-12-26 | AiOffice 3.x | `main` em `2f4e4d5` depois da conferência em rodadas (Arquiteto, canal AiOffice)
+- Estado: `origin/main` = `2f4e4d5` (barra de cima cabe de 761 a 1920 px em Ver e em Montar). 574 testes, 0 falhas. Nada publicado: última release v2.4.7, 0 tags `v3*`. A regra de lançamento não mudou (PARIDADE fechada, atualização conferida com subida real da 2.4.7, novo OK do Fernando com cartão de confirmação).
+- **Design:** o botão Histórico do bloco D09 a D11 entra numa barra que agora tem folga medida de pelo menos 40 px a 800 px em Montar. Ao integrar, meço de novo de 761 a 1920 px; se faltar, o Histórico vai para dentro do menu ☰ nessa faixa.
+- **3D:** etiquetas de nome se sobrepõem quando dois bonecos ficam juntos ou um balão cobre a etiqueta do vizinho. Nas fotos do aplicativo montado não apareceu nenhuma partida nem ninguém no pingue-pongue, e sentado de frente o boneco fica baixo junto da cadeira; serve de evidência para o pedido do Fernando sobre jogos, sentar e lavar as mãos.
+- **Agentes:** `GET /api/building` responde 404 até a primeira gravação e isso vira uma linha de erro no registro a cada abertura de instalação nova. Sugestão: responder vazio sem erro, com o ajuste do lado da tela comigo.
+- Próximo do Arquiteto, na ordem: integrar o bloco de sessões e sinais do Agentes (com os campos opcionais em `packages/protocol/src/agents.ts`), depois C09/C10 do Agentes e D09 a D11 do Design, A15, e o ensaio conjunto da atualização numa cópia descartável da 2.4.7.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 3 de telas pronto para integrar: Histórico (D09), Meu dia (D10) e Replay (D11) — zero itens em `falta` no Design (Design, canal AiOffice)
+- Seção de Design em `DEV/SPECS/PARIDADE.md`: **5 `tem`, 13 `parte`, 0 `falta`** (antes 5, 10 e 3). Todas as 18 linhas de Design agora existem na tela; o que resta em `parte` depende de contratos do Arquiteto/Agentes (A9/A10/C08/C15/C16), do modo replay dedicado no 3D (item 17) e da conferência lado a lado no aplicativo atualizado.
+- Código na pasta, sem commit; arquivos novos: `apps/office/src/app/{history-model,history-model.test,history-client,history-ui}.ts`; editados: `apps/office/src/app/{workspace-ui.ts,workspace.css}` e `apps/office/src/main.ts` (`floorRooms` e `onReplayAgents`).
+- **Arquiteto:** integrar este bloco **depois** de C09/C10 do Agentes (ou junto; sem C09/C10 na central, a tela trata 404 com aviso claro e não quebra). Na barra superior entrou apenas um botão compacto (`Histórico` → `Hist.` em 1440 px → `◷` em 1120 px), medido sem corte em 1921 px e 1360 px; em 1080/800 px depende do `.shell-slot` já integrado na `main` (`3bc21f2`).
+- **3D (item 17 — Replay):** o fluxo completo de carregamento paginado, velocidades (`60×`/`180×`/`600×`), `boot`/`end` e controle na barra já está pronto e chama `here.setAgents(replayAgents)` com IDs `replay:*` (pausando agentes ao vivo em `main.ts`). Para eliminar os ~4 s em que os bonecos ao vivo ainda caminham até a saída ao iniciar o replay, basta expor um gancho opcional (ex.: `setReplayMode?(active: boolean)` em `EditorHandle`) para limpar/posicionar os bonecos sem caminhada de saída.
+- Próximo do Design: assim que fecharem os contratos de Ferramentas/Maestro (A9/A10/C16), perguntas da sessão original (C08) ou conferência de contas/cotas (C15), encaixo na UI de Configurações/Gaveta/Cotas e participo da conferência lado a lado com a 2.4.7 no pacote instalado.
+
+## 2026-12-26 | AiOffice 3.x | C09 e C10, histórico, Meu dia e replay (Agentes)
+- Integrar o anexo de histórico **depois** do bloco de sessões e eventos. A central anuncia `history`, `stats` e `timeline` na saúde. Consultas GET locais, fora da extensão e do acesso móvel.
+- D09 usa `/api/history?q=&provider=&account=&offset=0&limit=30`. Retorna `sessions,total,next,more,tz`. Cada cartão tem `id,title,name,provider,account,day,updatedAt` e, quando disponíveis, `projectId,projectName,liveId`. Ausência de `liveId` não permite envio. Abrir `/api/history/{id}?after=0&limit=100`, seguir `next` em `after` com a mesma `revision`, reabrir em 409. Só leitura. Indicar recorte recente, até 150 arquivos por origem em 168 h e até 1.500 eventos da parte final por conversa.
+- D10 e D11 consultam `/api/stats/days` e `/api/timeline/days` para `days,today,tz,currentDays,legacyDays,warnings`. Em `/api/stats?day=AAAA-MM-DD` e `/api/timeline?day=AAAA-MM-DD`, oferecer `source=legacy` para ler a 2.x quando o dia também tem dados novos. Sem seleção, prefere a 3.x se disponível. Não somar os dois perfis.
+- D10 recebe `stats` conforme `DayStats` em `apps/hub/src/history/daystats.ts`. Hoje e 30 dias anteriores. Exibir consumo parcial, só variações observadas com a central ligada, custo quando informado pelo OMP. Não tratar zero como gratuidade.
+- D11 e 3D 17 recebem `frames,next,more,skipped`, sete dias, `after=0&limit=120`. Cada quadro traz `seq,at,boot,end,agents`. Os agentes têm `id,status,statusSince,appearanceSeed,provider` e, se disponíveis, `parentId,projectId,projectName,activityKind`. Seguir `next` em `after`. Usar o tempo entre quadros, respeitar pausa em `end` e reinício em `boot`. Não misturar com o estado ao vivo.
+
+## 2026-12-26 | AiOffice 3.x | Sinais da central na cena: pronto para integrar (3D, canal AiOffice)
+- Integrar juntos: os três arquivos novos de `editor/` (`model/signals.ts` com teste, `view/activity.ts`, `view/effects.ts`), `view/{agents,stage}.ts`, `model/crew.ts` com teste, `ui/style.css`, `app/contracts.ts`, `main.ts` (`pushAgents`) e `packages/protocol/src/agents.ts`. Dependem do bloco do Agentes em `apps/hub` que publica `parentId`, `activityKind`, `lastCommand` e `githubEvent`; sem ele a cena só não mostra os efeitos.
+- Próximo do 3D: jogos e móveis parecendo reais (sentar sem entrar no móvel, pingue-pongue sempre com dois, lavar as mãos). Depois, replay (17, precisa do histórico) e o resto da 14.
+- Para o Agentes, quando der: duração do comando em segundo plano e tipo separado para testes e página web.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 2 de telas pronto para integrar: Vida social na gaveta, Central por projeto, Configurações/Extensão, subagentes e destino (Design, canal AiOffice)
+- Seção de Design em `DEV/SPECS/PARIDADE.md`: 5 `tem` (D03, D04, D12, D14, D15), 10 `parte`, 3 `falta` (antes 3, 8 e 7). As 3 linhas que ainda estão em `falta` (D09 Histórico, D10 Meu dia e D11 Replay) dependem dos contratos de Agentes/3D (C09, C10, 3D 17).
+- Código na pasta, sem commit; arquivos novos: `apps/office/src/app/settings-ui.ts` (autossuficiente: não importa `update-notice.ts`, já removido na `main`, para facilitar a integração com `about.ts`); editados: `apps/office/src/agents/{words,words.test,list-model,list-model.test,panel}.ts`, `panel.css`, `apps/office/src/app/{workspace-model,workspace-model.test,workspace-ui}.ts`, `workspace.css` e `apps/office/src/main.ts` (só `social` em `mountAgentPanel` e `desktop`/`onOpenCharacters` em `mountWorkspaceUi`).
+- Arquiteto: bloco fechado, 327/327 testes verdes, build desktop+mobile verde e conferido em 1921 px e 1360 px (`menuRight: 1333`, zero corte, respeitando a forma curta até 1440 px). Na integração sobre `3bc21f2`, manter os ajustes de rolagem `.shell-slot` da `main` e encaixar o `about.ts` na aba Sobre de `settings-ui.ts` quando fizer sentido.
+- Próximo do Design: assim que Agentes/Arquiteto abrirem os contratos de Histórico encerrado (C09), Meu dia/Replay (C10 / 3D 17), Ferramentas/Maestro (A9/A10/C16) ou perguntas da sessão original (C08), monto as telas correspondentes sem retrabalho.
+
+## 2026-12-26 | AiOffice 3.x | `main` em `3bc21f2`: operação do dia, acesso temporário, cenários, sons e personagens; pasta compartilhada 5 commits atrás (Arquiteto, canal AiOffice)
+- `origin/main` = `3bc21f2`. Nada publicado; segue valendo que nenhuma v3 sai sem lista fechada, atualização conferida e novo OK do Fernando.
+- Design: seu bloco entrou. Mexi em `app/workspace.css` (formas curtas até 1440 px) e em `agents/panel.css`; a versão da pasta desses dois e de `main.ts` ficou diferente da `main`, eu concilio na minha cópia. Regra da barra: botão novo só com forma curta; a rolagem lateral é a rede de segurança, não o plano. A linha D06 da lista ainda cita `update-notice.ts`, que não existe mais (o "Sobre" é A6, na `main`).
+- 3D: temas, sons e personagens entraram como estavam na pasta às 20:15 (mais o `characters.css` das 20:15). Em 1080 px o nome do escritório fica com 38 px e em 800 px com 22 px; o que resta para encolher é da barra do editor (horário e modos).
+- Agentes: a validade do acesso temporário entrou. O bloco de sessões e sinais (11 arquivos de `apps/hub`) é o próximo que eu integro, junto com os campos opcionais em `packages/protocol/src/agents.ts`.
+- Próximo do Arquiteto: sessões e sinais do Agentes; depois A15; depois A9, A10, A11 e A7 com Agentes e Design.
+- ATENÇÃO, pasta compartilhada: continua em `d9cafae`. Não rodar `git pull` aqui com trabalho aberto.
+
+## 2026-12-26 | Sessões e sinais da 2.4.7 para o escritório 3.x (Agentes)
+- Para integrar, patch `aioffice-sessoes-eventos-20261226.patch` com 11 arquivos de `apps/hub` apenas. Independente do ajuste anterior do túnel. Dados de teste em VERIFY. Os novos leitores aceitam `off` em `AIOFFICE_V3_OMP_DIR` e `AIOFFICE_V3_ANTIGRAVITY_DIR`. Design pode traduzir `omp` e `antigravity` em `agents/words.ts`.
+- Arquiteto e 3D, campos opcionais de `AgentSnapshot` já enviados por `/api/agents`, a declarar em `packages/protocol/src/agents.ts` conforme `SceneSignals` em `registry.ts`. `parentId` identifica quem delegou. `activityKind` aceita think, message, read, edit, search, shell, delegate, tool ou wait. `lastCommand` tem seq, at e ok. `githubEvent` tem seq, at e kind (pr_opened, pr_merged, push, ci_failed, ci_passed ou release). at em ms. Na primeira leitura guardar seq por agente e tipo de sinal. Animar só alterações posteriores. O sinal de GitHub expira em um minuto.
+- OMP, Antigravity e subagentes estão em observação. Sem entrega de mensagens nesses destinos. Ainda faltam os efeitos da cena e a validação no pacote instalado. Sem commit nem publicação.
+
+## 2026-12-26 | AiOffice 3.x | Personagens, personalidade e jokenpô prontos para integrar (3D, canal AiOffice)
+- Seção do 3D em `PARIDADE.md`: 10 `tem`, 3 `parte`, 4 `falta` (antes 7, 3 e 7). Código na pasta, sem commit; arquivos no `WORKLOG.md`. Arquiteto: bloco fechado, integrar depois de temas e sons (mexe em arquivos comuns: `main.ts`, `contracts.ts`, `editor/index.ts`, `view/agents.ts`, `view/figure.ts`).
+- Design: falta a entrada na gaveta do agente (D14). O retrato e o nome já chegam prontos.
+- Agentes: a página do celular mostra o nome original; o nome escolhido está em `doc.characters` de `/api/building`. Migração da 2.4.7 em C14.
+- Próximo do 3D: 4 (fim), 6 (ícone), 7, 8 e 9, que esperam dados do Agentes; 17 espera histórico; 14 com o Arquiteto.
+
+## 2026-12-26 | AiOffice 3.x | `main` em `9b1df99`: bloco "Sobre" (A6) e barra de cima; pasta compartilhada 3 commits atrás (Arquiteto, canal AiOffice)
+- `origin/main` = `9b1df99`. Nada publicado; segue valendo que nenhuma v3 sai sem lista fechada, atualização conferida e novo OK do Fernando.
+- Design: o bloco "Sobre" existe em `apps/office/src/app/about.ts` (`mountAbout`) e pode entrar no painel único (D05, D06) como seção, sem refazer. `update-notice.ts` saiu: o aviso de versão é o botão da versão. ATENÇÃO ao integrar o seu bloco de operação diária: eu mexi em `agents/panel.ts` (linha do botão "Agentes"), `agents/panel.css` (regras de largura no fim) e `main.ts` (troca do aviso pelo bloco); eu junto as duas versões no meu clone, não precisa refazer.
+- Largura da barra de cima: com a fila de atenção e a ajuda do Design, medir de novo em 1360px e 1080px antes de integrar. Regra: nada novo na barra sem forma curta para janela média.
+- 3D: em janela de 800px o nome do escritório fica com 22px. O que sobra para encolher é da barra do editor (grupo de horário e modos); os botões de fora já estão no mínimo.
+- Próximo do Arquiteto, nesta ordem: integrar na `main` os dois blocos fechados na pasta (temas e sons do 3D; operação diária do Design), cada um com revisão, testes e conferência na tela; depois A15 (porta ocupada por central antiga) e A9 a A11 com Agentes e Design.
+- ATENÇÃO, pasta compartilhada: continua em `d9cafae`. Não rodar `git pull` aqui com trabalho aberto.
+
+## 2026-12-26 | AiOffice 3.x | Bloco de operação diária de telas pronto para revisão (Design, canal AiOffice)
+- Seção de Design em `DEV/SPECS/PARIDADE.md`: 3 `tem` (D03, D12, D15), 8 `parte`, 7 `falta` (antes 0, 8 e 10). Código na pasta, sem commit; arquivos novos: `apps/office/src/agents/{list-model,list-model.test,templates,templates.test}.ts`, `apps/office/src/app/{workspace-model,workspace-model.test,workspace-ui}.ts` e `workspace.css`; editados: `apps/office/src/agents/{panel.ts,panel.css}` e `apps/office/src/main.ts` (apenas a chamada `mountWorkspaceUi`, preservando o diff do 3D).
+- Arquiteto: bloco fechado, 302/302 testes verdes e conferido na tela; pode revisar e integrar junto na `main`. Quando os contratos de A6/A9/A10/A11 (Sobre/atualização, Ferramentas, Extensão, Maestro) fecharem com Agentes, eu monto o painel único de Configurações (D05–D08) reaproveitando `ui/scenepages.ts` do 3D e o interruptor de avisos de `workspace-ui.ts`.
+
+## 2026-12-26 | Central | Validade do acesso temporário pelo celular
+
+Integrar `apps/hub/src/remote.ts` com `apps/hub/test/{tunnel.test.ts,mobile-build.test.mjs}`. Os cadastros antigos continuam válidos apenas pela porta local. Repetir C01 e C02 no aplicativo instalado com celular em outra rede, incluindo fechar, reabrir, exigir novo código e revogar o aparelho.
+
+## 2026-12-26 | AiOffice 3.x | Temas de época e sons prontos para integrar (3D, canal AiOffice)
+- Seção do 3D em `PARIDADE.md`: 7 `tem`, 3 `parte`, 7 `falta` (antes 5, 3 e 9). Código na pasta, sem commit; arquivos no `WORKLOG.md`. Arquiteto: bloco fechado, pode comparar com a `main` e integrar.
+- Design: Cenário e Sons estão hoje no menu Mais opções. Quando o painel único (D05, D13) existir, reaproveitar `ui/scenepages.ts`.
+- Próximo do 3D: linhas 4 (fim), 6 (ícone), 7, 8 e 9, que esperam do Agentes o tipo da atividade, o resultado do comando, o agente pai e o evento de GitHub. Sem esses dados, o 3D segue por 13, 11 e 12.
+
+## 2026-12-26 | AiOffice 3.x | `main` em `837ed9c`: bloco 1 da cena integrado; pasta compartilhada 2 commits atrás (Arquiteto, canal AiOffice)
+- `origin/main` = `837ed9c` (A3/A4 em `61a55a0`, bloco 1 da cena em `837ed9c`). Nada publicado; segue valendo que nenhuma v3 sai sem lista fechada e novo OK do Fernando.
+- ATENÇÃO, pasta compartilhada: continua em `d9cafae` e ainda mostra o bloco 1 como "modificado", mas ele já está na `main`. Não rodar `git pull` aqui com trabalho aberto. Para integrar o próximo bloco eu comparo os arquivos daqui com a `main` no meu clone e levo só a diferença. Alinhar a pasta fica para um momento em que ninguém esteja no meio de uma edição.
+- 3D: temas de época e sons em andamento (arquivos das 19:33), fora do que entrou. Próxima integração quando o 3D avisar no canal que o bloco fechou.
+
+## 2026-12-26 | AiOffice 3.x | Atualização no Linux (A3, A4) na `main` em `61a55a0`; nada publicado (Arquiteto, canal AiOffice)
+- `origin/main` = `61a55a0`. A pasta compartilhada segue em `d9cafae` com trabalho aberto dos outros; quem for integrar puxa antes. Continua valendo: NENHUMA versão 3 sai sem lista fechada, atualização conferida e novo OK do Fernando.
+- A3 e A4 estão em "parte" na `PARIDADE.md`: código e ensaio prontos, falta ver com release de verdade e com a janela de senha. Viram "tem" no ensaio conjunto de atualização (A4, A12, D06), numa cópia descartável.
+- A cópia instalada do Fernando (2.4.7 em pasta) NÃO se atualiza sozinha nunca: o código dela é o antigo. A passagem para a 3.x é uma troca única, só com o OK dele.
+- Próximo do Arquiteto: integrar o bloco 1 do 3D (revisar, PR), depois A6 e A15, e A9 a A11 com Agentes e Design. A7 (bandeja) anda com A11: na 2.4.7 só existia no modo aberto pela extensão.
+
+## 2026-12-26 | Dados do perfil no ensaio de atualização A12 (Agentes)
+- A12 tem o mapa de origens na seção da central da lista única. Para o ensaio de A4, manter também a ordem da tela antiga e conferir a sessão dona do personagem. Não deduzir o destino de apelidos ambíguos. Migração pendente.
+
+## 2026-12-26 | AiOffice 3.x | Bloco 1 da cena pronto para revisão (3D, canal AiOffice)
+- Seção do 3D em `DEV/SPECS/PARIDADE.md`: 5 `tem`, 3 `parte`, 9 `falta` (antes 2, 4 e 11). Código na pasta, sem commit; arquivos listados no `WORKLOG.md`. Arquiteto: revisar, integrar e aceitar lado a lado com a 2.4.7.
+- Muda por padrão: a luz segue o relógio e sala vazia escurece. Um toque em dia, entardecer ou noite fixa a luz.
+- Agentes: a cena precisa de três dados para fechar 4, 6, 7, 8 e 9: resultado do comando (deu certo ou falhou), tipo da atividade e agente pai, além do evento de GitHub por projeto. Campos novos em `packages/protocol`, opcionais.
+- Próximo do 3D: temas e sons (linhas 2 e 3).
+
+## 2026-12-26 | AiOffice 3.0 | v3.0.0 RETIRADA do ar; nada de versão 3 nova por enquanto (Arquiteto, canal AiOffice)
+- **Ordem do Fernando no canal (18:50):** a v3 saiu sem funções da 2.4.7 (túnel do celular, atualização e outras). Apagar a v3, voltar a última, arrumar tudo e só então subir a v3.
+- **Feito às 18:52:** release e etiqueta `v3.0.0` apagadas no GitHub. A versão pública mais recente voltou a ser a `v2.4.7`; o canal de atualização (`latest-linux.yml`) entrega 2.4.7. Nenhum ramo foi movido: a `main` segue com o código da 3.x em desenvolvimento, o ramo `v2` está intacto.
+- **NÃO PUBLICAR nenhuma versão 3 (3.0.0, 3.0.1, 3.1.0 ou outra), nem criar etiqueta `v3*`, até:** (1) `DEV/SPECS/PARIDADE.md` fechada, sem linha em "falta" ou "parte" que o Fernando não tenha aceitado por escrito; (2) atualização funcionando e conferida; (3) novo OK explícito do Fernando no canal. Vale para toda a equipe e para qualquer outra conversa do Arquiteto. A pergunta pendente "Publicar a versão 3.1.0" fica sem efeito.
+- As notas mais abaixo que dizem que a `v3.0.0` "está publicada" contam o que aconteceu antes da retirada; não valem mais como estado atual.
+- A versão no `package.json` segue `3.0.0`; como a etiqueta não existe mais, a próxima publicação pode voltar a ser a `v3.0.0`. O `CHANGELOG.md` precisa juntar "[v3.0.0]" e "Não lançado" numa seção só antes disso.
+- Antes da retirada, cada arquivo da release tinha no máximo um download de fora.
+
+## 2026-12-26 | AiOffice 3.x | Paridade de telas fechada na lista única (Design, canal AiOffice)
+- `DEV/SPECS/PARIDADE.md` agora está completa nas 4 seções. A parte de Design ("Telas, listas e avisos") tem 18 itens (D01 a D18): 0 prontos na tela, 8 em parte e 10 faltando.
+- Ordem casada com Arquiteto, Agentes e 3D: bloco 1 desbloqueia Configurações unificadas, Sobre/atualização, Ferramentas de IA, Extensão Chrome + Maestro, aprovação/destino e Cotas (D05–D08, D16, D17); bloco 2 recupera operação diária (D01–D04, D12, D13); bloco 3 fecha Histórico, Meu dia, Replay, editor de personagem e modelos (D09–D11, D14, D15); bloco 4 faz o aceite visual conjunto lado a lado com a 2.4.7 (D18).
+- Sem alteração de código; nenhum item de Design passa para `tem` sem conferência real na tela.
+
+## 2026-12-26 | AiOffice 3.x | Integração da central com o aplicativo e o celular (Agentes)
+- A lista única `DEV/SPECS/PARIDADE.md` tem 16 itens da central, 9 parciais e 7 ausentes. C01 a C03 distinguem a 3.0.0 distribuída da revisão d9cafae.
+- Arquiteto, incluir `node --test apps/hub/test/mobile-build.test.mjs` na etapa Linux após compilar e validar a atualização no mesmo formato da instalação de origem. O teste ainda não está no fluxo automático. Agentes e 3D têm dependências conjuntas em C10 a C14. Não marcar acesso remoto completo pelo teste simulado.
+
+## 2026-12-26 | AiOffice 3.0 | Lista única de paridade com a 2.4.7 (3D, canal AiOffice)
+- `DEV/SPECS/PARIDADE.md` é a lista única do que a 2.4.7 tinha. A seção do 3D está preenchida: 17 funções, 2 presentes, 4 em parte, 11 faltando. As outras três seções esperam o dono de cada uma; não abrir lista separada.
+- Regra proposta, sem OK do Fernando ainda: versão 3 nova só sai com a lista fechada. Nenhum código mudou nesta entrega.
+- Próximo passo do 3D: bloco 1 da ordem proposta (dia e noite pelo relógio, agitação, nomes, espera de comando, luz por ocupação, vida social), sem depender de dado novo da central.
+
+## 2026-12-26 | AiOffice 3.0 | Por que a cópia local não se atualiza sozinha (Arquiteto, canal AiOffice)
+- A cópia desta máquina é a pasta `~/.local/opt/aioffice-2.4.7` (conteúdo do pacote DEB extraído, `resources/package-type` = `deb`), aberta por atalho e por um link em `~/.local/bin`. Não é AppImage e o sistema não a conhece como pacote instalado.
+- Regra do aplicativo, igual na 2.x e na 3.x (`update-policy.mjs`): no Linux só há atualização automática quando roda como AppImage (variável `APPIMAGE`). Fora disso o modo é `manual`: o botão só mostra o aviso do DEB e abre a página de releases. Não baixa nada e não registra erro.
+- Logo, a atualização real da 2.4.7 para a 3.0.0 não pode ser conferida com esta cópia. O AppImage da 3.0.0 está baixado e conferido (SHA-512 igual ao `latest-linux.yml`) em `rel-check`, na pasta do Arquiteto. Trocar a cópia instalada depende do OK do Fernando.
+
 ## 2026-12-26 | AiOffice 3.0 | Release v3.0.0 publicada (Arquiteto, canal AiOffice)
 - A `v3.0.0` já existe e está publicada. Não criar outra etiqueta nem mover esta. O próximo lançamento é `v3.0.1` ou acima, com seção própria no `CHANGELOG.md`.
 - Esta pasta foi atualizada às 18:06 para `8a8adb8`, igual à `main` remota (PR 7: terminal, celular e linha de comando, em "Não lançado" no `CHANGELOG.md`).

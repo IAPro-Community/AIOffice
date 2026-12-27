@@ -13,8 +13,10 @@ A especificação da linha 2.x está em `DEV/SPECS/ACTIVE.md` da branch `v2`.
   3. O Fernando autoriza a tag `v3.0.0`.
 
 ## O que a 2.x tinha e a 3.0 ainda não tem
-A `v3.0.0` foi etiquetada em 26/12/2026 (commit `659b4d7`). O que aparece abaixo como pronto e não estava nesse commit
-(terminal, celular, linha de comando) entra na versão seguinte.
+Lista completa, função por função e com dono: `DEV/SPECS/PARIDADE.md`. A tabela abaixo é parcial.
+
+A `v3.0.0` foi etiquetada em 26/12/2026 e **retirada do ar no mesmo dia por ordem do Fernando**: faltavam funções da 2.4.7.
+Nenhuma versão 3 sai de novo antes de a lista de paridade fechar, a atualização funcionar e o Fernando dar novo OK.
 
 | Item | Dono | Situação |
 |---|---|---|

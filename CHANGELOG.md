@@ -16,6 +16,12 @@ All notable changes to AIOffice will be documented in this file.
 - Cenários de época na cena, como na 2.x: 12 cenários (Natal, Halloween, Ano-Novo, Carnaval, Páscoa e outros), automáticos por data e horário ou fixos. Sons do escritório gerados no programa, com volume; vêm desligados.
 - Personagens: nome e aparência de cada agente (pele, cabelo, barba, olhos, roupa, sapatos, acessório), gravados no prédio. Ficha com personalidade, amizades, rivalidades e carteira de moedas de brincadeira. Jokenpô entre agentes livres.
 - Operação do dia na tela: fila de atenção (quem precisa de você, com "Ir ao próximo"), faixa de atividade com filtros, ajuda rápida com os atalhos, busca e filtros na lista de agentes, ordem dos projetos e modelos de fluxo que preenchem a caixa de mensagem sem enviar. Avisos do sistema vêm desligados.
+- Sessões e sinais como na 2.x: a central acompanha também sessões de OMP e Antigravity, mostra subagente dentro do agente que o chamou, o tipo de atividade, o último comando (deu certo ou falhou) e eventos do GitHub (PR aberto ou aceito, verificação que passou ou falhou, release). Na cena isso vira comemoração, nuvem de chuva, ícones nos balões e faixa de aviso.
+- Histórico de 7 dias, Meu dia e Replay do escritório, com os dados guardados pela central.
+- Quem vem da 2.x: na primeira abertura a 3.x lê nomes de sessões, apelidos de projetos e personagens da versão anterior, sem alterar os dados dela.
+- Configurações num lugar só (botão ⚙), com as abas Geral, Cena, Extensão, Ferramentas e Sobre; sons, aparência e cenários mudam na hora.
+- Barra de cima: sinal de ligação com a central, cotas por conta em janela larga. Lista de agentes: barra de andamento por projeto e reordenar arrastando ou pelas setas.
+- Cena mais real: a pessoa senta em cima do móvel, pingue-pongue e videogame com dois jogadores, lavar as mãos, plateia nas partidas e nomes que não se empilham.
 
 ### Alterado
 
@@ -25,6 +31,8 @@ All notable changes to AIOffice will be documented in this file.
 - Celular: o acesso pareado por um endereço temporário vale só enquanto aquele endereço está aberto e não fica gravado. Aparelho pareado na porta local continua valendo só por ela.
 - Barra de cima com os botões novos: formas curtas até 1440 px de janela; abaixo disso o nome do escritório encolhe e, no limite, os botões rolam de lado sem empurrar o menu para fora.
 - Barra de cima na janela mínima do aplicativo (800 px): antes a fila de atenção, a atividade e a ajuda ficavam escondidas atrás da rolagem lateral. Agora, de 761 a 1920 px, todos os botões cabem em Ver e em Montar: os botões de luz vão para o menu ☰ em janela menor, o nome do escritório some quando não cabe e o estado de gravação vira só a bolinha (um erro de gravação continua escrito). Abaixo de 760 px, que só existe no navegador, o menu fica sempre dentro da janela e os últimos botões rolam de lado.
+- Barra de cima com Histórico, Configurações, cotas por conta e contadores novos: nenhum botão fica escondido de 761 a 2560 px de janela, mesmo com todos os contadores cheios. Em janela menor que a padrão, os avisos pequenos ficam no canto do botão.
+- Histórico: sessões de hoje não aparecem mais como "Ontem" à noite.
 
 ## [v3.0.0] - 2026-12-26
 

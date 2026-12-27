@@ -3,6 +3,7 @@
  * Puro e com sorteio de fora: a cena só toca o roteiro, e quem paga é a carteira.
  */
 import type { HeldItem, IconName, Pose } from '@aioffice/client/src/art/index.ts';
+import type { Rally } from './table-games.ts';
 import { hasTrait, type Bond, type Persona, type TraitId } from './persona.ts';
 
 export type Gesture = 'rock' | 'paper' | 'scissors';
@@ -63,6 +64,8 @@ export interface Beat {
   who: readonly [Side, Side];
   /** Neste instante a partida está decidida: quem ganhou. */
   won?: 0 | 1;
+  /** Um ponto de pingue-pongue: a bola e os pés de cada um saem daqui. */
+  rally?: Rally;
 }
 export interface Script { beats: Beat[]; /** Quem perdeu quer jogar de novo. */ rematch: boolean }
 
