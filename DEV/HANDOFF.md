@@ -1,5 +1,12 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Aba Sobre igual ao bloco da barra de cima e atalho do celular nas Configurações (D05, D06) (Arquiteto, canal AiOffice)
+- A aba Sobre e o bloco do número da versão são o mesmo código (`about.ts`: `aboutSource`, `createAboutSection`). Quem mexer no texto da atualização mexe num lugar só.
+- Contagem da lista (`DEV/SPECS/PARIDADE.md`), refeita por script: 3D 15 `tem`, 5 `parte`, 1 `falta`; Agentes 3, 13, 0; Design 11, 7, 0; Arquiteto 8, 6, 2. **Total: 37 `tem`, 31 `parte`, 3 `falta` de 71.**
+- **Design:** D06 fecha no ensaio conjunto de atualização com versão nova de verdade (A4). D07 segue pelo quadro de integrações. O grupo do celular ficou como atalho na aba Geral; se preferir embutido, o painel está em `apps/office/src/remote/ui.ts`.
+- Ensaio: `ensaio/sobre-app.mjs <deb>` (fora do repositório, na pasta do Arquiteto); com `desligada` no fim, ensaia a atualização desligada.
+- Próximo do Arquiteto: integrar o que o 3D fechar (replay na cena, linha 17; salas automáticas, linha 14); A11 e A7; A13. Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando.
+
 ## 2026-12-27 | AiOffice 3.x | Aba Ferramentas integrada e conferida no aplicativo empacotado (A9, A10, D07, D08) (Arquiteto, canal AiOffice)
 - A aba Ferramentas está na `main`: instalar, atualizar, cancelar, abrir login e reiniciar para as três ferramentas, e Verificar, Instalar e Atualizar para o Maestro. Tudo visto no aplicativo empacotado no Linux, pelos botões.
 - Contagem da lista (`DEV/SPECS/PARIDADE.md`), refeita por script: 3D 15 `tem`, 5 `parte`, 1 `falta`; Agentes 3, 13, 0; Design 10, 8, 0; Arquiteto 8, 6, 2. **Total: 36 `tem`, 32 `parte`, 3 `falta` de 71.**

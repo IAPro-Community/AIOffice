@@ -24,7 +24,7 @@ All notable changes to AIOffice will be documented in this file.
 - Sessões e sinais como na 2.x: a central acompanha também sessões de OMP e Antigravity, mostra subagente dentro do agente que o chamou, o tipo de atividade, o último comando (deu certo ou falhou) e eventos do GitHub (PR aberto ou aceito, verificação que passou ou falhou, release). Na cena isso vira comemoração, nuvem de chuva, ícones nos balões e faixa de aviso.
 - Histórico de 7 dias, Meu dia e Replay do escritório, com os dados guardados pela central.
 - Quem vem da 2.x: na primeira abertura a 3.x lê nomes de sessões, apelidos de projetos e personagens da versão anterior, sem alterar os dados dela.
-- Configurações num lugar só (botão ⚙), com as abas Geral, Cena, Extensão, Ferramentas e Sobre; sons, aparência e cenários mudam na hora.
+- Configurações num lugar só (botão ⚙), com as abas Geral, Cena, Extensão, Ferramentas e Sobre; sons, aparência e cenários mudam na hora. A aba Sobre mostra o mesmo bloco do número da versão, e a aba Geral tem o atalho para o acesso pelo celular.
 - Barra de cima: sinal de ligação com a central, cotas por conta em janela larga. Lista de agentes: barra de andamento por projeto e reordenar arrastando ou pelas setas.
 - Cena mais real: a pessoa senta em cima do móvel, pingue-pongue e videogame com dois jogadores, lavar as mãos, plateia nas partidas e nomes que não se empilham.
 

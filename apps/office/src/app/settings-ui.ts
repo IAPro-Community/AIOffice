@@ -4,6 +4,7 @@
  * gestão de Ferramentas de IA (Codex CLI, Claude Code, oh-my-pi), Orquestrador-Maestro e Sobre.
  */
 import type { AgentSnapshot } from '@aioffice3/protocol';
+import { createAboutSection, type AboutSection } from './about.ts';
 import type { DesktopBridge, DesktopFeatures } from './desktop.ts';
 import { parentIdOf, providerName } from '../agents/words.ts';
 import {
@@ -16,29 +17,6 @@ import {
   type ProviderToolItem,
 } from './settings-tools.ts';
 
-function formatUpdateState(raw: unknown): { label: string; title: string; tone: 'info' | 'busy' | 'warn' } | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const s = raw as Record<string, unknown>;
-  const v = typeof s.latestVersion === 'string' && /^[0-9][0-9A-Za-z.+-]{0,30}$/.test(s.latestVersion) ? s.latestVersion : '';
-  const name = v ? `Versão ${v}` : 'Versão nova';
-  switch (s.state) {
-    case 'available':
-      return { label: `${name} disponível`, title: 'Nada baixa nem instala sem sua confirmação.', tone: 'info' };
-    case 'downloading': {
-      const pct = typeof s.progress === 'number' && Number.isFinite(s.progress) ? Math.max(0, Math.min(100, Math.round(s.progress))) : 0;
-      return { label: `Baixando atualização: ${pct}%`, title: 'Download em andamento em segundo plano.', tone: 'busy' };
-    }
-    case 'downloaded':
-      return { label: `${name} pronta para instalar`, title: 'Requer sua confirmação para instalar.', tone: 'info' };
-    case 'installing':
-      return { label: 'Instalando atualização…', title: 'O aplicativo vai fechar para concluir.', tone: 'busy' };
-    case 'error':
-      return { label: 'A atualização não funcionou', title: typeof s.message === 'string' && s.message ? s.message.slice(0, 200) : 'A versão instalada continua funcionando.', tone: 'warn' };
-    default:
-      return null;
-  }
-}
-
 export const CHROME_EXTENSION_ZIP_URL =
   'https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Chrome-Extension.zip';
 export const RELEASES_URL = 'https://github.com/IAPro-Community/AIOffice/releases';
@@ -48,6 +26,8 @@ export type SettingsTab = 'general' | 'scene' | 'extension' | 'tools' | 'about';
 
 export interface SettingsDialogOptions {
   link: 'hub' | 'local';
+  /** Versão da central que respondeu, para a aba Sobre. */
+  hubVersion?: string;
   agents(): readonly AgentSnapshot[];
   desktop?: DesktopBridge | null;
   fetchImpl?: MaestroFetch;
@@ -55,6 +35,8 @@ export interface SettingsDialogOptions {
   toggleNotify(): Promise<void>;
   onTestNotify(): void;
   onOpenCharacters?: () => void;
+  /** Abre o painel de acesso pelo celular (parear, aparelhos, encerrar). Só existe com a central ligada. */
+  onOpenPhone?: () => void;
   renderSceneSettings?: (host: HTMLElement, section: 'appearance' | 'season' | 'sound') => void;
   onClose?: () => void;
 }
@@ -123,9 +105,9 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
   let openState = false;
   let activeTab: SettingsTab = 'general';
   let copyStatusText = '';
-  let updateState: unknown = null;
   let features: DesktopFeatures | null = null;
-  let checkingUpdate = false;
+  // Aba Sobre: o mesmo bloco do botão da versão na barra de cima (about.ts), criado na primeira vez que a aba abre.
+  let aboutSection: AboutSection | null = null;
   let opener: HTMLElement | null = null;
 
   const tabsRow = el('div', { class: 'ws-tabs', role: 'tablist', 'aria-label': 'Seções de configurações' });
@@ -159,21 +141,8 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
     },
   });
 
-  if (desktop?.onUpdateState) {
-    desktop.onUpdateState((state) => {
-      updateState = state;
-      checkingUpdate = false;
-      if (openState && activeTab === 'about') render();
-    });
-  }
-
   function refreshDesktop(): void {
-    if (desktop?.getUpdateState) {
-      void desktop.getUpdateState().then((s) => {
-        updateState = s;
-        if (openState && activeTab === 'about') render();
-      }).catch(() => undefined);
-    }
+    aboutSection?.refresh();
     if (desktop?.getFeatures) {
       void desktop.getFeatures().then((f) => {
         features = f;
@@ -304,6 +273,30 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
           )
           : null,
       ),
+      options.onOpenPhone
+        ? el(
+          'section',
+          { class: 'ws-set-sec', 'data-sec': 'phone' },
+          el('h3', {}, 'Acesso pelo celular'),
+          el(
+            'p',
+            { class: 'ws-set-hint' },
+            'Parear um celular, ver os aparelhos com acesso e encerrar o acesso. Vem desligado e nada abre sem o seu pedido.',
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ws-action',
+              onclick: () => {
+                api.close(false);
+                options.onOpenPhone?.();
+              },
+            },
+            'Abrir Acesso pelo celular',
+          ),
+        )
+        : null,
       el(
         'section',
         { class: 'ws-set-sec' },
@@ -704,60 +697,8 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
   }
 
   function renderAbout(): HTMLElement[] {
-    const words = formatUpdateState(updateState);
-    const hasDesktopCheck = !!desktop?.checkForUpdates;
-    return [
-      el(
-        'section',
-        { class: 'ws-set-sec' },
-        el('h3', {}, 'Sobre o AiOffice'),
-        el(
-          'p',
-          { class: 'ws-set-hint' },
-          hasDesktopCheck
-            ? 'Rodando no aplicativo de computador. Atualizações são sempre conferidas e só baixam/instalam com a sua confirmação.'
-            : 'Rodando pelo navegador. A atualização automática fica disponível quando o AiOffice abre pelo aplicativo instalado.',
-        ),
-        words
-          ? el('p', { class: `ws-set-badge ws-tone-${words.tone}` }, `${words.label} — ${words.title}`)
-          : hasDesktopCheck
-            ? el('p', { class: 'ws-set-hint' }, checkingUpdate ? 'Verificando se há versão nova…' : 'Nenhuma atualização pendente informada no momento.')
-            : null,
-        el(
-          'div',
-          { class: 'ws-set-row' },
-          hasDesktopCheck
-            ? el(
-              'button',
-              {
-                type: 'button',
-                class: 'ws-action ws-primary',
-                disabled: checkingUpdate,
-                onclick: () => {
-                  checkingUpdate = true;
-                  render();
-                  void desktop?.checkForUpdates?.().finally(() => {
-                    checkingUpdate = false;
-                    render();
-                  });
-                },
-              },
-              checkingUpdate ? 'Verificando…' : 'Verificar atualizações',
-            )
-            : null,
-          el(
-            'a',
-            {
-              class: 'ws-action ws-link-btn',
-              href: RELEASES_URL,
-              target: '_blank',
-              rel: 'noopener noreferrer',
-            },
-            'Ver versões no GitHub',
-          ),
-        ),
-      ),
-    ];
+    aboutSection ??= createAboutSection({ link: options.link, hubVersion: options.hubVersion, desktop: options.desktop });
+    return [el('section', { class: 'ws-set-sec', 'data-sec': 'about' }, el('h3', {}, 'Sobre o AIOffice'), aboutSection.el)];
   }
 
   function render(): void {

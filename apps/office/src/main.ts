@@ -175,9 +175,9 @@ async function boot(): Promise<void> {
     onWall: (accounts, now) => here.setQuotas?.(accounts, now) });
 
   // Acesso pelo celular: só existe com a central ligada. Vem desligado e nada abre sem pedido de quem está aqui.
-  if (api.link === 'hub') {
-    mountRemoteUi({ client: createRemoteClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name });
-  }
+  const phone = api.link === 'hub'
+    ? mountRemoteUi({ client: createRemoteClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => source.list().find((a) => a.id === id)?.name })
+    : null;
 
   // Bloco "Sobre": versão em uso e, no aplicativo, a situação da atualização com o botão de verificar.
   // O botão da barra também avisa quando há versão nova. No navegador ele mostra só a versão.
@@ -189,12 +189,14 @@ async function boot(): Promise<void> {
     source,
     slot: editor.topSlot,
     link: api.link,
+    hubVersion: api.hubVersion,
     desktop: desktopBridge(),
     floorRooms: () => tower.doc().floors.find((f) => f.officeId === tower.floorId())?.rooms ?? [],
     onOpenAgent: (id) => panel?.open(id),
     onFocusAgent: (id) => here.focusAgent(id),
     onOpenSearch: () => panel?.openSearch(),
     onOpenCharacters: () => people?.open(),
+    onOpenPhone: phone ? () => phone.open() : undefined,
     renderSceneSettings: here.renderSettings,
     onReplayAgents: (agents) => {
       replayAgents = agents;

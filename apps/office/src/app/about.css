@@ -1,5 +1,5 @@
 /* Bloco "Sobre". Tudo com prefixo ab- para não brigar com o editor, as cotas nem o painel de agentes. */
-.ab-launch, .ab-card { --ab-bg: #14181f; --ab-bg2: #1b202b; --ab-bg3: #252b39; --ab-line: rgba(160,176,210,.18); --ab-line2: rgba(160,176,210,.34); --ab-text: #e8ecf5; --ab-muted: #b3bdd0; --ab-accent: #7cc8ff; --ab-ok: #4fd18b; --ab-warn: #ffc55c; --ab-r: 7px; }
+.ab-launch, .ab-card, .ab-embed { --ab-bg: #14181f; --ab-bg2: #1b202b; --ab-bg3: #252b39; --ab-line: rgba(160,176,210,.18); --ab-line2: rgba(160,176,210,.34); --ab-text: #e8ecf5; --ab-muted: #b3bdd0; --ab-accent: #7cc8ff; --ab-ok: #4fd18b; --ab-warn: #ffc55c; --ab-r: 7px; }
 .ab-launch { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; border: 1px solid var(--ab-line2); border-radius: 9px; background: var(--ab-bg2); color: var(--ab-muted); font: 600 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
 .ab-launch:hover, .ab-launch[aria-expanded=true] { background: var(--ab-bg3); border-color: var(--ab-accent); color: var(--ab-text); }
 .ab-mini { display: none; min-width: 8px; text-align: center; }
@@ -12,15 +12,17 @@
 
 .ab-card { position: fixed; z-index: 45; max-height: calc(100dvh - 74px); display: flex; flex-direction: column; background: var(--ab-bg); color: var(--ab-text); border: 1px solid var(--ab-line2); border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.5); font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .ab-card[hidden] { display: none !important; }
-.ab-card * { box-sizing: border-box; }
-.ab-card button { font: inherit; color: inherit; cursor: pointer; }
-.ab-card :focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 2px; }
-.ab-card a { color: var(--ab-accent); text-underline-offset: 3px; }
+.ab-card *, .ab-embed * { box-sizing: border-box; }
+.ab-card button, .ab-embed button { font: inherit; color: inherit; cursor: pointer; }
+.ab-card :focus-visible, .ab-embed :focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 2px; }
+.ab-card a, .ab-embed a { color: var(--ab-accent); text-underline-offset: 3px; }
 .ab-head { flex: none; display: flex; align-items: center; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--ab-line); }
 .ab-head h2 { margin: 0; flex: 1; font-size: 16px; font-weight: 650; }
 .ab-card .ab-x { width: 34px; height: 34px; border: 0; border-radius: var(--ab-r); background: transparent; color: var(--ab-muted); font-size: 22px; line-height: 1; }
 .ab-card .ab-x:hover { background: var(--ab-bg3); color: var(--ab-text); }
 .ab-body { min-height: 0; overflow: hidden auto; padding: 12px 14px 14px; display: grid; gap: 12px; scrollbar-width: thin; }
+/* O mesmo bloco dentro da aba Sobre das Configurações: sem moldura nem rolagem próprias. */
+.ab-embed { padding: 0; overflow: visible; color: var(--ab-text); font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .ab-body p, .ab-body h3, .ab-facts, .ab-facts dd { margin: 0; }
 .ab-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; }
 .ab-facts dt { color: var(--ab-muted); }

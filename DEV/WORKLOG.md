@@ -1,5 +1,13 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Aba Sobre igual ao bloco da barra de cima e atalho do celular nas Configurações (D05, D06) (Arquiteto, canal AiOffice)
+- Problema: a aba Sobre das Configurações tinha um texto próprio para a atualização, diferente do bloco que abre pelo número da versão na barra de cima. Dois lugares, duas leituras.
+- `apps/office/src/app/about.ts`: a leitura (versão, situação da atualização, pedido de verificar) virou uma função só, `aboutSource`, e as partes desenhadas, uma lista só. O bloco da barra (`mountAbout`) e a seção nova `createAboutSection` usam as duas. `about.css` vale também para a seção embutida.
+- `apps/office/src/app/settings-ui.ts`: a aba Sobre agora é `createAboutSection`; saíram o texto próprio e a segunda escuta da atualização. Na aba Geral entrou "Acesso pelo celular", com o botão que abre o painel de pareamento (na 2.4.7 esse grupo ficava dentro das Configurações). `workspace-ui.ts` e `main.ts` só passam a versão da central e o atalho.
+- 4 testes novos em `about.test.ts` (uma leitura só para os dois lugares). Sem dependência nova.
+- `DEV/SPECS/PARIDADE.md`: D05 passou para `tem`; D06 segue `parte` só por "Baixar" e "Instalar" com versão nova de verdade (A4). Nota da A6 atualizada.
+- Nada publicado: nenhuma etiqueta `v3`, a versão pública segue a 2.4.7.
+
 ## 2026-12-27 | AiOffice 3.x | Aba Ferramentas integrada e conferida no aplicativo empacotado (A9, A10, D07, D08) (Arquiteto, canal AiOffice)
 - Integrei a aba Ferramentas do Design sobre a `main` (`984b2ed`), arquivo por arquivo: `settings-tools.ts` e `settings-tools.test.ts` (novos), `settings-ui.ts`, `workspace-ui.ts` (só o nome acessível do botão Atividade) e, em `workspace.css`, só os dois trechos novos dele (a cópia dele estava atrás da `main` nas regras da barra de cima).
 - Acréscimo meu em `settings-ui.ts`: antes de Instalar ou Atualizar o Maestro, a aba avisa que o instalador grava as regras na pasta pessoal (`.orquestrador`) e ajusta as pastas das ferramentas de IA.

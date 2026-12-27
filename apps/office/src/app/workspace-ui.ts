@@ -26,12 +26,16 @@ export interface WorkspaceUiOptions {
   source: AgentsSource;
   slot: HTMLElement;
   link: 'hub' | 'local';
+  /** Versão da central que respondeu, para a aba Sobre das Configurações. */
+  hubVersion?: string;
   desktop?: DesktopBridge | null;
   floorRooms?: () => readonly RoomInfo[];
   onOpenAgent(agentId: string): void;
   onFocusAgent(agentId: string): void;
   onOpenSearch?: () => void;
   onOpenCharacters?: () => void;
+  /** Abre o painel de acesso pelo celular; ausente sem central. */
+  onOpenPhone?: () => void;
   renderSceneSettings?: (host: HTMLElement, section: 'appearance' | 'season' | 'sound') => void;
   onReplayAgents?: (agents: EditorAgent[] | null) => void;
 }
@@ -242,6 +246,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
   // ---------- diálogo unificado: Configurações (D05, D08, D13) ----------
   const settings = createSettingsDialog({
     link: options.link,
+    hubVersion: options.hubVersion,
     agents: () => source.list(),
     desktop: options.desktop,
     notifyEnabled: () => notifyOn,
@@ -257,6 +262,7 @@ export function mountWorkspaceUi(options: WorkspaceUiOptions): WorkspaceUi {
       }
     },
     onOpenCharacters: options.onOpenCharacters,
+    onOpenPhone: options.onOpenPhone,
     renderSceneSettings: options.renderSceneSettings,
     onClose: () => settingsBtn.setAttribute('aria-expanded', 'false'),
   });

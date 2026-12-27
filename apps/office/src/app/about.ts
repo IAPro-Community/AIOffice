@@ -139,15 +139,37 @@ export interface AboutUi {
   close(refocus?: boolean): void;
 }
 
-export interface AboutOptions {
-  /** Barra de cima, onde entra o botão com o número da versão. */
-  slot: HTMLElement;
+export interface AboutSourceOptions {
   /** `local`: central desligada. */
   link: 'hub' | 'local';
   /** Versão da central que respondeu. */
   hubVersion?: string;
   /** Só nos testes: troca a ponte do aplicativo. */
   desktop?: DesktopBridge | null;
+}
+
+export interface AboutOptions extends AboutSourceOptions {
+  /** Barra de cima, onde entra o botão com o número da versão. */
+  slot: HTMLElement;
+}
+
+/** O mesmo bloco, para caber dentro de outro painel (aba Sobre das Configurações). */
+export interface AboutSection {
+  readonly el: HTMLElement;
+  /** Pergunta de novo ao aplicativo a versão e a situação da atualização. */
+  refresh(): void;
+}
+
+/** Tudo o que o bloco mostra. O cartão da barra e a aba Sobre leem daqui, para dizerem sempre a mesma coisa. */
+export interface AboutModel {
+  link: 'hub' | 'local';
+  hubVersion: string;
+  hasDesktop: boolean;
+  canUpdate: boolean;
+  info: DesktopInfo | null;
+  update: unknown;
+  checkedAt: number | null;
+  asking: boolean;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -163,18 +185,103 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 }
 const link = (href: string, text: string): HTMLAnchorElement => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
-/** Põe o botão da versão em `slot` e o painel "Sobre" na página. */
-export function mountAbout(options: AboutOptions): AboutUi {
+/** Lê o aplicativo uma vez e acompanha os avisos dele. `onChange` é chamado a cada novidade, nunca dentro desta chamada. */
+export function aboutSource(options: AboutSourceOptions, onChange: () => void): { model(): AboutModel; ask(): void; refresh(): void } {
   const desktop = options.desktop === undefined ? desktopBridge() : options.desktop;
   const { getStatus, getUpdateState, onUpdateState, checkForUpdates } = desktop ?? {};
   const canUpdate = !!desktop && typeof getUpdateState === 'function' && typeof onUpdateState === 'function' && typeof checkForUpdates === 'function';
   const hubVersion = version(options.hubVersion);
-
-  let isOpen = false;
   let info: DesktopInfo | null = null;
   let update: unknown = null;
   let checkedAt: number | null = null;
   let asking = false;
+
+  const take = (state: unknown): void => {
+    const before = update && typeof update === 'object' ? (update as { state?: unknown }).state : undefined;
+    const now = state && typeof state === 'object' ? (state as { state?: unknown }).state : undefined;
+    if (before === 'checking' && now !== 'checking' && now !== 'error') checkedAt = Date.now();
+    update = state;
+    onChange();
+  };
+  function refresh(): void {
+    if (canUpdate) void getUpdateState!.call(desktop).then(take).catch(() => undefined);
+    if (desktop && typeof getStatus === 'function') {
+      void getStatus.call(desktop).then((raw) => {
+        info = desktopInfo(raw);
+        onChange();
+      }).catch(() => undefined);
+    }
+  }
+  if (canUpdate) onUpdateState!.call(desktop, take);
+  refresh();
+
+  return {
+    model: () => ({ link: options.link, hubVersion, hasDesktop: !!desktop, canUpdate, info, update, checkedAt, asking }),
+    ask() {
+      if (!canUpdate || asking) return;
+      asking = true;
+      onChange();
+      void checkForUpdates!.call(desktop, { quiet: true }).catch(() => undefined).finally(() => {
+        asking = false;
+        onChange();
+      });
+    },
+    refresh,
+  };
+}
+
+/** As partes do bloco: versões, situação da atualização com o botão, e o rodapé. */
+function aboutParts(m: AboutModel, ask: () => void): Node[] {
+  const facts = el('dl', { class: 'ab-facts' });
+  const fact = (name: string, value: string): void => { facts.append(el('dt', {}, name), el('dd', {}, value)); };
+  if (m.info) fact('Aplicativo', m.info.system ? `${m.info.version} para ${m.info.system}` : m.info.version);
+  if (m.hubVersion) fact('Central', m.hubVersion);
+  if (!m.info && !m.hubVersion) fact('Versão', m.link === 'local' ? 'A central está desligada; a tela está no modo de exemplo.' : 'A central não informou a versão.');
+
+  const parts: Child[] = [facts];
+  const status = m.canUpdate ? aboutStatus(m.update) : null;
+  if (status) {
+    const button = status.action ? el('button', { type: 'button', class: 'ab-do', disabled: m.asking }, status.action) : null;
+    button?.addEventListener('click', ask);
+    const checked = status.tone === 'ok' || status.tone === 'new' ? checkedWords(m.checkedAt, Date.now()) : '';
+    parts.push(el('section', { class: 'ab-up', 'data-tone': status.tone },
+      el('h3', {}, 'Atualização'),
+      el('p', { class: 'ab-state', role: 'status' }, el('span', { class: 'ab-dot', 'aria-hidden': 'true' }), status.text),
+      checked ? el('p', { class: 'ab-note' }, checked) : null,
+      el('div', { class: 'ab-row' }, button, link(status.releaseUrl ?? RELEASES_URL, status.releaseUrl ? 'Ver o que mudou' : 'Página de versões')),
+      m.info?.how ? el('p', { class: 'ab-note' }, `Como esta cópia se atualiza: ${m.info.how.charAt(0).toLowerCase()}${m.info.how.slice(1)}`) : null));
+  } else {
+    parts.push(el('section', { class: 'ab-up', 'data-tone': 'off' },
+      el('h3', {}, 'Atualização'),
+      el('p', { class: 'ab-state' }, m.hasDesktop
+        ? 'Este aplicativo é de uma versão que ainda não mostra a atualização na tela. Use o menu Ajuda.'
+        : 'Você está vendo pelo navegador. Quem verifica e instala versão nova é o aplicativo de computador.'),
+      el('div', { class: 'ab-row' }, link(RELEASES_URL, 'Página de versões'))));
+  }
+  parts.push(el('p', { class: 'ab-foot' }, 'Seus escritórios e conversas ficam na pasta de dados e não mudam na atualização. ', link(SITE_URL, 'Site do projeto')));
+  return parts.filter((p): p is Node => p instanceof Node);
+}
+
+/** Troca o conteúdo sem perder o foco de quem estava no botão. */
+function paint(host: HTMLElement, parts: Node[], fallback?: HTMLElement): void {
+  const focused = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) && document.activeElement.classList.contains('ab-do');
+  host.replaceChildren(...parts);
+  if (focused) (host.querySelector<HTMLElement>('.ab-do:not([disabled])') ?? fallback)?.focus();
+}
+
+/** O bloco "Sobre" sem botão nem cartão próprios, para a aba Sobre das Configurações. */
+export function createAboutSection(options: AboutSourceOptions): AboutSection {
+  const host = el('div', { class: 'ab-body ab-embed' });
+  const source = aboutSource(options, () => paint(host, aboutParts(source.model(), source.ask)));
+  paint(host, aboutParts(source.model(), source.ask));
+  return { el: host, refresh: () => source.refresh() };
+}
+
+/** Põe o botão da versão em `slot` e o painel "Sobre" na página. */
+export function mountAbout(options: AboutOptions): AboutUi {
+  const source = aboutSource(options, () => render());
+  const hubVersion = version(options.hubVersion);
+  let isOpen = false;
 
   const label = el('span', { class: 'ab-ver' }, hubVersion ? `v${hubVersion}` : 'Sobre');
   const mini = el('span', { class: 'ab-mini', 'aria-hidden': 'true' }, 'i');
@@ -200,56 +307,16 @@ export function mountAbout(options: AboutOptions): AboutUi {
     if (isOpen && target && !card.contains(target) && !launcher.contains(target)) ui.close(false);
   });
 
-  function ask(): void {
-    if (!canUpdate || asking) return;
-    asking = true;
-    render();
-    void checkForUpdates!.call(desktop, { quiet: true }).catch(() => undefined).finally(() => {
-      asking = false;
-      render();
-    });
-  }
-
   function render(): void {
-    const shown = info?.version || hubVersion;
-    const chip = chipWords(canUpdate ? update : null, shown);
+    const m = source.model();
+    const shown = m.info?.version || hubVersion;
+    const chip = chipWords(m.canUpdate ? m.update : null, shown);
     label.textContent = chip.label;
     mini.textContent = chip.short;
     launcher.title = chip.news ? `${chip.label} (clique para ver)` : 'Sobre o AIOffice: versão e atualização';
     launcher.dataset.tone = chip.tone;
     launcher.setAttribute('aria-label', `Sobre o AIOffice${shown ? `, versão ${shown}` : ''}${chip.news ? `. ${chip.label}` : ''}`);
-    const status = canUpdate ? aboutStatus(update) : null;
-    if (!isOpen) return;
-
-    const facts = el('dl', { class: 'ab-facts' });
-    const fact = (name: string, value: string): void => { facts.append(el('dt', {}, name), el('dd', {}, value)); };
-    if (info) fact('Aplicativo', info.system ? `${info.version} para ${info.system}` : info.version);
-    if (hubVersion) fact('Central', hubVersion);
-    if (!info && !hubVersion) fact('Versão', options.link === 'local' ? 'A central está desligada; a tela está no modo de exemplo.' : 'A central não informou a versão.');
-
-    const parts: Child[] = [facts];
-    if (status) {
-      const button = status.action ? el('button', { type: 'button', class: 'ab-do', disabled: asking }, status.action) : null;
-      button?.addEventListener('click', ask);
-      const checked = status.tone === 'ok' || status.tone === 'new' ? checkedWords(checkedAt, Date.now()) : '';
-      parts.push(el('section', { class: 'ab-up', 'data-tone': status.tone },
-        el('h3', {}, 'Atualização'),
-        el('p', { class: 'ab-state', role: 'status' }, el('span', { class: 'ab-dot', 'aria-hidden': 'true' }), status.text),
-        checked ? el('p', { class: 'ab-note' }, checked) : null,
-        el('div', { class: 'ab-row' }, button, link(status.releaseUrl ?? RELEASES_URL, status.releaseUrl ? 'Ver o que mudou' : 'Página de versões')),
-        info?.how ? el('p', { class: 'ab-note' }, `Como esta cópia se atualiza: ${info.how.charAt(0).toLowerCase()}${info.how.slice(1)}`) : null));
-    } else {
-      parts.push(el('section', { class: 'ab-up', 'data-tone': 'off' },
-        el('h3', {}, 'Atualização'),
-        el('p', { class: 'ab-state' }, desktop
-          ? 'Este aplicativo é de uma versão que ainda não mostra a atualização na tela. Use o menu Ajuda.'
-          : 'Você está vendo pelo navegador. Quem verifica e instala versão nova é o aplicativo de computador.'),
-        el('div', { class: 'ab-row' }, link(RELEASES_URL, 'Página de versões'))));
-    }
-    parts.push(el('p', { class: 'ab-foot' }, 'Seus escritórios e conversas ficam na pasta de dados e não mudam na atualização. ', link(SITE_URL, 'Site do projeto')));
-    const focused = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) && document.activeElement.classList.contains('ab-do');
-    body.replaceChildren(...parts.filter((p): p is Node => p instanceof Node));
-    if (focused) (body.querySelector<HTMLElement>('.ab-do:not([disabled])') ?? close).focus();
+    if (isOpen) paint(body, aboutParts(m, source.ask), close);
   }
 
   function position(): void {
@@ -278,23 +345,6 @@ export function mountAbout(options: AboutOptions): AboutUi {
     },
   };
 
-  const take = (state: unknown): void => {
-    const before = update && typeof update === 'object' ? (update as { state?: unknown }).state : undefined;
-    const now = state && typeof state === 'object' ? (state as { state?: unknown }).state : undefined;
-    if (before === 'checking' && now !== 'checking' && now !== 'error') checkedAt = Date.now();
-    update = state;
-    render();
-  };
-  if (canUpdate) {
-    onUpdateState!.call(desktop, take);
-    void getUpdateState!.call(desktop).then(take).catch(() => undefined);
-  }
-  if (desktop && typeof getStatus === 'function') {
-    void getStatus.call(desktop).then((raw) => {
-      info = desktopInfo(raw);
-      render();
-    }).catch(() => undefined);
-  }
   addEventListener('resize', () => {
     if (isOpen) position();
   });

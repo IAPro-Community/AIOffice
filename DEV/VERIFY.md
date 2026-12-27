@@ -1,5 +1,27 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Aba Sobre igual ao bloco da barra de cima e atalho do celular nas Configurações (D05, D06) (Arquiteto, canal AiOffice)
+- Ramo `sobre-unico` sobre `6f35acd`, Node 22. `npm run desktop:verify` saiu com 0:
+
+| Conjunto | Testes | Falhas |
+|---|---|---|
+| Extensão do Chrome | 51 | 0 |
+| Central | 169 | 0 |
+| Tela (35 arquivos, com os 4 novos de `about.test.ts`) | 382 | 0 |
+| Central compilada | 1 | 0 |
+| Aplicativo | 101 | 0 |
+| **Total** | **704** | **0** |
+
+- Pacote DEB montado deste ramo e aberto fora da tela, em perfil descartável, clicando nos botões de verdade pela janela do aplicativo (`ensaio/sobre-app.mjs <deb>`, na pasta do Arquiteto). Central na porta 4852.
+  - **As cinco abas:** Geral (avisos, sons, personagens, acesso pelo celular, conexão local), Cena (aparência e iluminação, cenários), Extensão, Ferramentas e Sobre. Nenhuma estoura a largura.
+  - **Atalho do celular:** o botão "Abrir Acesso pelo celular" fecha as Configurações e abre o painel "Acesso pelo celular"; o painel fecha pelo ×.
+  - **Aba Sobre ao abrir:** "Aplicativo: 3.0.0 para Linux", "Central: 3.0.0", "Ainda não verifiquei…", botão "Verificar agora" e como esta cópia se atualiza. O bloco da barra de cima mostrou o mesmo texto.
+  - **Verificar agora, clicado na aba:** "Verificando se há versão nova…" e depois "Esta cópia (3.0.0) está à frente da última versão publicada (2.4.7).", com "Verificado agora há pouco." e o link "Ver o que mudou". Foi uma consulta de verdade à página pública. A aba e o bloco da barra ficaram iguais em todas as leituras, durante e depois.
+  - **Com a atualização desligada (segunda rodada):** "As atualizações automáticas foram desativadas nas configurações.", sem botão, nos dois lugares.
+  - **Aba Ferramentas repetida no mesmo código (`ensaio/aba-app.mjs`):** todos os passos de antes passaram de novo.
+  - **Limpeza e máquina:** 0 perguntas do aplicativo, 0 processos sobrando, pastas temporárias apagadas. A 2.4.7 instalada e os dados dela não foram tocados. Nenhuma conta usada, nenhuma cota gasta.
+- **Não conferido:** "Baixar" e "Instalar" pela aba com uma versão nova de verdade (só teste automático; fica para o ensaio conjunto A4/D06); o pareamento de um celular a partir do atalho (C01 a C03, do Agentes); Windows e macOS; comparação lado a lado com a 2.4.7 aberta.
+
 ## 2026-12-27 | AiOffice 3.x | Aba Ferramentas integrada e conferida no aplicativo empacotado (A9, A10, D07, D08) (Arquiteto, canal AiOffice)
 - Ramo `aba-ferramentas` sobre `984b2ed`, Node 22. `npm run desktop:verify` saiu com 0:
 
