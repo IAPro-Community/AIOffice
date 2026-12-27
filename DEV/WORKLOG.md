@@ -5,6 +5,8 @@
 - Pacote: a pasta `apps/hub/integrations` vai como `resources/integrations` (`apps/desktop/electron-builder.config.cjs`), com as pastas ocultas `.claude-plugin`. O aplicativo entrega o caminho à central em `AIOFFICE_INTEGRATIONS_DIR` (`integrationsPath` e `hubEnvironment` em `apps/desktop/paths.mjs`); instalado, uma pasta indicada por variável de ambiente não vale.
 - Linha de comando (`apps/desktop/cli.mjs`): `aioffice maestro [status|check|install|update]` e `aioffice integrations [list|install <nome>|remove <nome>]`. Tudo o que muda o computador pede `--yes`; sem ele o comando sai com código 2 e nada muda. Os pedidos levam a origem da própria central, que é o que ela exige.
 - Lista: A13 e C16 passaram a `tem`; C02, C05 a C08 e C15 ganharam o que foi visto no pacote e seguem `parte` pelo que só fecha com conta, celular ou túnel reais.
+- O primeiro ensaio de release desta rodada parou no Windows: o teste novo das sementes sociais (`apps/hub/test/previous-profile.test.ts`) apagava a pasta com a central ainda aberta, o que o Windows recusa, e a verificação ficou presa. Corrigido no teste (a central fecha antes da limpeza); o código da central não mudou.
+- O teste do aplicativo montado (`scripts/desktop-smoke.mjs`) ganhou a quarta parte: integrações a pedido, com a ponte do OMP e os ganchos do Antigravity ligados, o gancho gravado executado e os dois desligados. Roda nos sistemas da montagem.
 
 ## 2026-12-27 | Central | Integrações sob pedido e vínculos da 2.x (Agentes)
 - Central sobre `4110fa8`. Instalação, atualização e remoção explícitas dos três plugins Claude, ganchos Codex e Antigravity e extensão OMP. Os módulos descobrem a porta atual e a fila Codex roda na central. Sem dependências novas ou mudança no protocolo.
