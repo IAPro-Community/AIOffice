@@ -1,5 +1,14 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Integrações ligadas sozinhas no aplicativo instalado, Codex junto (Arquiteto, canal AiOffice)
+- Pedido do Fernando: a integração do Codex tem de ficar ligada e funcionando, sem religar à mão. O "só a pedido" da rodada 2 ficava abaixo da 2.4.7, que ligava sozinha Claude, OMP e Antigravity (o gancho do Codex, na 2.4.7, só existia pelo código-fonte, com `npm run codex:install`; não vinha no aplicativo instalado).
+- Central (`apps/hub/src/integrations.ts`): opção `auto`. Ao abrir, depois de retomar o que já estava ligado, instala a integração de cada ferramenta presente que estiver `missing`, e refaz a `outdated` só quando a mudança é do próprio aplicativo (versão dos modelos, executável em outra pasta depois de uma atualização, contas). Arquivo alterado por fora fica como está, à espera da pessoa. Uma de cada vez; erro aparece na tela e não é repetido na mesma abertura.
+- Memória da remoção: `<dados>/integrations/off.json`. Remover a pedido anota o provedor; instalar a pedido tira. Arquivo ilegível: nada liga sozinho. A ligação automática nunca mexe nessa memória.
+- Quem pede: só o aplicativo instalado, com os modelos do pacote (`hubEnvironment` em `apps/desktop/paths.mjs` põe `AIOFFICE_INTEGRATIONS_AUTO=1`; `off` vindo de fora mantém tudo a pedido). A central avulsa e o aplicativo em desenvolvimento seguem só a pedido.
+- Textos da tela (aba Ferramentas, bloco Integrações) e de `aioffice integrations list` trocados: dizem que o aplicativo liga sozinho ao abrir e não religa o que foi removido.
+- Teste do aplicativo montado (`scripts/desktop-smoke.mjs`), parte das integrações: agora espera a ponte do OMP e os ganchos do Antigravity ligados sozinhos, roda o gancho, remove, reabre o aplicativo (seguem desligados) e liga de novo a pedido. Claude e Codex ficam fora dessa parte.
+- Sem mudança: A10 (Maestro não instala sozinho; decisão do Fernando), contagem da lista (50 `tem`, 20 `parte`, 1 `falta` de 71) e a regra de lançamento. Nada publicado.
+
 ## 2026-12-27 | AiOffice 3.x | Rodada 2 integrada: integrações no pacote, linha de comando completa e conferência no aplicativo montado (Arquiteto, canal AiOffice)
 - Integradas as entregas da rodada 2 do Agentes (integrações sob pedido, vínculos sociais da 2.x) e do Design (gaveta ligada à sessão original, cotas por conta, convite com histórico e leitura no celular, bloco Integrações), sobre `4110fa8`. As notas dos dois ficaram inteiras, logo abaixo.
 - Pacote: a pasta `apps/hub/integrations` vai como `resources/integrations` (`apps/desktop/electron-builder.config.cjs`), com as pastas ocultas `.claude-plugin`. O aplicativo entrega o caminho à central em `AIOFFICE_INTEGRATIONS_DIR` (`integrationsPath` e `hubEnvironment` em `apps/desktop/paths.mjs`); instalado, uma pasta indicada por variável de ambiente não vale.

@@ -261,7 +261,7 @@ export async function runCli(request, { env = process.env, fetch: fetchFn = fetc
       if (json) { out(JSON.stringify({ ok: true, items })); return 0; }
       if (!items.length) { out('Nenhuma integração nesta central.'); return 0; }
       out(table([['INTEGRAÇÃO', 'ESTADO', 'VERSÃO', 'NOME'], ...items.map((it) => [String(it.name), `${STATE_WORDS[it.state] ?? String(it.state)}${it.message ? ` · ${it.message}` : ''}`, String(it.installedVersion ?? it.version ?? ''), String(it.id)])]));
-      out('\nNada é ligado sozinho. Para ligar: aioffice integrations install <nome> --yes');
+      out('\nO aplicativo liga sozinho, ao abrir, a integração de cada ferramenta presente. O que você remover fica desligado.\nPara ligar: aioffice integrations install <nome> --yes');
       return 0;
     }
     const wanted = (args[1] ?? '').trim().toLowerCase();

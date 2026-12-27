@@ -33,6 +33,8 @@ interface Receipt {
 interface Options {
   env: NodeJS.ProcessEnv; home: string; dataDir: string; assets: string;
   profiles: Profile[]; claudeBin?: string; codexBin?: string; original?: Original;
+  /** Liga sozinha, ao abrir, a integração de cada ferramenta presente, como a 2.x fazia. Só o aplicativo instalado pede. */
+  auto?: boolean;
 }
 
 export function createIntegrations(opts: Options) {
@@ -48,6 +50,23 @@ export function createIntegrations(opts: Options) {
   const active = new Map<Provider, Receipt>();
   const failures = new Map<Provider, string>();
   const receipt = (p: Provider) => join(dir, p + '.json');
+  // O que a pessoa removeu pelo botão não volta sozinho. Arquivo ilegível: nada liga sozinho.
+  const offFile = join(dir, 'off.json');
+  function removed(): Provider[] {
+    const all = definitions.map(d => d.provider);
+    try {
+      const raw = read(offFile);
+      const list: unknown = raw === undefined ? [] : JSON.parse(raw).providers;
+      return Array.isArray(list) ? all.filter(p => list.includes(p)) : all;
+    } catch { return all; }
+  }
+  function remember(p: Provider, off: boolean) {
+    const old = read(offFile);
+    const list = removed().filter(x => x !== p);
+    if (off) list.push(p);
+    if (old === undefined && !list.length) return;
+    change(offFile, old, list.length ? json({ providers: list }) : undefined);
+  }
   const folder = (r: Receipt) => join(dir, r.key);
   let port = 0, closed = false, busy: Provider | undefined, polling = false;
   let timer: NodeJS.Timeout | undefined;
@@ -253,6 +272,23 @@ export function createIntegrations(opts: Options) {
     activate(p, r);
   }
 
+  /** Um pedido por vez. `asked` marca a escolha da pessoa; a ligação automática não mexe nessa memória. */
+  async function run(p: Provider, action: 'install' | 'remove', asked: boolean) {
+    try {
+      if (asked) remember(p, action === 'remove');
+      const previous = load(p);
+      if (previous) await remove(p, previous);
+      if (action === 'install') await install(p);
+    } catch {
+      stop(p);
+      try {
+        const r = load(p);
+        if (r && !r.ready) await remove(p, r);
+      } catch { /* preservar o recibo para uma nova tentativa */ }
+      failures.set(p, 'Não foi possível concluir. Confira a ferramenta e os arquivos existentes antes de tentar novamente.');
+    } finally { busy = undefined; }
+  }
+
   return {
     usage,
     report(body: Record<string, unknown>) {
@@ -272,6 +308,23 @@ export function createIntegrations(opts: Options) {
           activate(p, r);
         } catch { failures.set(p, 'Não foi possível retomar a integração. Confira a porta local ou reinstale.'); }
       }
+      if (!opts.auto) return;
+      // Como na 2.x: ferramenta presente, integração ligada e conferida ao abrir. Refaz só o que o próprio aplicativo
+      // mudou (versão, executável depois de uma atualização, contas); arquivo alterado por fora espera a pessoa.
+      const skip = removed();
+      for (const def of definitions) {
+        const p = def.provider;
+        if (closed || skip.includes(p)) continue;
+        const item = status(def);
+        if (!item.canInstall) continue;
+        if (item.state === 'outdated') {
+          const r = load(p);
+          if (!r || (r.version === item.version && r.runtime === process.execPath &&
+            json(r.roots) === json(accounts(p).map(a => a.root)))) continue;
+        } else if (item.state !== 'missing') continue;
+        busy = p;
+        await run(p, 'install', false);
+      }
     },
     list: () => definitions.map(status),
     request(id: string, action: 'install' | 'remove') {
@@ -282,20 +335,7 @@ export function createIntegrations(opts: Options) {
       const p = def.provider;
       busy = p;
       failures.delete(p);
-      setImmediate(async () => {
-        try {
-          const previous = load(p);
-          if (previous) await remove(p, previous);
-          if (action === 'install') await install(p);
-        } catch {
-          stop(p);
-          try {
-            const r = load(p);
-            if (r && !r.ready) await remove(p, r);
-          } catch { /* preservar o recibo para uma nova tentativa */ }
-          failures.set(p, 'Não foi possível concluir. Confira a ferramenta e os arquivos existentes antes de tentar novamente.');
-        } finally { busy = undefined; }
-      });
+      setImmediate(() => void run(p, action, true));
       return { accepted: true, item: status(def) };
     },
     close() {

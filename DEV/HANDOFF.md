@@ -1,5 +1,12 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Integrações ligadas sozinhas no aplicativo instalado, Codex junto (Arquiteto, canal AiOffice)
+- No aplicativo instalado as integrações ligam sozinhas ao abrir, Codex junto; a central avulsa segue só a pedido. Nada publicado: sem etiqueta `v3*`, sem release; a 2.4.7 segue sendo a versão pública.
+- **Um passo que é do Codex:** depois de ligado, o Codex mostra os dois ganchos do AIOffice como não confiados. A pessoa abre o Codex, digita `/hooks` e confia, uma vez. Se o comando do gancho mudar (aplicativo em outra pasta depois de uma atualização, ou modelos em versão nova), o Codex pede a confiança de novo.
+- **Para o pacote:** quando os modelos em `apps/hub/integrations` mudarem, subir a versão em `manifest.json`; o aplicativo refaz sozinho ao abrir. O mesmo quando a pasta do aplicativo muda de lugar. Remoção a pedido fica guardada em `<dados>/integrations/off.json`.
+- **Ensaios:** `AIOFFICE_INTEGRATIONS_AUTO=off` no ambiente mantém o aplicativo instalado só a pedido. Qualquer ensaio do pacote sem casa descartável passaria a gravar nas pastas reais das ferramentas: usar sempre casa descartável e programas de mentira.
+- **Ainda do Fernando:** A10 (Maestro instalar sozinho ao ligar ou só a pedido), A16, a troca da 2.4.7 dele pela 3.x e o OK da publicação num cartão de confirmação.
+
 ## 2026-12-27 | AiOffice 3.x | Rodada 2 integrada: integrações no pacote, linha de comando completa e conferência no aplicativo montado (Arquiteto, canal AiOffice)
 - As duas entregas da rodada 2 estão integradas, com a pasta de integrações dentro do pacote e a linha de comando completa. Nada foi publicado: sem etiqueta `v3*`, sem release; a 2.4.7 segue sendo a versão pública.
 - **Contagem da lista, por script:** 3D 20 `tem`, 1 `parte`, 0 `falta`; Agentes 6, 10, 0; Design 15, 3, 0; Arquiteto 9, 6, 1. **Total: 50 `tem`, 20 `parte`, 1 `falta` de 71.**
@@ -12,7 +19,6 @@
   - Windows, macOS, AppImage e a 2.x na porta padrão: A12;
   - decisão do Fernando: A10 (Maestro instalar sozinho ao ligar, como na 2.4.7, ou só a pedido, como está).
 - **A única em `falta`:** A16 (instalação pelo código-fonte com atualização por git, Docker, ponte MCP e linha de comando de demonstração). Nada disso vinha no aplicativo instalado da 2.4.7. Decisão do Fernando: manter fora ou trazer.
-- **Para o pacote:** quando os modelos em `apps/hub/integrations` mudarem, subir a versão em `manifest.json`; quem já ligou a integração vê "desatualizada" e atualiza pelo botão. Se a pasta do aplicativo mudar de lugar, os ganchos apontam para o executável antigo: reinstalar pelo botão.
 - **Linha de comando com duas centrais ligadas:** sem `AIOFFICE_V3_PORT`, o comando fala com a primeira central que responder entre 4850 e 4859. Nos ensaios a porta foi sempre indicada.
 - **Regra de lançamento, sem mudança:** lista fechada (ou aceite escrito linha a linha), atualização conferida numa cópia descartável da 2.4.7 e OK do Fernando num cartão de confirmação. O Fernando respondeu "Ainda não, fechar a lista antes" no cartão de 27/12.
 

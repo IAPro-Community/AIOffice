@@ -253,6 +253,18 @@ test('os modelos das integrações vêm só da pasta do aplicativo instalado', a
   assert.equal(hubEnvironment(base).AIOFFICE_INTEGRATIONS_DIR, '/de/fora');
 });
 
+test('só o aplicativo instalado, com os modelos do pacote, pede a ligação automática das integrações', async () => {
+  const base = { userDataDir: '/tmp/aioffice-user-data', port: 4850 };
+  const dir = resolve('/opt/AIOffice/resources/integrations');
+  assert.equal(hubEnvironment({ ...base, integrationsDir: dir }).AIOFFICE_INTEGRATIONS_AUTO, '1');
+  // Quem abre pode manter tudo só a pedido.
+  assert.equal('AIOFFICE_INTEGRATIONS_AUTO' in hubEnvironment({ ...base, env: { AIOFFICE_INTEGRATIONS_AUTO: 'off' }, integrationsDir: dir }), false);
+  // Sem os modelos do pacote, ou em desenvolvimento, nada liga sozinho, nem com o pedido vindo de fora.
+  for (const integrationsDir of [null, undefined]) {
+    assert.equal('AIOFFICE_INTEGRATIONS_AUTO' in hubEnvironment({ ...base, env: { AIOFFICE_INTEGRATIONS_AUTO: '1', AIOFFICE_INTEGRATIONS_DIR: '/de/fora' }, integrationsDir }), false);
+  }
+});
+
 test('a restart waits for the port to come back instead of moving the window to another address', async () => {
   const answers = [false, false, true];
   const slept = [];

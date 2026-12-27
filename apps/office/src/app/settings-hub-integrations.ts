@@ -7,7 +7,8 @@
  *   POST /api/integrations/:id/remove  -> 202 com o item em `working`; 409 quando não pode
  *
  * Trata 404 como "não disponível nesta central". Enquanto algum item estiver em `working`,
- * consulta novamente até mudar. Nada é instalado ou removido sem confirmação explícita.
+ * consulta novamente até mudar. Pela tela, nada é instalado ou removido sem confirmação explícita; no aplicativo
+ * instalado a central liga sozinha, ao abrir, a integração de cada ferramenta presente (como na 2.x).
  */
 
 export type HubIntegrationId = 'claude-plugins' | 'codex-hooks' | 'omp-bridge' | 'antigravity-hooks';
@@ -132,7 +133,7 @@ export function formatHubIntegrationDetail(item: HubIntegration): string {
     case 'error':
       return 'A última operação não foi concluída.';
     case 'missing':
-      return 'Não instalada. Só é instalada quando você pedir e confirmar.';
+      return 'Desligada. Use Instalar para ligar; o que você remove não volta sozinho.';
   }
 }
 

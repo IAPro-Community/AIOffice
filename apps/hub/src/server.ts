@@ -128,6 +128,8 @@ const original = talkOn ? createOriginal(profiles, join(dataDir, 'original.sqlit
 const integrations = createIntegrations({
   env, home: homedir(), dataDir, profiles, claudeBin, codexBin, original,
   assets: env.AIOFFICE_INTEGRATIONS_DIR ?? join(v3Root, 'apps', 'hub', 'integrations'),
+  // Só o aplicativo instalado pede a ligação automática; a central avulsa segue só a pedido.
+  auto: env.AIOFFICE_INTEGRATIONS_AUTO === '1',
 });
 const quotas = createQuotas({
   liveUsage: integrations.usage,

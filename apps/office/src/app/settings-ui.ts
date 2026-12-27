@@ -916,7 +916,7 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
       el(
         'p',
         { class: 'ws-set-hint' },
-        'Plugins, ganchos e pontes locais para falar com a sessão original. Nada é instalado ou ativado sozinho: cada ação exige sua confirmação.',
+        'Plugins, ganchos e pontes locais para falar com a sessão original. No aplicativo instalado, cada integração liga sozinha ao abrir quando a ferramenta está neste computador, como na 2.x. O que você remover aqui fica desligado até você ligar de novo.',
       ),
       st.unavailable
         ? el('p', { class: 'ws-set-hint', 'data-hub-int-unavailable': 'true' }, 'Integrações não disponíveis nesta central.')

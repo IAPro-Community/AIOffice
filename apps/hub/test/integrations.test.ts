@@ -36,7 +36,8 @@ const cli = [
   'fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(file,JSON.stringify(state));',
 ].join('\n');
 
-async function fixture(t: TestContext, binaries = true, source = assets) {
+async function fixture(t: TestContext, binaries = true, source = assets, auto = false) {
+  const mode = { auto };
   const root = tempDir();
   const home = join(root, "teste d'uso"), dataDir = join(home, 'office3'), bin = join(home, 'bin');
   const env = { HOME: home, USERPROFILE: home, PATH: bin };
@@ -55,7 +56,7 @@ async function fixture(t: TestContext, binaries = true, source = assets) {
   }));
   const open = async () => {
     const integrations = createIntegrations({ env, home, dataDir, assets: source, profiles, original,
-      claudeBin: path('claude'), codexBin: path('codex') });
+      claudeBin: path('claude'), codexBin: path('codex'), auto: mode.auto });
     const server = await startHub({ integrations, original, demoMode: 'never', trustedOrigins: [extension], trustedPorts: [4999],
       adapters: [{ name: 'fake', available: () => true, poll: () => agents }],
       quotas: { profiles, claudeConfigDir: join(home,'.claude'), liveUsage: integrations.usage, demo: 'never' } });
@@ -85,7 +86,7 @@ async function fixture(t: TestContext, binaries = true, source = assets) {
     child.on('close', code => code === 0 ? ok(out) : fail(Error(error)));
     child.stdin.end(JSON.stringify(body));
   });
-  return { home, dataDir, get, post, call, change, hook, env: env as NodeJS.ProcessEnv,
+  return { home, dataDir, get, post, call, change, hook, mode, off: join(dataDir, 'integrations', 'off.json'), env: env as NodeJS.ProcessEnv,
     restart: async () => { const port = hub.port; await hub.close(); hub = await open(); assert.notEqual(port, hub.port); },
     omp: join(home, '.omp/agent/extensions/aioffice-bridge.ts'), agy: join(home,'.gemini/config/hooks.json'),
     codex: join(home, '.codex/hooks.json'), provider: (name: string) => join(dataDir,'integrations',name + '.json') };
@@ -293,4 +294,58 @@ test('Provedor desligado não retoma a porta de descoberta', posix, async t => {
   assert.equal((await f.get()).items[2].state, 'unavailable');
   await assert.rejects(fetch('http://127.0.0.1:' + port + '/omp'));
   assert.ok(existsSync(f.omp));
+});
+
+const states = async (f: { get: () => Promise<{ items: { state: string }[] }> }) => (await f.get()).items.map(i => i.state);
+test('Aplicativo instalado sem ferramentas não grava nada ao abrir', async t => {
+  const f = await fixture(t, false, assets, true);
+  assert.deepEqual(await states(f), Array(4).fill('unavailable'));
+  assert.deepEqual(readdirSync(f.dataDir), []);
+});
+test('Aplicativo instalado liga sozinho as ferramentas presentes e respeita o que a pessoa removeu', posix, async t => {
+  const f = await fixture(t, true, assets, true);
+  assert.deepEqual(await states(f), Array(4).fill('installed'));
+  for (const file of [f.omp, f.agy, f.codex]) assert.ok(existsSync(file), file);
+  assert.equal(parse(f.codex).hooks.PermissionRequest.length, 1);
+  assert.ok(!existsSync(f.off));
+  // Reabrir não refaz o que já está em dia.
+  const before = read(f.provider('codex'));
+  await f.restart();
+  assert.deepEqual(await states(f), Array(4).fill('installed'));
+  assert.equal(JSON.parse(read(f.provider('codex'))).key, JSON.parse(before).key);
+  // Depois de uma atualização o executável muda de lugar: a integração é refeita sozinha.
+  const moved = parse(f.provider('omp'));
+  save(f.provider('omp'), JSON.stringify({ ...moved, runtime: '/opt/aioffice-antigo/aioffice' }));
+  await f.restart();
+  assert.deepEqual(await states(f), Array(4).fill('installed'));
+  assert.equal(parse(f.provider('omp')).runtime, process.execPath);
+  assert.notEqual(parse(f.provider('omp')).key, moved.key);
+  // Removida a pedido: fica desligada depois de reabrir; as outras seguem.
+  await f.change('codex-hooks', 'remove');
+  assert.deepEqual(parse(f.off), { providers: ['codex'] });
+  await f.restart();
+  assert.deepEqual(await states(f), ['installed', 'missing', 'installed', 'installed']);
+  assert.ok(!existsSync(f.codex));
+  // Ligada de novo a pedido: a memória da remoção sai.
+  await f.change('codex-hooks');
+  assert.ok(!existsSync(f.off));
+  await f.restart();
+  assert.deepEqual(await states(f), Array(4).fill('installed'));
+});
+test('Ligação automática para na memória ilegível e não refaz arquivo alterado por fora', posix, async t => {
+  const f = await fixture(t);
+  assert.deepEqual(await states(f), Array(4).fill('missing'));
+  save(f.off, '{');
+  f.mode.auto = true;
+  await f.restart();
+  assert.deepEqual(await states(f), Array(4).fill('missing'));
+  assert.equal(read(f.off), '{');
+  rmSync(f.off);
+  await f.restart();
+  assert.deepEqual(await states(f), Array(4).fill('installed'));
+  const changed = read(f.agy).replace('AiOffice3', 'AiOffice3-meu');
+  save(f.agy, changed);
+  await f.restart();
+  assert.equal((await f.get()).items[3].state, 'outdated');
+  assert.equal(read(f.agy), changed);
 });

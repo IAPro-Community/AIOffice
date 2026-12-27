@@ -101,14 +101,17 @@ export function integrationsPath({ packaged, resourcesPath, exists = existsSync 
  * `toolDirs` são as pastas dos programas herdados da 2.x; uma lista já configurada por quem instalou vence.
  * `npmCli` é o npm que acompanha o aplicativo: a central usa para conferir e atualizar o Orquestrador-Maestro.
  * `integrationsDir` é a pasta dos modelos das integrações: texto define, `null` retira a que veio de fora, sem valor mantém.
+ * Com os modelos do pacote, a central liga sozinha a integração de cada ferramenta presente, como a 2.x fazia;
+ * `AIOFFICE_INTEGRATIONS_AUTO=off` de fora mantém tudo só a pedido.
  */
 export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [], npmCli, integrationsDir }) {
   const configured = typeof env.AIOFFICE_V3_TOOL_DIRS === 'string' && env.AIOFFICE_V3_TOOL_DIRS.trim() !== '';
-  const { AIOFFICE_INTEGRATIONS_DIR: outside, ...rest } = env;
+  const { AIOFFICE_INTEGRATIONS_DIR: outside, AIOFFICE_INTEGRATIONS_AUTO: auto, ...rest } = env;
   const integrations = integrationsDir === undefined ? outside : integrationsDir;
   return {
     ...rest,
     ...(typeof integrations === 'string' && integrations ? { AIOFFICE_INTEGRATIONS_DIR: integrations } : {}),
+    ...(typeof integrationsDir === 'string' && integrationsDir && auto !== 'off' ? { AIOFFICE_INTEGRATIONS_AUTO: '1' } : {}),
     ...(!configured && toolDirs.length ? { AIOFFICE_V3_TOOL_DIRS: toolDirs.join(delimiter) } : {}),
     ...(typeof npmCli === 'string' && npmCli ? { AIOFFICE_NPM_CLI: npmCli } : {}),
     AIOFFICE_V3_PORT: String(port),
