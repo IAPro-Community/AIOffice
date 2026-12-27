@@ -24,6 +24,7 @@ All notable changes to AIOffice will be documented in this file.
 - A verificação automática roda também o ensaio da central compilada com a página do celular (`npm run test:built`).
 - Celular: o acesso pareado por um endereço temporário vale só enquanto aquele endereço está aberto e não fica gravado. Aparelho pareado na porta local continua valendo só por ela.
 - Barra de cima com os botões novos: formas curtas até 1440 px de janela; abaixo disso o nome do escritório encolhe e, no limite, os botões rolam de lado sem empurrar o menu para fora.
+- Barra de cima na janela mínima do aplicativo (800 px): antes a fila de atenção, a atividade e a ajuda ficavam escondidas atrás da rolagem lateral. Agora, de 761 a 1920 px, todos os botões cabem em Ver e em Montar: os botões de luz vão para o menu ☰ em janela menor, o nome do escritório some quando não cabe e o estado de gravação vira só a bolinha (um erro de gravação continua escrito). Abaixo de 760 px, que só existe no navegador, o menu fica sempre dentro da janela e os últimos botões rolam de lado.
 
 ## [v3.0.0] - 2026-12-26
 
