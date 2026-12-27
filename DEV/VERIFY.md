@@ -1,5 +1,17 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Entregas de Design, 3D e Agentes integradas; ponte no Windows conferida no ensaio (Arquiteto, canal AiOffice)
+- `npm run desktop:verify` no ramo com as três entregas, saída 0: extensão 54/54, central 185/185, tela 426/426 (40 arquivos), central compilada 1/1, aplicativo 111 de 112 (1 pulado: o teste do arquivo `.bat`, que só roda no Windows). **777 passaram, 0 falhas, 1 pulado.**
+- Aplicativo montado no Linux (`npm run desktop:build`), fora da tela, perfil descartável:
+  - `node scripts/desktop-smoke.mjs linux`, saída 0: central, tela, terminal e ponte.
+  - `ensaio/entregas-app.mjs`: aba Extensão com o estado vindo do aplicativo; quadro de integrações sem prometer MCP; Replay ligado muda os contadores e a lista do topo para o instante reproduzido e volta ao vivo.
+  - `ensaio/codex-app.mjs`, com sessões de Codex **inventadas** em dois perfis: a central listou 3 agentes de Codex com códigos diferentes (duas contas e um subagente ligado a quem o chamou, só para observar); `npm test` e `npx vitest run` saíram na cena com o ícone de testes, `ls -la` com o de terminal, depois a ampulheta com o tempo; o subagente apareceu sentado com o selo SUB; as cotas vieram separadas por perfil; o canal da sessão original respondeu vazio, sem erro.
+- **Ensaio de release** (`workflow_dispatch`, não publica nada):
+  - Na `main` (`3a9b712`): **falhou** no Windows, no passo da ponte ("O AIOffice foi chamado, mas não respondeu a tempo"), sem registro para ler.
+  - No ramo, com a pasta de dados do teste indicada: os quatro trabalhos passaram.
+  - No ramo, com a ponte rodando também com a pasta normal do aplicativo no Windows: os quatro passaram e o Windows imprimiu a ponte funcionando nas duas formas (ligar em segundo plano, janela a pedido, parar, ícone criado).
+  - **Causa da falha na `main`:** o teste misturava a pasta de dados de verdade do sistema com variáveis de ambiente apontando para pastas temporárias, situação que nenhuma pessoa tem. Com a pasta coerente (a de teste ou a normal), passa. A causa exata dentro do aplicativo não foi isolada.
+- **Não conferido:** os plugins e as pontes do Agentes ligados de verdade (ainda não vão no pacote); a gaveta e o painel de cotas ligados aos contratos novos; Codex e Claude de verdade com dois perfis; a ponte num Windows de verdade com Chrome; macOS; as mudanças do 3D no pacote além dos testes automáticos.
 ## 2026-12-27 | AiOffice 3.x | Segundo plano com ícone e ponte da extensão do Chrome (A7, A11) (Arquiteto, canal AiOffice)
 - `npm run desktop:verify` no código final, saída 0: extensão 54/54, central 169/169, tela 411/411, central compilada 1/1, aplicativo 110 de 111 (1 pulado: o teste do arquivo `.bat`, que só roda no Windows). **745 passaram, 0 falhas, 1 pulado.**
 - Aplicativo montado no Linux (`npm run desktop:build`), fora da tela, perfil descartável:

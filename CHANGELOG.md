@@ -30,6 +30,12 @@ All notable changes to AIOffice will be documented in this file.
 - Barra de cima: sinal de ligação com a central, cotas por conta em janela larga. Lista de agentes: barra de andamento por projeto e reordenar arrastando ou pelas setas.
 - Extensão do Chrome no Windows, como na 2.x: abrir o painel liga o AIOffice que estava fechado, em segundo plano, com um ícone ao lado do relógio (Abrir e Parar). O painel ganhou "Ligar em segundo plano", "Abrir AIOffice" (mostra a janela) e "Parar AIOffice". O instalador registra o ajudante só para a extensão oficial; ele é o próprio aplicativo, sem programa à parte, e só fala com este computador. A extensão volta a pedir a permissão de falar com o aplicativo instalado, a mesma que a da 2.x já tinha.
 - Cena mais real: a pessoa senta em cima do móvel, pingue-pongue e videogame com dois jogadores, lavar as mãos, plateia nas partidas e nomes que não se empilham.
+- Replay também nas listas do topo: com o replay ligado, os contadores, os botões das salas e a lista de agentes mostram aquele instante do dia, só para leitura, e voltam ao vivo ao sair.
+- Aba Extensão nas Configurações: estado da ligação com o Chrome informado pelo aplicativo, baixar a extensão, passo a passo de instalação e o que muda para quem vem da 2.x.
+- Aba Ferramentas: quadro "O que cada fonte oferece" (descoberta, mensagens, terminal, histórico, aprovações e cotas de Claude Code, Codex, OMP e Antigravity).
+- Várias contas ao mesmo tempo, como na 2.x: perfis separados de Claude Code e de Codex aparecem cada um com as suas sessões, o seu histórico e a sua cota.
+- Codex na cena, como na 2.x: o comando que está rodando aparece no balão (com o ícone de testes quando é teste) e o subagente vira boneco próprio, com o selo SUB.
+- Agente fixado numa sala fica nela mesmo com a sala automática ligada. Personagem com desenho próprio também senta.
 
 ### Alterado
 
@@ -43,6 +49,8 @@ All notable changes to AIOffice will be documented in this file.
 - Barra de cima na janela mínima do aplicativo (800 px): antes a fila de atenção, a atividade e a ajuda ficavam escondidas atrás da rolagem lateral. Agora, de 761 a 1920 px, todos os botões cabem em Ver e em Montar: os botões de luz vão para o menu ☰ em janela menor, o nome do escritório some quando não cabe e o estado de gravação vira só a bolinha (um erro de gravação continua escrito). Abaixo de 760 px, que só existe no navegador, o menu fica sempre dentro da janela e os últimos botões rolam de lado.
 - Barra de cima com Histórico, Configurações, cotas por conta e contadores novos: nenhum botão fica escondido de 761 a 2560 px de janela, mesmo com todos os contadores cheios. Em janela menor que a padrão, os avisos pequenos ficam no canto do botão.
 - Histórico: sessões de hoje não aparecem mais como "Ontem" à noite.
+- Letreiro com fita neon: as letras ficam legíveis nos estilos Cyberpunk e Fliperama.
+- O teste do aplicativo montado confere a ponte da extensão do Chrome também com a pasta normal do aplicativo no Windows e mostra o registro do aplicativo quando a ponte falha.
 
 ## [v3.0.0] - 2026-12-26
 

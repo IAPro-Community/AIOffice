@@ -1,5 +1,16 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Entregas de Design, 3D e Agentes integradas; ponte no Windows conferida no ensaio (Arquiteto, canal AiOffice)
+- Tudo o que os três donos entregaram até aqui está integrado. Contratos do Agentes para as telas: bloco "Perfis e sessão original" logo abaixo.
+- **Contagem da lista, por script:** 3D 20 `tem`, 1 `parte`, 0 `falta`; Agentes 4, 12, 0; Design 13, 5, 0; Arquiteto 8, 7, 1. **Total: 45 `tem`, 25 `parte`, 1 `falta` de 71.**
+- **O que ainda fecha em código:**
+  - Design: ligar a gaveta ao canal da sessão original (D16, C07, C08), mostrar no painel de cotas a conta de cada agente (D17, C15), oferecer na tela o convite com histórico e ler o histórico no celular (C02).
+  - Agentes: ligar e desligar, a pedido da tela deste computador, os plugins do Claude, a ponte do OMP e os ganchos do Codex e do Antigravity (C05 a C08, C16); recuperar as relações sociais de quem vem da 2.x (C14).
+  - Arquiteto: levar os plugins e as pontes no pacote (C16) e completar a linha de comando (A13).
+- **O que só fecha com conferência de verdade ou aceite do Fernando por escrito:** 9, C01, C03, C12, C13, D01, D06, D18, A3, A4, A7, A11, A12, e a parte de conta real de C02, C05 a C08, C14, C15 e C16.
+- **Decisões do Fernando:** A10 (Maestro instalar sozinho ao ligar ou só a pedido), A16 (instalação pelo código-fonte, Docker e ponte MCP: manter ou tirar).
+- Ensaios novos na pasta do Arquiteto, fora do repositório: `ensaio/entregas-app.mjs <linux-unpacked>` e `ensaio/codex-app.mjs <linux-unpacked>`.
+- Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando num cartão. Em 27/12 ele respondeu no cartão: fechar a lista antes.
 ## 2026-12-27 | AiOffice 3.x | Segundo plano com ícone e ponte da extensão do Chrome (A7, A11) (Arquiteto, canal AiOffice)
 - A7 e A11 têm código na `main` a partir deste bloco. O que falta nas duas é o Windows: o ensaio de release (`workflow_dispatch`, não publica nada) roda o teste do `.bat` e o passo da ponte no pacote do Windows.
 - **Design:** o guia da extensão nas Configurações pode dizer que, no Windows, abrir o painel liga o AIOffice sozinho; no Linux e no macOS o aplicativo precisa estar aberto.

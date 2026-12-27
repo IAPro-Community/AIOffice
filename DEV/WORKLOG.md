@@ -1,5 +1,12 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Entregas de Design, 3D e Agentes integradas; ponte no Windows conferida no ensaio (Arquiteto, canal AiOffice)
+- **Integrado no ramo `entregas`, em cima da `main` (`3a9b712`):** entrega do Design (Replay nas listas do topo, aba Extensão, quadro de integrações), do 3D (agente fixado, neon do letreiro, desenho próprio sentado) e do Agentes (perfis separados de Claude e Codex, comando e subagente do Codex, canal da sessão original, histórico para aparelho pareado). As notas dos três foram juntadas sem perder linhas.
+- **Aplicativo:** a aba Extensão passou a receber do aplicativo o estado da ponte (`chromeHelperState` em `apps/desktop/native-messaging.mjs`, `desktop:get-chrome-extension-state` em `main.mjs` e `preload.cjs`): registrado, não registrado ou sem ponte neste sistema.
+- **Quadro de integrações:** o bloco de Clientes MCP dizia que a 3.x oferecia a ponte MCP; ela não existe na 3.x. Agora diz "Não disponível nesta versão".
+- **Teste do aplicativo montado** (`scripts/desktop-smoke.mjs`, `apps/desktop/bootstrap.cjs`): a pasta de dados do teste pode ser indicada (`AIOFFICE_DESKTOP_TEST_USERDATA`, só para teste) e o teste lê o registro do aplicativo quando a ponte falha. No Windows do ensaio de release a ponte roda uma segunda vez com a pasta normal do aplicativo.
+- **Lista:** linhas 6 e 8 subiram para `tem` (comando e subagente do Codex vistos no aplicativo montado); A16 passou a dizer o que só existia no código-fonte da 2.x (Docker, ponte MCP, linha de comando de demonstração). Caminho pessoal tirado das notas.
+- Sem release, sem etiqueta.
 ## 2026-12-27 | AiOffice 3.x | Segundo plano com ícone e ponte da extensão do Chrome (A7, A11) (Arquiteto, canal AiOffice)
 - **Achado na 2.4.7:** a ponte que liga o aplicativo fechado, o ícone ao lado do relógio e o modo sem janela só existiam no Windows (programa à parte, em Go, registrado pelo instalador). No Linux e no macOS não havia nada disso.
 - **Aplicativo:** `apps/desktop/main.mjs` ganhou `--aioffice-background` (liga sem janela, ícone com Abrir e Parar, fechar a janela não encerra) e `--aioffice-stop` (a cópia ligada encerra). No uso normal nada muda. Em sessão sem tela o ícone não é criado, porque o sistema derruba o aplicativo ao tentar desenhá-lo.
