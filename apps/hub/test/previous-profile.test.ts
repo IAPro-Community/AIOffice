@@ -171,8 +171,8 @@ test('2.x: a central preserva as sementes sociais reproduzíveis e não inventa 
       { provider:'codex', primary:true, bot:false, account:'Codex', root:join(root,'.codex'), dir:root }),
     { name:'outros', available: () => true, poll: () => agents },
   ] });
-  t.after(() => hub.close());
-  const list = (await hub.call('GET','/api/agents')).body.agents;
+  // No Windows a pasta só sai depois de a central fechar: fecha aqui, antes da limpeza registrada no setup.
+  const list = await hub.call('GET','/api/agents').then(r => r.body.agents).finally(() => hub.close());
   const seed = (id: string) => list.find((a: SourceAgent) => a.id === 'id_' + id).appearanceSeed;
   assert.equal(seed('s0'),hash32('.codex:s0'));
   assert.equal(seed('a0'),hash32('omp:s1'));

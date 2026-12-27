@@ -166,6 +166,92 @@ async function bridgeSmoke(normalFolder = false) {
   }
 }
 
+/**
+ * Integrações com as ferramentas no aplicativo montado: os modelos vêm de dentro do pacote, nada é instalado ao
+ * abrir, a ponte do OMP e os ganchos do Antigravity ligam e desligam a pedido e o gancho gravado roda com o
+ * executável do pacote (no Windows, pelo `runner.cmd`). As ferramentas são arquivos de mentira, nunca executados,
+ * e tudo fica na pasta temporária do teste.
+ */
+async function integrationsSmoke() {
+  const resources = target === 'darwin' || target === 'macos' ? join(dirname(app), '..', 'Resources') : join(dirname(app), 'resources');
+  if (!existsSync(join(resources, 'integrations', 'manifest.json'))) throw new Error('Integrations smoke: the packaged app has no integrations folder.');
+  const fake = (name) => {
+    const file = join(tempRoot, windows ? `${name}.cmd` : name);
+    writeFileSync(file, windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+    if (!windows) chmodSync(file, 0o755);
+    return file;
+  };
+  const plain = { ...env, AIOFFICE_DESKTOP_TEST_USERDATA: userData, AIOFFICE_V3_OMP_BIN: fake('omp'), AIOFFICE_V3_AGY: fake('agy') };
+  for (const name of ['AIOFFICE_DESKTOP_SMOKE', 'AIOFFICE_DESKTOP_SMOKE_USERDATA', 'AIOFFICE_DESKTOP_SMOKE_SCREENSHOT', 'AIOFFICE_V3_TALK']) delete plain[name];
+  const base = `http://127.0.0.1:${port}`;
+  const logFile = join(userData, 'aioffice.log');
+  const tail = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').slice(-12_000) : '');
+  const call = async (path, method = 'GET') => {
+    const response = await fetch(base + path, { method, headers: { Origin: base }, signal: AbortSignal.timeout(5000) });
+    return { status: response.status, body: await response.json().catch(() => undefined) };
+  };
+  const launch = (extra) => spawn(app, [...args, ...extra], { cwd: home, env: plain, shell: false, detached: !windows, windowsHide: true, stdio: 'ignore' }).unref();
+  const item = async (id) => (await call('/api/integrations')).body?.items?.find((entry) => entry.id === id);
+  const until = async (check, ms, what) => {
+    const end = Date.now() + ms;
+    let last;
+    while (Date.now() < end) {
+      try { last = await check(); } catch (error) { last = String(error); }
+      if (last === true) return;
+      await sleep(400);
+    }
+    throw new Error(`Integrations smoke: timed out waiting for ${what} (last: ${JSON.stringify(last)}).\n--- aioffice.log ---\n${tail()}`);
+  };
+  const state = (id, wanted) => until(async () => { const entry = await item(id); return entry?.state === wanted || entry; }, 30_000, `${id} to be ${wanted}`);
+  const change = async (id, action) => {
+    const reply = await call(`/api/integrations/${id}/${action}`, 'POST');
+    if (reply.status !== 202) throw new Error(`Integrations smoke: ${action} of ${id} answered ${reply.status} ${JSON.stringify(reply.body)}.\n--- aioffice.log ---\n${tail()}`);
+  };
+  const extension = join(home, '.omp', 'agent', 'extensions', 'aioffice-bridge.ts');
+  const hooks = join(home, '.gemini', 'config', 'hooks.json');
+  launch(['--aioffice-background']);
+  try {
+    await until(async () => (await call('/api/health')).status === 200, 90_000, 'the hub of the background app');
+    // Nada ligado ao abrir: os dois aparecem como "não instalado", com a versão lida dos modelos do pacote.
+    for (const id of ['omp-bridge', 'antigravity-hooks']) {
+      await state(id, 'missing');
+      if (!/^\d+\.\d+\.\d+$/.test((await item(id)).version ?? '')) throw new Error(`Integrations smoke: ${id} has no version from the packaged templates.`);
+    }
+    if (existsSync(extension) || existsSync(hooks)) throw new Error('Integrations smoke: an integration file exists before any request.');
+    await change('omp-bridge', 'install');
+    await state('omp-bridge', 'installed');
+    if (!existsSync(extension)) throw new Error('Integrations smoke: the OMP bridge file was not written.');
+    await change('antigravity-hooks', 'install');
+    await state('antigravity-hooks', 'installed');
+    const command = JSON.parse(readFileSync(hooks, 'utf8')).AiOffice3?.SessionStart?.[0]?.command;
+    if (typeof command !== 'string' || !command.includes(windows ? 'runner.cmd' : app)) throw new Error(`Integrations smoke: unexpected Antigravity hook command: ${command}`);
+    // O gancho como a ferramenta o chama: pela linha gravada, com o evento na entrada. Sempre responde um JSON.
+    const ran = await new Promise((done) => {
+      const hook = spawn(command, { shell: true, cwd: home, env: plain, windowsHide: true, timeout: 30_000 });
+      let out = '', err = '';
+      hook.stdout.on('data', (chunk) => { out += chunk; });
+      hook.stderr.on('data', (chunk) => { err += chunk; });
+      hook.once('error', (error) => done({ code: -1, out, err: String(error) }));
+      hook.once('close', (code) => done({ code, out: out.trim(), err: err.slice(-2000) }));
+      hook.stdin.on('error', () => {});
+      hook.stdin.end(JSON.stringify({ conversationId: 'smoke' }));
+    });
+    if (ran.code !== 0 || ran.out !== '{}') throw new Error(`Integrations smoke: the installed hook did not run (${JSON.stringify(ran)}).`);
+    for (const id of ['omp-bridge', 'antigravity-hooks']) {
+      await change(id, 'remove');
+      await state(id, 'missing');
+    }
+    if (existsSync(extension) || existsSync(hooks)) throw new Error('Integrations smoke: removing left an integration file behind.');
+    return 'nothing installed at start; OMP bridge and Antigravity hooks installed on request, the installed hook ran with the packaged executable, and both were removed';
+  } finally {
+    // Nada fica rodando, com ou sem falha.
+    try {
+      launch(['--aioffice-stop']);
+      await until(async () => { try { await call('/api/health'); return false; } catch { return true; } }, 30_000, 'the app to stop');
+    } catch { /* já parado */ }
+  }
+}
+
 const app = executable();
 if (!app) throw new Error(`Unpacked AIOffice executable not found for ${target} under ${root}.`);
 // Tudo numa pasta temporária: o teste nunca toca nos dados de um AIOffice instalado nesta máquina.
@@ -238,6 +324,8 @@ const bridge = await bridgeSmoke();
 // Terceira parte, só na máquina descartável da montagem no Windows: a mesma ponte com a pasta normal do aplicativo.
 // Nunca roda no computador de uma pessoa, porque usaria a pasta de dados de verdade dela.
 const bridgeNormal = windows && process.env.GITHUB_ACTIONS === 'true' && process.env.APPDATA ? await bridgeSmoke(true) : undefined;
+// Quarta parte: as integrações com as ferramentas, a pedido, com os modelos de dentro do pacote.
+const integrations = await integrationsSmoke();
 
 const features = /Desktop smoke passed:.* features (\[[^\]]*\])/.exec(log)?.[1] ?? '[]';
 const terminal = JSON.parse(features).includes('pty');
@@ -251,4 +339,5 @@ if (!terminal) {
 }
 console.log(`Packaged ${target} app started its local hub and loaded the screen successfully. Terminal module: ${terminal ? 'working' : 'not working'}.`);
 console.log(`Chrome bridge in the packaged ${target} app: ${bridge}.`);
+console.log(`Integrations in the packaged ${target} app: ${integrations}.`);
 if (bridgeNormal) console.log(`Chrome bridge with the app's normal data folder: ${bridgeNormal}.`);
