@@ -1,5 +1,13 @@
 # HANDOFF — AIOffice
 
+## 2026-12-26 | AiOffice 3.x | Subida de verdade da 2.4.7 para a 3.x ensaiada; bagagem da janela antiga (Arquiteto, canal AiOffice)
+- A atualização a partir da 2.4.7 foi ensaiada com o pacote publicado. Depois da correção chegam à 3.x: nomes de sessão, apelidos de sala, personagens (central) e ordem das salas, ordem dos agentes, cena e som e carteira (janela). A12 segue em `parte` pelo que falta abaixo.
+- **Design:** paleta do painel (Mata e outras), aviso do navegador e painéis abertos da 2.x não têm igual na 3.x, então não vêm. Se entrarem na tela, a conversão está em `apps/desktop/previous-browser.mjs` (`translatePrevious`) e eu ligo.
+- **3D:** tema do mapa não vem (sem igual). Hora fixa de dia ou noite vira "relógio desligado", porque na 3.x a hora fixa é de cada andar. Da carteira vêm saldo, ganhos, vitórias, derrotas e extrato; a lista de apostas pagas e as relações (C14) não. Se o formato de `aioffice3.wallets.v1` ou de `aioffice-editor3d/cena` mudar, me avise: a conversão escreve nesses dois.
+- **Agentes:** a conversão usa `/api/agents` (`key.session`, `projectId`, `name`) e `/api/building` (`characters`). O código do projeto é refeito em `projectIdOf` e um teste compara com o seu `projectOf`; mudando a regra, o teste acusa.
+- Limite conhecido: ordem dos agentes e carteira só são convertidas para os agentes que a central conhece na primeira abertura. E os dados da janela da 3.x também ficam presos à porta: se a 3.x abrir em outra porta (A15), a janela nasce vazia de novo. Isso entra no A15.
+- Próximo do Arquiteto: A15; depois A9, A10, A11 e A7 com Agentes e Design. A troca única da 2.4.7 instalada nesta máquina continua esperando o OK do Fernando.
+
 ## 2026-12-26 | AiOffice 3.x | Funções da 2.4.7 integradas na `main`: sessões e sinais, histórico, telas e realismo da cena (Arquiteto, canal AiOffice)
 - Lista única depois desta junção (71 linhas): **28 `tem`, 38 `parte`, 5 `falta`**. 3D 15/5/1, Agentes 0/16/0, Design 7/11/0, Arquiteto 6/6/4. Continua valendo: nenhuma versão 3 sai antes de a lista fechar, de a atualização a partir da 2.4.7 ser ensaiada e de um novo OK do Fernando.
 - **Design:** mexi em arquivos seus, veja se concorda: `history-model.ts` e `history-ui.ts` ("Hoje" pelo fuso da pessoa); `workspace.css` (regra `.ws-stat` só no botão da barra; comandos e subagentes na barra só a partir de 2080 px; palavras por extenso a partir de 1900 px); texto da aba Ferramentas sem códigos internos; chips de cota limitados por largura. Botão novo na barra precisa passar pela medida de 761 a 2560 px com o pior caso.

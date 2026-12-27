@@ -49,6 +49,7 @@ module.exports = {
     'apps/desktop/preload.cjs',
     'apps/desktop/hub-service.mjs',
     'apps/desktop/paths.mjs',
+    'apps/desktop/previous-browser.mjs',
     'apps/desktop/security.mjs',
     'apps/desktop/settings.mjs',
     'apps/desktop/cli.mjs',

@@ -1,10 +1,11 @@
 // Aplicativo de computador do AIOffice: liga a central local (apps/hub) num processo auxiliar,
 // abre a tela (apps/office) numa janela e cuida das atualizações. Só fala com 127.0.0.1.
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell, utilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, pickHubPort } from './paths.mjs';
+import { CARRY_PAGE, carryMarkerFile, previousPorts, readResult, readScript, translatePrevious, writeScript } from './previous-browser.mjs';
 import { externalUrl, isAllowedAppNavigation, validateDesktopRequest } from './security.mjs';
 import { effectiveFeatures, featureEnvironment, featureQuestion, FEATURE_NAMES, readFeatures, settingsFile, writeFeatures } from './settings.mjs';
 import { detectLinuxInstall } from './linux-install.mjs';
@@ -15,6 +16,7 @@ const SITE_URL = 'https://github.com/IAPro-Community/AIOffice';
 const START_TIMEOUT_MS = 60_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const CARRY_TIMEOUT_MS = 8_000;
 const SMOKE = process.env.AIOFFICE_DESKTOP_SMOKE === '1';
 // Teste automático com captura de tela: desenha fora da tela, sem abrir janela no computador de ninguém.
 const SMOKE_SHOT = SMOKE && isAbsolute(process.env.AIOFFICE_DESKTOP_SMOKE_SCREENSHOT || '') ? process.env.AIOFFICE_DESKTOP_SMOKE_SCREENSHOT : undefined;
@@ -169,6 +171,77 @@ function showStartupError(error) {
     if (response === 0) openLogsFolder();
     app.quit();
   });
+}
+
+async function hubJson(path) {
+  try {
+    const response = await fetch(`${hubUrl}${path}`, { signal: AbortSignal.timeout(2500) });
+    return response.ok ? await response.json() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Primeira abertura depois de vir da 2.x: traz o que a janela antiga guardava (ordem das salas e dos agentes,
+ * jeito da cena, sons e carteiras). A 2.x abria a tela em outro endereço, então a 3.x não enxergava nada disso.
+ * Uma janela escondida abre uma página em branco, respondida aqui mesmo, no endereço antigo e depois no novo:
+ * lê de um, grava no outro só o que ainda está vazio. Nada da 2.x é alterado e nenhuma porta é aberta.
+ * Devolve a função que fecha a janela escondida; ela só pode ser chamada depois que a janela principal existir.
+ */
+async function carryPreviousBrowser() {
+  const userData = app.getPath('userData');
+  const marker = carryMarkerFile(userData);
+  if (SMOKE || existsSync(marker) || !existsSync(join(userData, 'habblaud'))) return () => undefined;
+  let envText = '';
+  try { envText = readFileSync(join(userData, '.env'), 'utf8'); } catch { /* a 2.x só cria esse arquivo quando alguém muda uma opção */ }
+  const ports = previousPorts(envText, Number(new URL(hubUrl).port));
+  if (!ports.length) return () => undefined;
+  const store = session.defaultSession;
+  const blank = '<!doctype html><meta charset="utf-8"><title>AIOffice</title>';
+  store.protocol.handle('http', (request) => {
+    const url = new URL(request.url);
+    if (url.hostname === HUB_HOST && url.pathname === CARRY_PAGE) return new Response(blank, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return net.fetch(request, { bypassCustomProtocolHandlers: true });
+  });
+  const window = new BrowserWindow({
+    show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const close = () => { if (!window.isDestroyed()) window.destroy(); };
+  const work = async () => {
+    let previous = {};
+    let from;
+    for (const port of ports) {
+      await window.loadURL(`http://${HUB_HOST}:${port}${CARRY_PAGE}`);
+      previous = readResult(await window.webContents.executeJavaScript(readScript()));
+      if (Object.keys(previous).length) { from = port; break; }
+    }
+    let written = [];
+    if (from !== undefined) {
+      const [agents, building] = await Promise.all([hubJson('/api/agents'), hubJson('/api/building')]);
+      const values = translatePrevious(previous, { agents: agents?.agents, characters: building?.doc?.characters });
+      if (Object.keys(values).length) {
+        await window.loadURL(`${hubUrl}${CARRY_PAGE}`);
+        written = JSON.parse(await window.webContents.executeJavaScript(writeScript(values)));
+      }
+    }
+    mkdirSync(dirname(marker), { recursive: true, mode: 0o700 });
+    writeFileSync(marker, `${JSON.stringify({ at: new Date().toISOString(), found: Object.keys(previous), written }, null, 2)}\n`, { mode: 0o600 });
+    writeLog('info', `Bagagem da janela da 2.x: ${Object.keys(previous).length} item(ns) encontrado(s), ${written.length} trazido(s).`);
+  };
+  let timer;
+  try {
+    await Promise.race([work(), new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('demorou demais')), CARRY_TIMEOUT_MS); })]);
+  } catch (error) {
+    // Sem aviso gravado: tenta de novo na próxima abertura. O aplicativo abre do mesmo jeito.
+    writeLog('warn', `Não deu para trazer agora o que a janela da 2.x guardava: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    clearTimeout(timer);
+    try { store.protocol.unhandle('http'); } catch { /* já estava solto */ }
+  }
+  return close;
 }
 
 function installWindowGuards(window) {
@@ -505,7 +578,10 @@ if (!hasSingleInstance) {
     installApplicationMenu();
     setupIpc();
     await startHub();
+    const closeCarry = await carryPreviousBrowser().catch(() => () => undefined);
     createMainWindow();
+    // Só agora: fechar a única janela aberta encerraria o aplicativo.
+    closeCarry();
     const linuxInstall = process.platform === 'linux' && app.isPackaged ? detectLinuxInstall() : undefined;
     if (linuxInstall) writeLog('info', `Linux install kind: ${linuxInstall.kind}${linuxInstall.reason ? ` (${linuxInstall.reason})` : ''}.`);
     updater = createUpdater({

@@ -81,7 +81,7 @@ Para o ensaio de A4 e D06, preparar **uma única cópia de teste da 2.4.7** com 
 | Design, Arquiteto e Agentes | A ordem das salas e dos agentes fica no armazenamento da tela antiga, chaves `habblaud.rooms.order` e `habblaud.tabs.order` em `ui/roomorder.ts` e `ui/agentorder.ts` | Confirmar a ordem na tela mesmo se a porta mudar. Copiar só a pasta de dados da central deixa essa parte de fora |
 | Agentes, Design e 3D, C09, C10, D09 a D11 | `stats/` e `timeline/` ficam na pasta da central antiga. O histórico de conversas depende das fontes de cada provedor | Comparar o resumo e a reprodução do dia de exemplo. Conferir em separado a busca de uma sessão encerrada |
 
-A12 permanece parcial. Teste local com perfil de exemplo escrito pela 2.4.7 em 26/12 confirmou nomes, apelido do projeto e personagens em prédio novo, sem regravar a origem. O rascunho não substitui andares ou prédio existentes. Em caso de dúvida sobre o dono, o dado antigo fica só na origem. Falta o ensaio conjunto da atualização com preferências e ordem da tela.
+A12 permanece parcial. Teste local com perfil de exemplo escrito pela 2.4.7 em 26/12 confirmou nomes, apelido do projeto e personagens em prédio novo, sem regravar a origem. O rascunho não substitui andares ou prédio existentes. Em caso de dúvida sobre o dono, o dado antigo fica só na origem. Ensaio da atualização feito pelo Arquiteto em 26/12 com a 2.4.7 publicada, em perfil descartável: ordem das salas e dos agentes, cena e som e carteira passaram a chegar na primeira abertura (ver A12). Paleta do painel, tema do mapa e relações não têm igual na 3.x e não vêm.
 
 ## Telas, listas e avisos (dono: Design, com o Arquiteto)
 Atualizado em 26/12/2026 após entrega e conferência no navegador do bloco 4 de telas (D01 status da central + chips por conta no topo, D02 barra de andamento por projeto + arrastar para reordenar, D05/D13 controles ao vivo de Sons, Aparência e 11 Cenários de época embutidos em Configurações, e ajuste de D14 para o placar geral de jogos; **7 `tem`, 11 `parte`, 0 `falta`**). Conferido em `http://127.0.0.1:4882` com a central compilada e build da tela em 1906 px, 1360 px, 800 px e 390 px.
@@ -114,7 +114,7 @@ Atualizado em 26/12/2026 após entrega e conferência no navegador do bloco 4 de
 4. **Verificação conjunta na tela (sem pular etapas):** D18 e aceite lado a lado com a 2.4.7 no pacote instalado.
 
 ## Aplicativo, instalação e atualização (dono: Arquiteto)
-Lista por leitura do código em 26/12/2026 (`v2:apps/office-desktop` contra `apps/desktop` na `main`). Conferidas na tela ou em pacote de verdade: A4 (troca de pasta com dois pacotes, em pasta temporária) e A6 (aplicativo empacotado). A3 sem a janela de senha de verdade. Nenhuma foi comparada lado a lado com a 2.4.7 aberta, e nenhuma atualização de verdade a partir da 2.4.7 foi feita.
+Lista por leitura do código em 26/12/2026 (`v2:apps/office-desktop` contra `apps/desktop` na `main`). Conferidas na tela ou em pacote de verdade: A4 (troca de pasta com dois pacotes, em pasta temporária) e A6 (aplicativo empacotado). A3 sem a janela de senha de verdade. Em 26/12 a subida a partir da 2.4.7 publicada foi ensaiada duas vezes em perfil descartável (A12), com a troca de pasta feita à mão, como a troca única faria. Nenhuma linha foi comparada lado a lado com a 2.4.7 aberta.
 A `v3.0.0` foi retirada do ar em 26/12/2026 por ordem do Fernando; a versão pública voltou a ser a 2.4.7.
 
 | # | Função na 2.4.7 | 3.x | O que há hoje e o que falta | Depende de |
@@ -130,15 +130,15 @@ A `v3.0.0` foi retirada do ar em 26/12/2026 por ordem do Fernando; a versão pú
 | A9 | Instalar e atualizar as ferramentas (Codex CLI, Claude Code, oh-my-pi), com Atualizar, Cancelar e Abrir login | falta | A 3.x só reaproveita o que a 2.x já baixou; não instala, não atualiza, não abre login | Arquiteto (aplicativo), Agentes (central), Design (tela) |
 | A10 | Orquestrador-Maestro: verificar no NPM e atualizar | falta | | Arquiteto, Agentes |
 | A11 | Extensão do Chrome com guia de instalação nas Configurações e ponte com o aplicativo (abrir, parar, mensagem a agente, terminal) | parte | A extensão existe e fala com a central ligada. Não há ponte que abra o aplicativo fechado; guia nas Configurações a confirmar | Arquiteto, Design |
-| A12 | Dados de quem atualiza | parte | A 3.x grava em pasta própria e reaproveita as ferramentas baixadas; os dados da 2.x ficam intactos. Na pasta de desenvolvimento já lê nomes de sessões, apelidos de projetos, personagens de prédio novo e dias antigos. Faltam preferências, ordem das salas e validação no pacote | Arquiteto, Agentes, 3D |
+| A12 | Dados de quem atualiza | parte | A 3.x grava em pasta própria e reaproveita as ferramentas baixadas; os dados da 2.x ficam intactos. Na pasta de desenvolvimento já lê nomes de sessões, apelidos de projetos, personagens de prédio novo e dias antigos. Conferido no aplicativo empacotado, subindo da 2.4.7 publicada num perfil descartável: nomes de sessão, apelido de sala e personagem chegam pela central; ordem das salas, ordem dos agentes, cena e som e carteira chegam pela bagagem da janela antiga, uma vez só (`apps/desktop/previous-browser.mjs`); arquivos da 2.x iguais antes e depois. Não vêm, por não haver igual: paleta do painel, tema do mapa, aviso do navegador, apostas pagas e relações. Faltam: Windows, macOS e AppImage, a 2.x na porta padrão 4747 e os dados da janela quando a porta da 3.x muda (A15) | Arquiteto, Agentes, 3D |
 | A13 | Linha de comando | parte | `aioffice status`, `agents`, `quotas`, `send`. A da 2.x fazia mais (Maestro, instalação de ganchos) | Arquiteto, Agentes |
 | A14 | Uma janela só: abrir de novo traz a que já existe | tem | | |
 | A15 | Porta ocupada por uma central antiga do próprio AIOffice: encerra com segurança e reaproveita | parte | A 3.x escolhe outra porta livre; não encerra a antiga | Arquiteto |
 | A16 | Instalação pelo código-fonte com atualização própria (git) e por Docker | falta | A confirmar se alguém usa; se não, pedir ao Fernando para tirar da lista | Fernando |
 
 ### Ordem do Arquiteto
-1. A3 e A4: feitos na `main`, em "parte" até o ensaio conjunto de atualização (com A12 e D06) numa cópia descartável.
+1. A3 e A4: feitos na `main`. O ensaio da subida a partir da 2.4.7 numa cópia descartável foi feito (A12). Seguem em "parte" pela janela de senha de verdade (A3) e por release real com reabertura sozinha (A4).
 2. Integrar na `main` o que os outros donos entregarem, um PR por bloco, com as verificações verdes. Já na `main` (`3bc21f2`): bloco 1 da cena, cenários e sons, personagens e jokenpô (3D); operação do dia (Design); validade do acesso temporário (Agentes). Integrado em seguida, num PR só (bloco "Funções da 2.4.7", ver `DEV/VERIFY.md`): sessões e sinais, histórico e identidade da 2.x na primeira abertura (Agentes); Histórico, Meu dia, Replay, Configurações com 5 abas e bloco 4 de telas (Design); reações aos sinais, sentar, jogos, lavar as mãos, plateia e nomes sem empilhar (3D). Na fila: o que cada dono fechar depois disso.
 3. A6: feito na `main` em `9b1df99`. Falta A15.
 4. A9, A10, A11 e A7 com o Agentes e o Design.
-5. A12 e A13 depois que as outras seções disserem que dado existe para levar.
+5. A12: bagagem da janela antiga feita; falta o que a linha lista. A13 em seguida.
