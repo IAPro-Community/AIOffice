@@ -28,6 +28,7 @@ All notable changes to AIOffice will be documented in this file.
 - Quem vem da 2.x: na primeira abertura a 3.x lê nomes de sessões, apelidos de projetos e personagens da versão anterior, sem alterar os dados dela.
 - Configurações num lugar só (botão ⚙), com as abas Geral, Cena, Extensão, Ferramentas e Sobre; sons, aparência e cenários mudam na hora. A aba Sobre mostra o mesmo bloco do número da versão, e a aba Geral tem o atalho para o acesso pelo celular.
 - Barra de cima: sinal de ligação com a central, cotas por conta em janela larga. Lista de agentes: barra de andamento por projeto e reordenar arrastando ou pelas setas.
+- Extensão do Chrome no Windows, como na 2.x: abrir o painel liga o AIOffice que estava fechado, em segundo plano, com um ícone ao lado do relógio (Abrir e Parar). O painel ganhou "Ligar em segundo plano", "Abrir AIOffice" (mostra a janela) e "Parar AIOffice". O instalador registra o ajudante só para a extensão oficial; ele é o próprio aplicativo, sem programa à parte, e só fala com este computador. A extensão volta a pedir a permissão de falar com o aplicativo instalado, a mesma que a da 2.x já tinha.
 - Cena mais real: a pessoa senta em cima do móvel, pingue-pongue e videogame com dois jogadores, lavar as mãos, plateia nas partidas e nomes que não se empilham.
 
 ### Alterado

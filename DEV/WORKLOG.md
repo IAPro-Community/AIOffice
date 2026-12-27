@@ -1,5 +1,14 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Segundo plano com ícone e ponte da extensão do Chrome (A7, A11) (Arquiteto, canal AiOffice)
+- **Achado na 2.4.7:** a ponte que liga o aplicativo fechado, o ícone ao lado do relógio e o modo sem janela só existiam no Windows (programa à parte, em Go, registrado pelo instalador). No Linux e no macOS não havia nada disso.
+- **Aplicativo:** `apps/desktop/main.mjs` ganhou `--aioffice-background` (liga sem janela, ícone com Abrir e Parar, fechar a janela não encerra) e `--aioffice-stop` (a cópia ligada encerra). No uso normal nada muda. Em sessão sem tela o ícone não é criado, porque o sistema derruba o aplicativo ao tentar desenhá-lo.
+- **Ajudante:** `apps/desktop/native-messaging.mjs` (regras, sem Electron) e `native-host.mjs` (entrada). É o próprio aplicativo em modo Node, sem programa à parte e sem dependência nova. Aceita só a extensão oficial, só fala com 127.0.0.1, três pedidos (ligar, abrir, parar), uma resposta final por pedido. Se a cópia anterior ainda estava terminando, chama o aplicativo uma segunda vez depois de 8 segundos.
+- **Instalador do Windows:** `installer.nsh` registra o ajudante para o Chrome (`aioffice-native-host.bat` + manifesto) e apaga o programa da 2.x; `electron-builder.config.cjs` leva os arquivos para fora do pacote compactado.
+- **Extensão:** permissão `nativeMessaging` de volta (a 2.x já tinha). O ajudante só é chamado ao abrir o painel ou por clique, nunca pela sincronização nem pelo alarme. Painel: "Ligar em segundo plano", "Abrir AIOffice" (janela) e "Parar AIOffice". Sem ajudante (Linux, macOS), tudo como antes.
+- **Teste do aplicativo montado** (`scripts/desktop-smoke.mjs`): novo passo da ponte, que roda também nos pacotes do ensaio de release (Windows e Linux), sem mudar o arquivo do fluxo.
+- `DEV/SPECS/PARIDADE.md`: A7 saiu de `falta` para `parte`; A11 segue `parte` com o que falta escrito. Sem release, sem etiqueta.
+
 ## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
 - Os 19 arquivos do 3D em `apps/office/src/editor/` entraram como ele entregou, conferidos um a um contra a `main` (só acréscimos). A seção do 3D em `DEV/SPECS/PARIDADE.md` e os blocos dele abaixo vieram junto.
 - **Gancho da barra (feito na integração):** `app/contracts.ts` ganhou `ReplayInfo` e `setAgents(agents, how?)`; `app/history-ui.ts` manda `{ replay, at, speed, playing }` a cada quadro, ao pausar, ao tocar, ao trocar a velocidade e no fim do dia (`sendReplayFrame`); `app/workspace-ui.ts` e `main.ts` repassam.

@@ -1,5 +1,7 @@
 // Fundo da extensão: lê a central do AIOffice 3 neste computador, guarda o feed e mostra as notificações.
-// Não há mais componente nativo: a conversa é por HTTP com 127.0.0.1, e só com o AIOffice.
+// A conversa é por HTTP com 127.0.0.1, e só com o AIOffice. O ajudante do aplicativo (mensagens nativas do
+// Chrome, como na 2.x) serve só para ligar o AIOffice fechado, abrir a janela dele e pará-lo; onde ele não
+// está instalado, o painel segue igual e pede para abrir o aplicativo.
 import {
   ACTIVITY_LABELS,
   normalizePreferences,
@@ -28,6 +30,10 @@ const RELOAD_MARK = 'aiofficeReloadedFor';
 const NOTIFICATION_ICON = 'icon-128.png';
 const SCAN_EVERY_MS = 15_000;
 const SAVE_CLOCK_EVERY_MS = 30_000;
+/** Ajudante instalado junto do aplicativo (hoje, pelo instalador do Windows). */
+const HOST_NAME = 'com.iapro.aioffice';
+const HOST_START_TIMEOUT_MS = 90_000;
+const HOST_QUICK_TIMEOUT_MS = 20_000;
 const GAP_MESSAGE = 'O painel ficou um tempo sem ler o AIOffice e parte do histórico não aparece aqui. Os eventos mais recentes foram recuperados; o histórico completo está na tela do AIOffice.';
 
 let state = { state: 'starting', message: 'Procurando o AIOffice neste computador…' };
@@ -45,6 +51,10 @@ let lastScanAt = 0;
 let lastClockSaveAt = 0;
 let initPromise = null;
 let syncInFlight = null;
+/** `available`, `missing` ou `unknown`: se este computador tem o ajudante que liga e para o aplicativo. */
+let hostState = 'unknown';
+let hostInFlight = null;
+let hostRequest = 0;
 
 const hubFetch = (...args) => fetch(...args);
 
@@ -64,7 +74,9 @@ async function load() {
     'aiofficeLastSyncAt',
     'aiofficePort',
     'aiofficeLastPort',
+    'aiofficeHost',
   ]);
+  if (stored.aiofficeHost === 'available' || stored.aiofficeHost === 'missing') hostState = stored.aiofficeHost;
   // Este fundo é o da versão nova: o painel pode voltar a pedir a troca se um dia encontrar um fundo antigo.
   await chrome.storage.local.remove(RELOAD_MARK);
   userPort = chosenPort(stored.aiofficePort);
@@ -101,7 +113,7 @@ function notifyViews(message) {
 }
 
 function getSnapshot() {
-  return { build: BUILD, state, feed, notices: [], snapshot: officeSnapshot, port: activePort, userPort: userPort ?? null };
+  return { build: BUILD, state, feed, notices: [], snapshot: officeSnapshot, port: activePort, userPort: userPort ?? null, host: hostState };
 }
 
 async function readPreferences() {
@@ -228,6 +240,8 @@ async function syncNow() {
 /** Uma leitura por vez: quem pedir no meio espera a que já está em curso. */
 async function sync() {
   await initialize();
+  // O ajudante está ligando ou parando o aplicativo: o estado na tela é o que ele informa, até terminar.
+  if (hostInFlight) return getSnapshot();
   syncInFlight ??= syncNow()
     .catch(() => setState({ state: 'error', port: activePort, message: 'Não foi possível ler o AIOffice. O painel tenta de novo sozinho.', errorCode: 'hub-error' }))
     .finally(() => { syncInFlight = null; });
@@ -265,17 +279,136 @@ async function openOffice() {
   return { ok: true };
 }
 
+async function setHostState(next) {
+  if (hostState === next) return;
+  hostState = next;
+  await chrome.storage.local.set({ aiofficeHost: next });
+  notifyViews({ type: 'host', host: next });
+}
+
+/**
+ * Um pedido ao ajudante do aplicativo. Devolve a última resposta dele, ou `{ missing: true }` quando este
+ * computador não tem o ajudante (Linux, macOS, ou aplicativo não instalado pelo instalador).
+ */
+function askHost(action, { startIfStopped, timeoutMs = HOST_QUICK_TIMEOUT_MS, onProgress } = {}) {
+  return new Promise((resolve) => {
+    let port;
+    let done = false;
+    let timer;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { port?.disconnect(); } catch { /* já desligado */ }
+      resolve(result);
+    };
+    try {
+      if (typeof chrome.runtime.connectNative !== 'function') return finish({ missing: true });
+      port = chrome.runtime.connectNative(HOST_NAME);
+    } catch {
+      return finish({ missing: true });
+    }
+    hostRequest += 1;
+    const id = `painel-${Date.now()}-${hostRequest}`;
+    port.onMessage.addListener((message) => {
+      if (!message || message.v !== 1 || message.type !== 'status' || (message.id && message.id !== id)) return;
+      if (message.final === true) finish({ state: message.state, port: message.port, message: typeof message.message === 'string' ? message.message.slice(0, 300) : undefined });
+      else onProgress?.(typeof message.message === 'string' ? message.message.slice(0, 300) : undefined);
+    });
+    port.onDisconnect.addListener(() => {
+      const reason = chrome.runtime.lastError?.message || '';
+      // Qualquer desligamento antes da resposta final quer dizer que o ajudante não serve neste computador.
+      finish({ missing: true, reason });
+    });
+    timer = setTimeout(() => finish({ state: 'error', message: 'O AIOffice demorou demais para responder.' }), timeoutMs);
+    try {
+      port.postMessage({ v: 1, id, action, ...(typeof startIfStopped === 'boolean' ? { startIfStopped } : {}) });
+    } catch {
+      finish({ missing: true });
+    }
+  });
+}
+
+/** Um pedido por vez ao ajudante; enquanto ele trabalha, a leitura periódica não mexe no estado da tela. */
+async function withHost(work) {
+  if (hostInFlight) return hostInFlight;
+  hostInFlight = (async () => {
+    try {
+      return await work();
+    } finally {
+      hostInFlight = null;
+    }
+  })();
+  return hostInFlight;
+}
+
+async function hostResult(result) {
+  await setHostState(result.missing ? 'missing' : 'available');
+  if (!result.missing && Number.isInteger(result.port) && userPort === undefined) await usePort(result.port);
+  return result;
+}
+
+/** O painel abriu ou a pessoa pediu para conectar: com o aplicativo fechado, liga em segundo plano (como na 2.x). */
+async function connect(startIfStopped) {
+  const snapshot = await sync();
+  if (startIfStopped !== true) return snapshot;
+  const closed = state.errorCode === 'app-closed';
+  if (!closed && state.state !== 'ready') return snapshot;
+  await withHost(async () => {
+    const result = await hostResult(await askHost('connect', {
+      startIfStopped: closed,
+      timeoutMs: closed ? HOST_START_TIMEOUT_MS : HOST_QUICK_TIMEOUT_MS,
+      onProgress: (message) => setState({ state: 'starting', port: activePort, message: message || 'Ligando o AIOffice em segundo plano…' }),
+    }));
+    if (!result.missing && result.state === 'error' && closed) {
+      setState({ state: 'error', port: activePort, message: result.message || 'Não foi possível ligar o AIOffice.', errorCode: 'app-start-failed' });
+    }
+    return result;
+  });
+  lastScanAt = 0;
+  return state.errorCode === 'app-start-failed' ? getSnapshot() : sync();
+}
+
+/** Abre a janela do aplicativo (ligando-o se estiver fechado); sem ajudante, abre a tela numa aba do Chrome. */
+async function openApp() {
+  if (hostState !== 'missing') {
+    const closed = state.state !== 'ready';
+    const result = await withHost(async () => hostResult(await askHost('open', {
+      timeoutMs: closed ? HOST_START_TIMEOUT_MS : HOST_QUICK_TIMEOUT_MS,
+      onProgress: (message) => { if (closed) setState({ state: 'starting', port: activePort, message: message || 'Abrindo o AIOffice…' }); },
+    })));
+    if (!result.missing) {
+      lastScanAt = 0;
+      void sync().catch(() => {});
+      return result.state === 'ready' ? { ok: true, window: true } : { ok: false, error: result.message || 'Não foi possível abrir o AIOffice.' };
+    }
+  }
+  if (state.state !== 'ready') return { ok: false, error: 'Abra o aplicativo AIOffice neste computador primeiro.' };
+  return openOffice();
+}
+
+async function stopApp() {
+  if (hostState === 'missing') return { ok: false, error: 'Neste computador, feche o AIOffice pelo próprio aplicativo.' };
+  const result = await withHost(async () => hostResult(await askHost('stop')));
+  if (result.missing) return { ok: false, error: 'Neste computador, feche o AIOffice pelo próprio aplicativo.' };
+  lastScanAt = 0;
+  await sync().catch(() => {});
+  return result.state === 'stopped' ? { ok: true } : { ok: false, error: result.message || 'O AIOffice não parou.' };
+}
+
 async function handleMessage(message) {
   await initialize();
   switch (message?.type) {
     case 'connect':
+      return connect(message.startIfStopped);
     case 'sync':
       return sync();
     case 'getState':
       return getSnapshot();
     case 'open':
-      if (state.state !== 'ready') return { ok: false, error: 'Abra o aplicativo AIOffice neste computador primeiro.' };
-      return openOffice();
+      return openApp();
+    case 'stop':
+      return stopApp();
     case 'terminalOpen':
       try {
         return { ok: true, ...(await openTerminal(client(), message.agentId)) };

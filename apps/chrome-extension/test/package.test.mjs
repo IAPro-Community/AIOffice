@@ -41,10 +41,10 @@ function readZip(zip) {
 test('extensão confere: manifesto, permissões, identidade da 2.x e sintonia com a central', async () => {
   const result = await validateExtension();
   assert.equal(result.extensionId, OFFICIAL_EXTENSION_ID);
-  assert.equal(result.permissions, 4);
+  assert.equal(result.permissions, 5);
   const manifest = JSON.parse(await readFile(path.join(extensionDir, 'manifest.json'), 'utf8'));
   assert.equal(extensionIdFromKey(manifest.key), 'kcapmchomgbpjgdfdijhlnnjehmhdfdc', 'mesma identidade da extensão 2.x: as preferências do usuário continuam');
-  assert.equal(manifest.permissions.includes('nativeMessaging'), false, 'a 3.x não instala componente no computador');
+  assert.equal(manifest.permissions.includes('nativeMessaging'), true, 'como na 2.x: o painel liga, abre e para o aplicativo pelo ajudante dele');
   assert.notEqual(extensionIdFromKey('AAAA'), OFFICIAL_EXTENSION_ID);
 });
 

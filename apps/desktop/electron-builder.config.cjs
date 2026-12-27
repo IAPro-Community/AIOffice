@@ -67,6 +67,9 @@ module.exports = {
     // O que o processo auxiliar importa precisa estar no disco ao lado dele.
     'apps/desktop/port-memory.mjs',
     'apps/desktop/paths.mjs',
+    // Ajudante da extensão do Chrome: roda fora do aplicativo, com o executável em modo Node.
+    'apps/desktop/native-host.mjs',
+    'apps/desktop/native-messaging.mjs',
     // Terminal interativo: a central carrega estas três peças do disco, e a node-pty traz um binário.
     'node_modules/node-pty/**/*',
     'node_modules/@xterm/headless/**/*',
@@ -82,6 +85,8 @@ module.exports = {
     'apps/desktop/hub-service.mjs',
     'apps/desktop/paths.mjs',
     'apps/desktop/port-memory.mjs',
+    'apps/desktop/native-host.mjs',
+    'apps/desktop/native-messaging.mjs',
     'apps/desktop/previous-browser.mjs',
     'apps/desktop/provider-tools.mjs',
     'apps/desktop/provider-login.mjs',
@@ -139,6 +144,8 @@ module.exports = {
     target: [{ target: 'nsis', arch: ['x64'] }],
     artifactName: 'AIOffice-Setup.exe',
     icon: windowsIcon,
+    // O Chrome chama este arquivo quando o painel da extensão pede para ligar, abrir ou parar o AIOffice.
+    extraResources: [{ from: 'apps/desktop/aioffice-native-host.bat', to: 'aioffice-native-host.bat' }],
     ...(windowsPublisher ? { publisherName: [windowsPublisher] } : {}),
   },
   nsis: {

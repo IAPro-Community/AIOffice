@@ -1,5 +1,13 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Segundo plano com ícone e ponte da extensão do Chrome (A7, A11) (Arquiteto, canal AiOffice)
+- A7 e A11 têm código na `main` a partir deste bloco. O que falta nas duas é o Windows: o ensaio de release (`workflow_dispatch`, não publica nada) roda o teste do `.bat` e o passo da ponte no pacote do Windows.
+- **Design:** o guia da extensão nas Configurações pode dizer que, no Windows, abrir o painel liga o AIOffice sozinho; no Linux e no macOS o aplicativo precisa estar aberto.
+- **Contrato do ajudante** (`apps/desktop/native-messaging.mjs`): pedido `{ v: 1, id, action: 'connect' | 'open' | 'stop', startIfStopped? }`; resposta `{ v: 1, id, type: 'status', state: 'starting' | 'ready' | 'stopped' | 'error', capabilities, final?, port?, version?, message? }`.
+- Contagem da lista, refeita por script: 3D 18 `tem`, 3 `parte`, 0 `falta`; Agentes 3, 13, 0; Design 11, 7, 0; Arquiteto 8, 7, 1. **Total: 40 `tem`, 30 `parte`, 1 `falta` de 71.**
+- Ensaios: `ensaio/ponte-app.mjs <linux-unpacked>` e `ensaio/chrome-ponte.mjs <linux-unpacked> <extensão> <chromium>` (fora do repositório, na pasta do Arquiteto; o segundo roda dentro de `unshare -rn`).
+- Próximo do Arquiteto: integrar as entregas de Design, Agentes e 3D; A13; ensaio conjunto de atualização (A4, D06). Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando num cartão.
+
 ## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
 - Replay: a barra manda hora, velocidade e pausa para a cena (`ReplayInfo` em `app/contracts.ts`). O "gancho opcional" do bloco do 3D, abaixo, está feito.
 - **3D:** uma linha sua mudou em `editor/index.ts`: replay que começa com a cena em Montar passa para Ver. Se preferir outro jeito, o comportamento a manter é "a pessoa nunca vê replay com as figuras escondidas".

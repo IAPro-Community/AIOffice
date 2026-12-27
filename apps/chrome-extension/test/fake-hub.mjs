@@ -106,6 +106,13 @@ export function fakeChrome(initial = {}) {
     created: [],
     focused: [],
     notificationFails: false,
+    /**
+     * Ajudante do aplicativo. Sem função aqui, o computador não tem o ajudante (como no Linux e no macOS).
+     * Com função, ela recebe cada pedido e o `reply` que devolve respostas ao fundo da extensão.
+     */
+    nativeHost: undefined,
+    nativeCalls: [],
+    nativeOpen: 0,
     storage: {
       local: {
         async get(keys) {
@@ -126,6 +133,38 @@ export function fakeChrome(initial = {}) {
       onStartup: event(),
       sendMessage: async (message) => {
         chrome.sent.push(structuredClone(message));
+      },
+      lastError: undefined,
+      connectNative(name) {
+        const onMessage = event();
+        const onDisconnect = event();
+        let open = true;
+        const drop = (reason) => {
+          if (!open) return;
+          open = false;
+          chrome.nativeOpen -= 1;
+          chrome.runtime.lastError = reason ? { message: reason } : undefined;
+          for (const fn of onDisconnect.listeners) fn();
+          chrome.runtime.lastError = undefined;
+        };
+        chrome.nativeOpen += 1;
+        if (!chrome.nativeHost) setTimeout(() => drop('Specified native messaging host not found.'), 0);
+        return {
+          name,
+          onMessage,
+          onDisconnect,
+          postMessage(request) {
+            if (!open) throw new Error('Attempting to use a disconnected port object');
+            chrome.nativeCalls.push({ name, ...structuredClone(request) });
+            const reply = (message) => { if (open) for (const fn of onMessage.listeners) fn(structuredClone(message)); };
+            if (chrome.nativeHost) setTimeout(() => chrome.nativeHost(request, reply, drop), 0);
+          },
+          disconnect() {
+            if (!open) return;
+            open = false;
+            chrome.nativeOpen -= 1;
+          },
+        };
       },
     },
     notifications: {

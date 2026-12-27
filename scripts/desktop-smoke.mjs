@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 
 const root = resolve(process.env.AIOFFICE_DESKTOP_SMOKE_ROOT || 'dist/installers');
@@ -45,6 +45,119 @@ async function freePort() {
   return port;
 }
 
+const ORIGIN = 'chrome-extension://kcapmchomgbpjgdfdijhlnnjehmhdfdc/';
+const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
+
+function frame(message) {
+  const payload = Buffer.from(JSON.stringify(message), 'utf8');
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(payload.length, 0);
+  return Buffer.concat([head, payload]);
+}
+
+function frames(buffer) {
+  const list = [];
+  for (let at = 0; at + 4 <= buffer.length;) {
+    const size = buffer.readUInt32LE(at);
+    list.push(JSON.parse(buffer.subarray(at + 4, at + 4 + size).toString('utf8')));
+    at += 4 + size;
+  }
+  return list;
+}
+
+async function bridgeSmoke() {
+  const resources = windows ? join(dirname(app), 'resources') : target === 'linux' ? join(dirname(app), 'resources') : join(dirname(app), '..', 'Resources');
+  const script = join(resources, 'app.asar.unpacked', 'apps', 'desktop', 'native-host.mjs');
+  const bat = join(resources, 'aioffice-native-host.bat');
+  for (const file of windows ? [script, bat] : [script]) if (!existsSync(file)) throw new Error(`Chrome bridge file is missing from the packaged app: ${file}`);
+  const plain = { ...env };
+  for (const name of ['AIOFFICE_DESKTOP_SMOKE', 'AIOFFICE_DESKTOP_SMOKE_USERDATA', 'AIOFFICE_DESKTOP_SMOKE_SCREENSHOT']) delete plain[name];
+  // Fora do modo de teste o aplicativo usa a pasta normal dele, que aqui cai dentro da pasta temporária.
+  const realLogFile = join(windows ? appData : target === 'linux' ? xdgConfig : join(home, 'Library', 'Application Support'), 'AIOffice', 'aioffice.log');
+  const readLog = () => (existsSync(realLogFile) ? readFileSync(realLogFile, 'utf8') : '');
+  // No Windows a primeira parte do teste escreveu no mesmo arquivo: só conta o que vier daqui em diante.
+  const already = readLog().length;
+  const realLog = () => readLog().slice(already);
+  const count = (text) => realLog().split(text).length - 1;
+  const healthy = async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+      return response.status === 200 && (await response.json()).name === 'aioffice-hub';
+    } catch {
+      return false;
+    }
+  };
+  const until = async (check, ms, what) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await check()) return;
+      await sleep(400);
+    }
+    throw new Error(`Chrome bridge smoke: timed out waiting for ${what}.\n--- aioffice.log ---\n${realLog().slice(-12_000)}`);
+  };
+  /** Um pedido ao ajudante, do jeito que o Chrome faz: pedido pela entrada, respostas pela saída. */
+  const ask = (request, ms = 30_000) => new Promise((done, fail) => {
+    const child = windows
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `""${bat}" ${ORIGIN} --parent-window=0"`], { cwd: home, env: plain, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: true })
+      : spawn(app, [script, ORIGIN], { cwd: home, env: { ...plain, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = [];
+    let err = '';
+    const timer = setTimeout(() => child.kill(), ms);
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.stderr.on('data', (chunk) => { err += chunk.toString('utf8'); });
+    child.once('error', fail);
+    child.once('close', (exit) => {
+      clearTimeout(timer);
+      const replies = frames(Buffer.concat(out));
+      const last = replies.at(-1);
+      if (exit !== 0 || !last?.final || last.id !== request.id) fail(new Error(`Chrome bridge helper failed on ${request.action} (exit ${exit}; replies ${JSON.stringify(replies)}).\n${err.slice(-4000)}`));
+      else done(last);
+    });
+    child.stdin.write(frame({ v: 1, ...request }));
+    child.stdin.end();
+  });
+  const launch = (extra) => {
+    const child = spawn(app, [...args, ...extra], { cwd: home, env: plain, shell: false, detached: !windows, windowsHide: true, stdio: 'ignore' });
+    child.unref();
+    return child;
+  };
+  const expect = (reply, state, what) => {
+    if (reply.state !== state) throw new Error(`Chrome bridge smoke: ${what} answered ${JSON.stringify(reply)} instead of ${state}.\n--- aioffice.log ---\n${realLog().slice(-12_000)}`);
+  };
+
+  expect(await ask({ id: 'smoke-closed', action: 'connect' }), 'stopped', 'connect with the app closed');
+  try {
+    if (windows) {
+      // No Windows o caminho inteiro é o do Chrome: o ajudante liga o aplicativo, abre a janela e o para.
+      const started = await ask({ id: 'smoke-start', action: 'connect', startIfStopped: true }, 120_000);
+      expect(started, 'ready', 'connect asking to start');
+      if (started.port !== port) throw new Error(`Chrome bridge smoke: helper reported port ${started.port}, expected ${port}.`);
+    } else {
+      launch(['--aioffice-background']);
+      await until(healthy, 90_000, 'the hub of the background app');
+      expect(await ask({ id: 'smoke-running', action: 'connect', startIfStopped: true }), 'ready', 'connect with the app running');
+    }
+    await until(() => count('Running in the background without a window.') === 1, 20_000, 'the background start in the log');
+    const windowsBefore = count('Desktop window is ready to show.');
+    if (windowsBefore !== 0) throw new Error('Chrome bridge smoke: the background app opened a window by itself.');
+    const tray = count('Background tray icon is ready.') === 1;
+    if (windows) expect(await ask({ id: 'smoke-open', action: 'open' }), 'ready', 'open with the app running');
+    else launch([]);
+    await until(() => count('Desktop window is ready to show.') === 1, 60_000, 'the window asked by the second launch');
+    if (!(await healthy())) throw new Error('Chrome bridge smoke: opening the window stopped the hub.');
+    if (windows) expect(await ask({ id: 'smoke-stop', action: 'stop' }, 60_000), 'stopped', 'stop');
+    else launch(['--aioffice-stop']);
+    await until(async () => !(await healthy()), 30_000, 'the app to stop');
+    await until(() => count('Stop requested by another launch of the app.') === 1, 10_000, 'the stop request in the log');
+    expect(await ask({ id: 'smoke-after', action: 'connect' }), 'stopped', 'connect after stop');
+    return `background start, window on demand and stop all worked; tray icon ${tray ? 'created' : 'not available on this machine'}`;
+  } catch (error) {
+    // Nada fica rodando depois de uma falha.
+    try { launch(['--aioffice-stop']); await sleep(4000); } catch { /* sem o que parar */ }
+    throw error;
+  }
+}
+
 const app = executable();
 if (!app) throw new Error(`Unpacked AIOffice executable not found for ${target} under ${root}.`);
 // Tudo numa pasta temporária: o teste nunca toca nos dados de um AIOffice instalado nesta máquina.
@@ -84,6 +197,8 @@ delete env.AIOFFICE_V3_DATA;
 const args = ['--enable-logging=stderr'];
 if (target === 'linux') args.push('--no-sandbox');
 if (target === 'darwin' || target === 'macos') args.push('--disable-gpu');
+// Para rodar numa máquina com tela sem abrir nada nela: AIOFFICE_DESKTOP_SMOKE_EXTRA_ARGS="--ozone-platform=headless".
+args.push(...(process.env.AIOFFICE_DESKTOP_SMOKE_EXTRA_ARGS || '').split(' ').filter(Boolean));
 const child = spawn(app, args, { cwd: home, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 let output = '';
 const append = (chunk, stream) => {
@@ -108,6 +223,11 @@ const wroteOfficeData = existsSync(join(userData, 'office3'));
 if (code !== 0 || missing.length || !wroteOfficeData) {
   throw new Error(`Packaged desktop smoke failed (exit ${code ?? 'unknown'}; missing: ${missing.join(' | ') || 'nothing'}; data folder: ${wroteOfficeData}).\n${output}\n--- aioffice.log ---\n${log.slice(-24_000)}`);
 }
+// Segunda parte: a ponte com a extensão do Chrome no aplicativo montado. O ajudante roda como o Chrome o roda
+// (no Windows, pelo arquivo .bat que o instalador registra) e o aplicativo liga em segundo plano, abre a janela
+// e para. Tudo na mesma pasta temporária e na mesma porta; nada de uma instalação de verdade é tocado.
+const bridge = await bridgeSmoke();
+
 const features = /Desktop smoke passed:.* features (\[[^\]]*\])/.exec(log)?.[1] ?? '[]';
 const terminal = JSON.parse(features).includes('pty');
 if (process.env.AIOFFICE_DESKTOP_SMOKE_KEEP !== '1') rmSync(tempRoot, { recursive: true, force: true });
@@ -119,3 +239,4 @@ if (!terminal) {
   console.log(`::warning::${message}`);
 }
 console.log(`Packaged ${target} app started its local hub and loaded the screen successfully. Terminal module: ${terminal ? 'working' : 'not working'}.`);
+console.log(`Chrome bridge in the packaged ${target} app: ${bridge}.`);

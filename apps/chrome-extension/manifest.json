@@ -15,7 +15,8 @@
     "sidePanel",
     "notifications",
     "alarms",
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "http://127.0.0.1/*"

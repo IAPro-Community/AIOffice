@@ -1,5 +1,15 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Segundo plano com ícone e ponte da extensão do Chrome (A7, A11) (Arquiteto, canal AiOffice)
+- `npm run desktop:verify` no código final, saída 0: extensão 54/54, central 169/169, tela 411/411, central compilada 1/1, aplicativo 110 de 111 (1 pulado: o teste do arquivo `.bat`, que só roda no Windows). **745 passaram, 0 falhas, 1 pulado.**
+- Aplicativo montado no Linux (`npm run desktop:build`), fora da tela, perfil descartável:
+  - `node scripts/desktop-smoke.mjs linux`, saída 0: central, tela e terminal como antes; ponte: ligar sem janela, janela a pedido e parar.
+  - `ensaio/ponte-app.mjs`: ligado em segundo plano, 0 janelas; segundo pedido não muda nada; abrir, 1 janela; fechar a janela, central segue ligada; abrir de novo; parar, central fora; parar sem nada ligado sai sem ligar nada; no modo normal, fechar a janela encerra.
+  - `ensaio/chrome-ponte.mjs`, **navegador de verdade** (Chromium de teste 156, extensão carregada da pasta, ajudante chamado pelo canal oficial do Chrome), em rede isolada, 3 rodadas iguais: abrir o painel ligou o aplicativo sem janela e o painel mostrou "AIOffice 3.0.0 conectado"; "Abrir AIOffice" abriu 1 janela; "Parar AIOffice" encerrou e o painel passou a oferecer "Ligar em segundo plano"; esse botão ligou de novo; parar no fim; 5 chamadas do ajudante, todas com a origem da extensão oficial.
+- **Achado no ensaio e corrigido:** fora da tela, o aplicativo caía logo depois de ligar em segundo plano, ao tentar desenhar o ícone sem tela. Agora o ícone não é criado nesse caso.
+- **Desvio do caminho real no ensaio com navegador:** o ajudante foi registrado à mão no perfil temporário e chamou o aplicativo por um atalho que acrescenta as opções de rodar fora da tela.
+- **Não conferido:** nada disto no Windows (registro pelo instalador, arquivo `.bat`, ajudante chamando o `AIOffice.exe`, ícone); o ícone e o menu dele numa tela de verdade; o painel preso na lateral de um Chrome comum; macOS.
+
 ## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
 - `npm run desktop:verify` no código final, saída 0: extensão 51/51, central 169/169, tela 411/411 (37 arquivos), central compilada 1/1, aplicativo 101/101. **733 testes, 0 falhas, 0 pulados.**
 - Pacote `.deb` montado do mesmo código, saída 0. Ensaio `ensaio/cena-app.mjs <deb>`, saída 0: aplicativo empacotado, janela fora da tela, perfil descartável, dia inventado de 39 quadros (dois projetos, três agentes, uma hora vazia e um salto de 50 minutos), central na 4852.

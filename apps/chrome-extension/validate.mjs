@@ -55,7 +55,8 @@ export async function validateExtension() {
   if (manifest.version !== rootPackage.version || ownPackage.version !== rootPackage.version) {
     fail(`A versão da extensão (${manifest.version}) precisa ser a do AIOffice (${rootPackage.version}).`);
   }
-  const permissions = ['sidePanel', 'notifications', 'alarms', 'storage'];
+  // nativeMessaging: só para o ajudante do próprio aplicativo ligar, abrir e parar o AIOffice (como na 2.x).
+  const permissions = ['sidePanel', 'notifications', 'alarms', 'storage', 'nativeMessaging'];
   if (JSON.stringify([...manifest.permissions].sort()) !== JSON.stringify([...permissions].sort())) {
     fail(`Permissões inesperadas no manifesto: ${manifest.permissions.join(', ')}.`);
   }
@@ -76,7 +77,9 @@ export async function validateExtension() {
     for (const match of text.matchAll(/(?:from\s+|import\s+|src=|href=)['"](\.\/)?([\w./-]+\.(?:js|css|svg|png))['"]/g)) {
       if (!SHIPPED_FILES.includes(match[2])) fail(`${file} usa ${match[2]}, que não vai no pacote.`);
     }
-    if (/nativeMessaging|connectNative|\beval\(|new Function\(/.test(text)) fail(`${file} usa um recurso que a extensão 3 não tem.`);
+    if (/\beval\(|new Function\(/.test(text)) fail(`${file} usa um recurso que a extensão 3 não tem.`);
+    // O ajudante do aplicativo só é chamado pelo fundo da extensão, e só pelo nome oficial.
+    if (file !== 'service-worker.js' && /connectNative|sendNativeMessage/.test(text)) fail(`${file} não pode chamar o ajudante do aplicativo.`);
   }
 
   // O painel compara esta marca com o manifesto para saber se o Chrome ainda está rodando um fundo antigo.

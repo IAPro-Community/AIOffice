@@ -294,6 +294,85 @@ test('central reiniciada: o painel avisa o buraco uma vez, não repete nada e o 
   assert.equal(chrome.sent.at(-1).type, 'gap-cleared');
 });
 
+test('sem ajudante neste computador: nada muda, e o painel fica sabendo', async () => {
+  const hub = fakeHub({ agents: [agent('cc_1')] });
+  hub.mode = 'down';
+  const { chrome } = await boot({ hub });
+  const closed = await chrome.ask({ type: 'connect', startIfStopped: true });
+  assert.deepEqual([closed.state.state, closed.state.errorCode, closed.host], ['stopped', 'app-closed', 'missing']);
+  assert.deepEqual(chrome.nativeCalls.map((c) => [c.name, c.v, c.action, c.startIfStopped]), [['com.iapro.aioffice', 1, 'connect', true]]);
+  assert.equal(chrome.store.aiofficeHost, 'missing');
+  assert.deepEqual(await chrome.ask({ type: 'stop' }), { ok: false, error: 'Neste computador, feche o AIOffice pelo próprio aplicativo.' });
+  assert.deepEqual(await chrome.ask({ type: 'open' }), { ok: false, error: 'Abra o aplicativo AIOffice neste computador primeiro.' });
+  assert.equal(chrome.nativeCalls.length, 1, 'sem ajudante, o painel não fica chamando de novo a cada clique');
+  assert.equal(chrome.nativeOpen, 0);
+
+  // Leituras periódicas e o despertador nunca chamam o ajudante: só o painel aberto ou um clique.
+  await chrome.ask({ type: 'sync' });
+  await chrome.ask({ type: 'connect' });
+  chrome.alarms.onAlarm.listeners[0]({ name: 'aioffice-sync' });
+  await settle();
+  assert.equal(chrome.nativeCalls.length, 1);
+});
+
+test('com ajudante: o painel liga o AIOffice fechado em segundo plano, abre a janela e para', async () => {
+  const hub = fakeHub({ port: 4851, agents: [agent('cc_1')] });
+  hub.mode = 'down';
+  const { chrome } = await boot({ hub });
+  chrome.nativeHost = (request, reply) => {
+    if (request.action === 'connect' && request.startIfStopped && hub.mode === 'down') {
+      reply({ v: 1, id: request.id, type: 'status', state: 'starting', message: 'Ligando o AIOffice em segundo plano…' });
+      hub.mode = 'up';
+      reply({ v: 1, id: 'de-outro-pedido', type: 'status', state: 'error', final: true });
+      reply({ v: 1, id: request.id, type: 'status', state: 'ready', final: true, port: 4851, started: true });
+    } else if (request.action === 'stop') {
+      hub.mode = 'down';
+      reply({ v: 1, id: request.id, type: 'status', state: 'stopped', final: true, message: 'O AIOffice foi parado.' });
+    } else {
+      reply({ v: 1, id: request.id, type: 'status', state: hub.mode === 'up' ? 'ready' : 'stopped', final: true, port: 4851 });
+    }
+  };
+
+  const started = await chrome.ask({ type: 'connect', startIfStopped: true });
+  assert.deepEqual([started.state.state, started.host, started.port], ['ready', 'available', 4851]);
+  assert.equal(chrome.sent.some((m) => m.type === 'status' && m.status.state === 'starting' && m.status.message === 'Ligando o AIOffice em segundo plano…'), true, 'o painel vê que o aplicativo está ligando');
+  assert.equal(chrome.sent.some((m) => m.type === 'host' && m.host === 'available'), true);
+  assert.equal(chrome.nativeOpen, 0, 'a conversa com o ajudante fecha quando ele responde');
+
+  // Aberto: o botão traz a janela do aplicativo, em vez de abrir uma aba.
+  assert.deepEqual(await chrome.ask({ type: 'open' }), { ok: true, window: true });
+  assert.equal(chrome.created.length, 0);
+  assert.equal(chrome.nativeCalls.at(-1).action, 'open');
+
+  assert.deepEqual(await chrome.ask({ type: 'stop' }), { ok: true });
+  const stopped = await chrome.ask({ type: 'getState' });
+  assert.deepEqual([stopped.state.state, stopped.state.errorCode], ['stopped', 'app-closed']);
+
+  // Parado de propósito: a leitura periódica não liga de novo; abrir a janela liga.
+  await chrome.ask({ type: 'sync' });
+  assert.equal(chrome.nativeCalls.at(-1).action, 'stop');
+  chrome.nativeHost = (request, reply) => { hub.mode = 'up'; reply({ v: 1, id: request.id, type: 'status', state: 'ready', final: true, port: 4851, started: true }); };
+  assert.deepEqual(await chrome.ask({ type: 'open' }), { ok: true, window: true });
+  await settle();
+  assert.equal((await chrome.ask({ type: 'getState' })).state.state, 'ready');
+});
+
+test('com ajudante que falha: o painel explica e não trava', async () => {
+  const hub = fakeHub({ agents: [agent('cc_1')] });
+  hub.mode = 'down';
+  const { chrome } = await boot({ hub, store: { aiofficeDataVersion: 3, aiofficeHost: 'available' } });
+  assert.equal((await chrome.ask({ type: 'getState' })).host, 'available', 'o painel lembra do ajudante entre uma abertura e outra');
+  chrome.nativeHost = (request, reply) => reply({ v: 1, id: request.id, type: 'status', state: 'error', final: true, message: 'O AIOffice foi chamado, mas não respondeu a tempo.' });
+  const failed = await chrome.ask({ type: 'connect', startIfStopped: true });
+  assert.deepEqual([failed.state.state, failed.state.errorCode, failed.state.message], ['error', 'app-start-failed', 'O AIOffice foi chamado, mas não respondeu a tempo.']);
+  assert.deepEqual(await chrome.ask({ type: 'open' }), { ok: false, error: 'O AIOffice foi chamado, mas não respondeu a tempo.' });
+
+  // O ajudante sumiu (aplicativo desinstalado): volta ao comportamento sem ajudante.
+  chrome.nativeHost = (_request, _reply, drop) => drop('Native host has exited.');
+  const gone = await chrome.ask({ type: 'connect', startIfStopped: true });
+  assert.deepEqual([gone.state.errorCode, gone.host], ['app-closed', 'missing']);
+});
+
 test('mensagens: as do próprio fundo são ignoradas e as desconhecidas são recusadas', async () => {
   const { chrome } = await boot();
   const [listener] = chrome.runtime.onMessage.listeners;

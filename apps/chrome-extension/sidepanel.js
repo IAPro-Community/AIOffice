@@ -18,6 +18,7 @@ const els = {
   onboarding: $('#onboarding-card'),
   connectButton: $('#connect-button'),
   openButton: $('#open-button'),
+  stopButton: $('#stop-button'),
   quotaCount: $('#quota-count'),
   quotaSync: $('#quota-sync'),
   quotaEmpty: $('#quota-empty'),
@@ -69,6 +70,8 @@ let terminalBusy = false;
 let renderedReadiness;
 let activePort;
 let userPort = null;
+/** `available` quando este computador tem o ajudante que liga, abre e para o aplicativo (como na 2.x). */
+let hostState = 'unknown';
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Janelas de cota na ordem em que aparecem. `duration` só serve para saber se a janela já renovou. */
@@ -118,7 +121,14 @@ function renderState() {
   els.progress.hidden = !busy;
   els.connectButton.disabled = busy;
   els.connectButton.textContent = isReady ? 'Atualizar agora' : 'Tentar novamente';
-  els.openButton.disabled = !isReady;
+  const canLaunch = hostState === 'available';
+  // Com o ajudante do aplicativo, o botão também abre o AIOffice que está fechado.
+  els.openButton.disabled = busy || !(isReady || (canLaunch && isStopped));
+  els.stopButton.hidden = !(isReady && canLaunch);
+  if (isStopped && canLaunch) {
+    els.connectButton.textContent = 'Ligar em segundo plano';
+    if (currentState.errorCode === 'app-closed') els.connectionMessage.textContent = 'O AIOffice está fechado neste computador. Ligue em segundo plano ou abra a janela dele por aqui.';
+  }
   els.version.textContent = currentState.version ? `AIOffice ${currentState.version} · porta ${currentState.port ?? activePort ?? ''}`.trim() : 'AIOffice 3';
   els.onboarding.hidden = !(currentState.errorCode === 'app-closed' || currentState.errorCode === 'app-old');
   renderQuotaSync();
@@ -821,6 +831,10 @@ function consumeHostMessage(message) {
     case 'gap-cleared':
       clearGapBanner();
       break;
+    case 'host':
+      hostState = message.host === 'available' || message.host === 'missing' ? message.host : 'unknown';
+      renderState();
+      break;
   }
 }
 
@@ -831,12 +845,23 @@ function acceptSnapshot(snapshot) {
   if (snapshot.snapshot) officeSnapshot = snapshot.snapshot;
   if (Number.isInteger(snapshot.port)) activePort = snapshot.port;
   userPort = Number.isInteger(snapshot.userPort) ? snapshot.userPort : null;
+  if (snapshot.host === 'available' || snapshot.host === 'missing') hostState = snapshot.host;
 }
 
 /** Pede uma leitura ao fundo da extensão. O que mudar chega pelas mensagens; aqui só se trata a falha. */
 async function requestSync() {
   try {
     await send('sync');
+  } catch {
+    // O fundo da extensão estava dormindo ou reiniciando: a próxima rodada resolve.
+  }
+}
+
+/** Abrir o painel ou pedir para conectar: se o aplicativo estiver fechado e houver ajudante, liga em segundo plano. */
+async function requestConnect() {
+  try {
+    acceptSnapshot(await send('connect', { startIfStopped: true }));
+    renderState();
   } catch {
     // O fundo da extensão estava dormindo ou reiniciando: a próxima rodada resolve.
   }
@@ -896,7 +921,7 @@ async function initialize() {
   renderState();
   renderOffice();
   renderFeed();
-  await requestSync();
+  await requestConnect();
   window.setInterval(() => {
     if (document.visibilityState === 'visible') void requestSync();
   }, SYNC_EVERY_MS);
@@ -909,14 +934,26 @@ els.connectButton.addEventListener('click', async () => {
   if (currentState.state !== 'ready') {
     currentState = { state: 'starting', message: 'Procurando o AIOffice neste computador…' };
     renderState();
+    await requestConnect();
+  } else {
+    await requestSync();
   }
-  await requestSync();
   if (currentState.state === 'ready') setFeedback('Painel atualizado.');
 });
 
 els.openButton.addEventListener('click', async () => {
-  const result = await send('open');
-  setFeedback(result?.ok ? 'Abrindo a tela do AIOffice em uma aba…' : result?.error || 'Não foi possível abrir o AIOffice.');
+  els.openButton.disabled = true;
+  const result = await send('open').catch(() => undefined);
+  renderState();
+  setFeedback(result?.ok ? (result.window ? 'Abrindo a janela do AIOffice…' : 'Abrindo a tela do AIOffice em uma aba…') : result?.error || 'Não foi possível abrir o AIOffice.');
+});
+
+els.stopButton.addEventListener('click', async () => {
+  els.stopButton.disabled = true;
+  const result = await send('stop').catch(() => undefined);
+  els.stopButton.disabled = false;
+  renderState();
+  setFeedback(result?.ok ? 'O AIOffice foi parado.' : result?.error || 'Não foi possível parar o AIOffice.');
 });
 
 els.portForm.addEventListener('submit', async (event) => {

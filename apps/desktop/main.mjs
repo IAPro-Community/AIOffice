@@ -1,11 +1,12 @@
 // Aplicativo de computador do AIOffice: liga a central local (apps/hub) num processo auxiliar,
 // abre a tela (apps/office) numa janela e cuida das atualizações. Só fala com 127.0.0.1.
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, session, shell, Tray, utilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { canListen, HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, npmCliPath, pickHubPort, providerToolsDir, waitForFreePort } from './paths.mjs';
 import { dumpResult, dumpScript, placeResult, placeScript, readWindowPort, releasePreviousHub, windowMove, writeWindowPort } from './port-memory.mjs';
+import { BACKGROUND_FLAG, STOP_FLAG } from './native-messaging.mjs';
 import { LOGIN_IDS, openProviderTerminal } from './provider-login.mjs';
 import { createProviderTools } from './provider-tools.mjs';
 import { CARRY_PAGE, carryMarkerFile, previousPorts, readResult, readScript, translatePrevious, writeScript } from './previous-browser.mjs';
@@ -26,8 +27,12 @@ const SMOKE_SHOT = SMOKE && isAbsolute(process.env.AIOFFICE_DESKTOP_SMOKE_SCREEN
 // A tela só carrega o que vem da própria central local.
 const CONTENT_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const { autoUpdater } = electronUpdater;
+// Como na 2.x: o painel do Chrome liga o AIOffice sem janela, com um ícone ao lado do relógio, e também o para.
+const BACKGROUND = !SMOKE && process.argv.includes(BACKGROUND_FLAG);
+const STOP_REQUESTED = process.argv.includes(STOP_FLAG);
 
 let mainWindow;
+let tray;
 let hub;
 let hubExit;
 let hubUrl;
@@ -443,6 +448,35 @@ function openMainWindow() {
   mainWindow.focus();
 }
 
+/** Ícone ao lado do relógio enquanto o AIOffice roda sem janela: abrir a janela ou parar tudo. */
+function createBackgroundTray() {
+  if (tray) return;
+  // Sessão sem tela (ensaio fora da tela, servidor): o ícone não tem onde aparecer e o sistema derruba o
+  // aplicativo ao tentar desenhá-lo. Segue ligado sem ícone; abrir de novo mostra a janela e a extensão para.
+  if (process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'headless') {
+    writeLog('info', 'Background tray icon skipped: this session has no screen.');
+    return;
+  }
+  try {
+    let icon = nativeImage.createFromPath(appFile(join('packages', 'pixel-art', 'client', 'public', 'assets', 'brand', 'icon-512.png')));
+    if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
+    tray = new Tray(icon);
+    tray.setToolTip(`${PRODUCT} está ativo em segundo plano`);
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: `Abrir ${PRODUCT}`, click: () => openMainWindow() },
+      { type: 'separator' },
+      { label: `Parar ${PRODUCT}`, click: () => app.quit() },
+    ]));
+    tray.on('double-click', () => openMainWindow());
+    tray.on('click', () => openMainWindow());
+    writeLog('info', 'Background tray icon is ready.');
+  } catch (error) {
+    // Sem área de ícones neste sistema: o aplicativo segue ligado; abrir o atalho de novo mostra a janela.
+    tray = undefined;
+    writeLog('warn', `Background tray icon is unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** Reinicia a central com a escolha nova e recarrega a tela. Se a central não voltar, o aplicativo avisa e fecha. */
 async function restartHub() {
   const port = hubUrl ? Number(new URL(hubUrl).port) : undefined;
@@ -705,10 +739,22 @@ function broadcastUpdateState(state) {
 }
 
 const hasSingleInstance = app.requestSingleInstanceLock();
-if (!hasSingleInstance) {
+if (!hasSingleInstance || STOP_REQUESTED) {
+  // Outra cópia já está aberta e recebeu o pedido (abrir a janela ou parar); ou pediram para parar e não havia nada aberto.
+  quitAllowed = true;
   app.quit();
 } else {
-  app.on('second-instance', () => openMainWindow());
+  app.on('second-instance', (_event, argv) => {
+    const args = Array.isArray(argv) ? argv : [];
+    if (args.includes(STOP_FLAG)) {
+      writeLog('info', 'Stop requested by another launch of the app.');
+      app.quit();
+      return;
+    }
+    // Pedido para ligar em segundo plano com o aplicativo já ligado: não há o que fazer.
+    if (args.includes(BACKGROUND_FLAG)) return;
+    openMainWindow();
+  });
   app.on('before-quit', (event) => {
     if (quitAllowed) return;
     event.preventDefault();
@@ -724,11 +770,12 @@ if (!hasSingleInstance) {
     });
   });
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    // Ligado pelo painel do Chrome: fechar a janela deixa o AIOffice rodando no ícone ao lado do relógio.
+    if (process.platform !== 'darwin' && !BACKGROUND) app.quit();
   });
   app.whenReady().then(async () => {
     app.setAppUserModelId('community.iapro.aioffice');
-    writeLog('info', `Starting ${PRODUCT} ${app.getVersion()} (${app.isPackaged ? 'installed' : 'development'}).`);
+    writeLog('info', `Starting ${PRODUCT} ${app.getVersion()} (${app.isPackaged ? 'installed' : 'development'}${BACKGROUND ? ', background' : ''}).`);
     features = readFeatures(settingsFile(app.getPath('userData')));
     installApplicationMenu();
     try {
@@ -745,9 +792,11 @@ if (!hasSingleInstance) {
     setupIpc();
     await startHub();
     const closeCarry = await carryWindowMemory().catch(() => () => undefined);
-    createMainWindow();
+    if (BACKGROUND) createBackgroundTray();
+    else createMainWindow();
     // Só agora: fechar a única janela aberta encerraria o aplicativo.
     closeCarry();
+    if (BACKGROUND) writeLog('info', 'Running in the background without a window.');
     const linuxInstall = process.platform === 'linux' && app.isPackaged ? detectLinuxInstall() : undefined;
     if (linuxInstall) writeLog('info', `Linux install kind: ${linuxInstall.kind}${linuxInstall.reason ? ` (${linuxInstall.reason})` : ''}.`);
     updater = createUpdater({
