@@ -158,7 +158,7 @@ export const talkInput = (request: TalkRequest): string => `${request.text}\n\n<
 export const codexInput = (request: TalkRequest): string => `${request.text}\n\n<system-reminder>\n${CODEX_NOTE}\n</system-reminder>\n`;
 
 /** Procura um programa no PATH e nos lugares em que ele costuma ser instalado. */
-function findProgram(name: string, env: NodeJS.ProcessEnv, extra: string[]): string | undefined {
+export function findProgram(name: string, env: NodeJS.ProcessEnv, extra: string[]): string | undefined {
   // O desktop valida o manifesto da 2.x e passa a pasta de cada binário nativo.
   // Nunca acrescentar as pastas ao PATH dos processos filhos.
   const migrated = (env.AIOFFICE_V3_TOOL_DIRS ?? '').split(delimiter).filter(isAbsolute);

@@ -80,6 +80,29 @@
 .qt-foot:empty { display: none; }
 .qt-source { color: var(--qt-muted); font-size: 12.5px; padding: 0 2px; }
 
+/* Vínculo de agentes por conta (D17 / C15) */
+.qt-crew { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid var(--qt-line); }
+.qt-crew-head { font-size: 12px; font-weight: 600; color: var(--qt-muted); }
+.qt-crew-empty { font-size: 12px; color: var(--qt-muted); }
+.qt-crew-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.qt-agent-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--qt-line2); border-radius: 999px; background: var(--qt-bg); color: var(--qt-text); font-size: 12px; }
+button.qt-agent-pill:hover { border-color: var(--qt-accent); background: var(--qt-bg3); }
+.qt-agent-pill strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qt-agent-pill span { color: var(--qt-muted); font-size: 11px; white-space: nowrap; }
+.qt-agent-pill.qt-st-waiting_user { border-color: rgba(255,197,92,.6); }
+.qt-agent-pill.qt-st-waiting_user span { color: var(--qt-warn); }
+.qt-agent-pill.qt-st-working span { color: var(--qt-accent); }
+.qt-links { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--qt-line); border-radius: 9px; background: var(--qt-bg2); }
+.qt-links-title { margin: 0; font-size: 12.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--qt-accent); }
+.qt-links-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.qt-link-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 5px 8px; border-radius: 7px; background: var(--qt-bg); border: 1px solid var(--qt-line); }
+.qt-link-who { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1 1 130px; }
+.qt-link-btn { padding: 0; border: 0; background: transparent; color: var(--qt-text); font-weight: 650; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qt-link-btn:hover { color: var(--qt-accent); text-decoration: underline; }
+.qt-link-prov { font-size: 11.5px; color: var(--qt-muted); white-space: nowrap; }
+.qt-link-acc { padding: 2px 8px; border-radius: 999px; background: rgba(124,200,255,.14); border: 1px solid rgba(124,200,255,.35); color: var(--qt-accent); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.qt-link-acc.qt-link-none { background: var(--qt-bg3); border-color: var(--qt-line); color: var(--qt-muted); font-weight: 500; }
+
 .qt-toast { position: fixed; z-index: 55; top: 62px; right: 12px; width: min(360px, calc(100vw - 24px)); display: grid; gap: 3px; padding: 10px 12px; text-align: left; border: 1px solid var(--qt-level); border-left-width: 4px; border-radius: 10px; background: var(--qt-bg); color: var(--qt-text); box-shadow: 0 12px 36px rgba(0,0,0,.5); font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
 .qt-toast strong { color: var(--qt-level); }
 

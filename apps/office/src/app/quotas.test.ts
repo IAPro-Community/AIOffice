@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { QuotaAccount } from '@aioffice3/protocol';
-import { ageWords, leftOf, levelOf, quotaAlerts, quotaCards, quotaSummary, quotaTopChips, resetWords, span, wallPages } from './quotas.ts';
+import type { AgentSnapshot, QuotaAccount } from '@aioffice3/protocol';
+import { ageWords, leftOf, levelOf, matchAgentsToQuotas, quotaAlerts, quotaCards, quotaSummary, quotaTopChips, resetWords, span, wallPages } from './quotas.ts';
 
 const NOW = Date.UTC(2027, 0, 15, 8, 0, 0); // sexta-feira
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -161,4 +161,54 @@ it('monta chips separados por conta para o topo priorizando provedores distintos
     'OMP #2:≤15%:low',
     'Claude:62%:ok',
   ]);
+});
+
+describe('vínculo de agentes por conta (D17 / C15)', () => {
+  const mkAgent = (id: string, provider: string, acc: string, over: Partial<AgentSnapshot> = {}): AgentSnapshot => ({
+    id,
+    key: { provider, account: acc, agent: id, session: id },
+    name: `Agente ${id}`,
+    provider,
+    status: 'working',
+    statusSince: NOW,
+    capabilities: ['observe'],
+    appearanceSeed: 1,
+    lastSeq: 1,
+    ...over,
+  });
+
+  it('casa cada agente por provider e profiles.includes(key.account) sem misturar contas nem deduzir pelo nome', () => {
+    const accounts: QuotaAccount[] = [
+      account({ id: 'q-c1', provider: 'claude-code', label: 'Claude 1', profiles: ['default', 'shared'] }),
+      account({ id: 'q-c2', provider: 'claude-code', label: 'Claude 2', profiles: ['work'] }),
+      account({ id: 'q-x1', provider: 'codex', label: 'Codex 1', profiles: ['default'] }),
+      account({ id: 'q-x2', provider: 'codex', label: 'Codex 2', profiles: ['work'] }),
+      account({ id: 'q-dup', provider: 'claude-code', label: 'Claude Duplicado', profiles: ['ambiguo'] }),
+      account({ id: 'q-dup2', provider: 'claude-code', label: 'Claude Duplicado 2', profiles: ['ambiguo'] }),
+    ];
+    const agents: AgentSnapshot[] = [
+      mkAgent('a1', 'claude-code', 'default'),
+      mkAgent('a2', 'claude-code', 'shared'),
+      mkAgent('a3', 'claude-code', 'work'),
+      mkAgent('a4', 'codex', 'work'),
+      mkAgent('a5', 'claude-code', 'ambiguo'),
+      mkAgent('a6', 'omp', 'default'),
+      mkAgent('a7', 'claude-code', 'default', { status: 'offline' }),
+    ];
+
+    const res = matchAgentsToQuotas(accounts, agents);
+    expect(res.byAccountId.get('q-c1')?.map((a) => a.id)).toEqual(['a1', 'a2']);
+    expect(res.byAccountId.get('q-c2')?.map((a) => a.id)).toEqual(['a3']);
+    expect(res.byAccountId.get('q-x1')?.map((a) => a.id)).toEqual([]);
+    expect(res.byAccountId.get('q-x2')?.map((a) => a.id)).toEqual(['a4']);
+    expect(res.unlinked.map((a) => a.id)).toEqual(['a5', 'a6']);
+    expect(res.links.map((l) => [l.agent.id, l.account?.label ?? null])).toEqual([
+      ['a1', 'Claude 1'],
+      ['a2', 'Claude 1'],
+      ['a3', 'Claude 2'],
+      ['a4', 'Codex 2'],
+      ['a5', null],
+      ['a6', null],
+    ]);
+  });
 });

@@ -157,3 +157,53 @@ test('2.x: respeita o nome do vizinho e ignora cópias e subagentes ao escolher 
   profile.identify([child, a, copy, b]);
   assert.equal((profile.draft()?.doc.characters as { owner: string }[])[0]?.owner, b.id);
 });
+
+test('2.x: a central preserva as sementes sociais reproduzíveis e não inventa o PID anterior do Claude', async t => {
+  const { root, old, dir, save } = setup(t);
+  const { scoped } = await import('../src/profiles.ts');
+  const { hash32 } = await import('../src/agents/types.ts');
+  const names = save('names.json', { names: { s0: { look: 'm', name: 'Azul' }, s1: { look: 'm', name:'Verde' }, s2: { look: 'm', name:'Roxo' }, s3: { look: 'm', name:'Cinza' } } });
+  const agents = ['omp','antigravity','claude-code'].map((provider,i) => ({
+    ...main(root, 'a' + i), provider, legacySession: 's' + (i + 1),
+  }));
+  const hub = await startHub({ dataDir: dir, demoMode:'never', adapters:[
+    scoped({ name:'codex', available: () => true, poll: () => [main(root,'s0'),main(root,'nova')] },
+      { provider:'codex', primary:true, bot:false, account:'Codex', root:join(root,'.codex'), dir:root }),
+    { name:'outros', available: () => true, poll: () => agents },
+  ] });
+  t.after(() => hub.close());
+  const list = (await hub.call('GET','/api/agents')).body.agents;
+  const seed = (id: string) => list.find((a: SourceAgent) => a.id === 'id_' + id).appearanceSeed;
+  assert.equal(seed('s0'),hash32('.codex:s0'));
+  assert.equal(seed('a0'),hash32('omp:s1'));
+  assert.equal(seed('a1'),hash32('antigravity:s2'));
+  assert.equal(seed('a2'),hash32('id_a2'));
+  assert.equal(seed('nova'),hash32('id_nova'));
+  assert.doesNotMatch(JSON.stringify(list), /legacySeed|legacySession/);
+  assert.equal(readFileSync(join(old,'names.json'),'utf8'),names);
+});
+
+test('2.x: recupera o Claude pelo replay só com nome único, sala, conta e semente sem conflito', t => {
+  const { dir, root, old, save } = setup(t);
+  const person = { name:'Azul', look:'m' };
+  save('names.json',{ names:{ s0:person } });
+  mkdirSync(join(old,'timeline'));
+  const file = join(old,'timeline','2026-12-26.jsonl');
+  const row = { id:'.claude:4321', kind:'main', account:'.claude', roomId:root, ...person, seed:123 };
+  const frame = JSON.stringify({ t:'k', v:1, agents:[row,{ ...row, demo:true, seed:432 }] });
+  writeFileSync(file,frame + '\n{');
+  const agent = { ...main(root, 's0'), provider:'claude-code', legacyAccount:'.claude' };
+  const seed = (a = agent) => previousProfile(dir)!.identify([a])[0]!.appearanceSeed;
+  assert.equal(seed(),123);
+  assert.equal(seed({ ...agent, legacyAccount:'.outra' }),undefined);
+  assert.equal(seed({ ...agent, roomId:'outra' }),undefined);
+  assert.equal(readFileSync(file,'utf8'),frame + '\n{');
+  save('names.json',{ names:{ s0:person, s1:person } });
+  assert.equal(seed(),undefined);
+  save('names.json',{ names:{ s0:person } });
+  const delta = JSON.stringify({ t:'d', agents:[[row.id,{ ...row, seed:321 }]] });
+  writeFileSync(file,frame + '\n' + delta);
+  assert.equal(seed(),undefined);
+  writeFileSync(file,delta);
+  assert.equal(seed(),321);
+});

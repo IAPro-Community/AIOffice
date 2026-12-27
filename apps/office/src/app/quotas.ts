@@ -3,7 +3,7 @@
  * palavras. As regras de leitura (o que é "atenção", o que é "acabou") são as mesmas da
  * peça de parede do editor, para a parede e o painel nunca discordarem.
  */
-import { QUOTA_CRITICAL_LEFT, QUOTA_LOW_LEFT, type QuotaAccount, type QuotaWindow, type QuotaWindowKind } from '@aioffice3/protocol';
+import { QUOTA_CRITICAL_LEFT, QUOTA_LOW_LEFT, type AgentSnapshot, type QuotaAccount, type QuotaWindow, type QuotaWindowKind } from '@aioffice3/protocol';
 import type { OfficeApi } from './api.ts';
 
 /** `out`: acabou. `none`: sem número que ainda valha. */
@@ -26,6 +26,7 @@ export interface QuotaCard {
   id: string;
   label: string;
   provider: string;
+  profiles?: string[];
   plan?: string;
   activity?: QuotaAccount['activity'];
   hasReading: boolean;
@@ -76,7 +77,7 @@ export function quotaCards(accounts: readonly QuotaAccount[], now: number): Quot
     const tight = tightWindow ? bars[live.indexOf(tightWindow)] : undefined;
     const age = Math.max(0, now - a.readAt);
     return {
-      id: a.id, label: a.label, provider: a.provider, ...(a.plan ? { plan: a.plan } : {}), demo: !!a.demo,
+      id: a.id, label: a.label, provider: a.provider, ...(Array.isArray(a.profiles) ? { profiles: [...a.profiles] } : {}), ...(a.plan ? { plan: a.plan } : {}), demo: !!a.demo,
       level: tight ? tight.level : gone ? 'out' : 'none',
       ...(tight ? { tight } : {}),
       bars, age, hasReading: a.readAt > 0, old: a.readAt > 0 && (a.state === 'stale' || age > QUOTA_OLD_MS),
@@ -293,4 +294,60 @@ export function wallPages(accounts: readonly QuotaAccount[]) {
   const pages: QuotaAccount[][] = [];
   for (let i = 0; i < ordered.length; i += 4) pages.push(ordered.slice(i, i + 4));
   return pages;
+}
+
+export interface AgentQuotaLink {
+  agent: AgentSnapshot;
+  /** Conta única correspondente (`q.id` e `q.label`). Ausente quando não há correspondência única. */
+  account?: { id: string; label: string };
+}
+
+export interface AgentQuotaMatchResult {
+  /** Agentes online vinculados unicamente a cada `q.id`. */
+  byAccountId: Map<string, AgentSnapshot[]>;
+  /** Lista completa de agentes online com a conta correspondente (ou sem vínculo). */
+  links: AgentQuotaLink[];
+  /** Agentes online sem correspondência única de conta. */
+  unlinked: AgentSnapshot[];
+}
+
+/**
+ * Cruza cada agente online com as cotas por `q.provider === agent.provider && q.profiles?.includes(agent.key.account)`.
+ * Sem correspondência única, mantém o agente sem vínculo; nunca soma janelas nem deduz vínculo pelo nome.
+ */
+export function matchAgentsToQuotas(
+  accounts: readonly QuotaAccount[],
+  agents: readonly AgentSnapshot[],
+): AgentQuotaMatchResult {
+  const byAccountId = new Map<string, AgentSnapshot[]>();
+  const links: AgentQuotaLink[] = [];
+  const unlinked: AgentSnapshot[] = [];
+
+  for (const q of accounts) {
+    byAccountId.set(q.id, []);
+  }
+
+  for (const agent of agents) {
+    if (agent.status === 'offline') continue;
+    const accountKey = agent.key?.account;
+    const matches = typeof accountKey === 'string' && accountKey.length > 0
+      ? accounts.filter((q) =>
+        !!q.demo === !!agent.demo &&
+        q.provider === agent.provider &&
+        Array.isArray(q.profiles) &&
+        q.profiles.includes(accountKey),
+      )
+      : [];
+    if (matches.length === 1) {
+      const hit = matches[0];
+      const bucket = byAccountId.get(hit.id);
+      if (bucket) bucket.push(agent);
+      links.push({ agent, account: { id: hit.id, label: hit.label } });
+    } else {
+      unlinked.push(agent);
+      links.push({ agent });
+    }
+  }
+
+  return { byAccountId, links, unlinked };
 }

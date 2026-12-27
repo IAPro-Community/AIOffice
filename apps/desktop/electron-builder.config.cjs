@@ -123,6 +123,12 @@ module.exports = {
     // Árvore separada e sem filtro: com filtro, as dependências do próprio npm ficavam de fora e ele não abria.
     from: path.join(bundledNpm, 'node_modules'),
     to: 'npm/node_modules',
+  }, {
+    // Modelos das integrações (plugins do Claude, ganchos do Codex e do Antigravity, extensão do OMP):
+    // a central copia daqui para o perfil só quando a pessoa pede. As pastas ocultas `.claude-plugin` vão junto.
+    from: 'apps/hub/integrations',
+    to: 'integrations',
+    filter: ['**/*', '**/.claude-plugin/**/*'],
   }],
   directories: {
     buildResources: 'apps/desktop/build',

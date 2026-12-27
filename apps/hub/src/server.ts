@@ -52,6 +52,7 @@ import { discoverProfiles, scoped } from './profiles.ts';
 import { createQuotas } from './quotas.ts';
 import { previousProfile } from './previous-profile.ts';
 import { createHistory } from './history/index.ts';
+import { createIntegrations } from './integrations.ts';
 import { createRegistry, type DemoMode } from './registry.ts';
 import { findCloudflared } from './tunnel.ts';
 import { createRemote, remotePort } from './remote.ts';
@@ -123,7 +124,13 @@ const omp = env.AIOFFICE_V3_OMP_DB || join(homedir(), '.omp', 'agent', 'agent.db
 const opencode = env.AIOFFICE_V3_OPENCODE_DB || join(homedir(), '.local', 'share', 'opencode', 'opencode.db');
 const reports = env.AIOFFICE_V3_QUOTA_DIR || join(dataDir, 'quotas');
 const goFile = env.AIOFFICE_V3_GO_KEY_FILE;
+const original = talkOn ? createOriginal(profiles, join(dataDir, 'original.sqlite')) : undefined;
+const integrations = createIntegrations({
+  env, home: homedir(), dataDir, profiles, claudeBin, codexBin, original,
+  assets: env.AIOFFICE_INTEGRATIONS_DIR ?? join(v3Root, 'apps', 'hub', 'integrations'),
+});
 const quotas = createQuotas({
+  liveUsage: integrations.usage,
   ...(goFile && goFile !== 'off' ? { go: goSource(resolve(goFile)) } : {}),
   ...(agy !== 'off' && existsSync(agy) ? { antigravity: antigravitySource(() => usageCommand(resolve(agy))) } : {}),
   profiles,
@@ -146,7 +153,6 @@ try {
 
 const profile = previousProfile(dataDir);
 const store = openStore(dataDir);
-const original = talkOn ? createOriginal(profiles, join(dataDir, 'original.sqlite')) : undefined;
 const registry = createRegistry({ original, profile, adapters, demo: demoAdapter(), demoMode, maxAgents });
 const commands = createCommands(registry, delivery, join(dataDir, 'receipts.sqlite'));
 const cli = env.AIOFFICE_V3_OPENBOT_CLI;
@@ -181,6 +187,7 @@ const terminals = await createTerminals({
 const maestro = createMaestro(env);
 const hub = createHub({
   original,
+  integrations,
   maestro,
   profile,
   history,
@@ -206,6 +213,7 @@ hub.on('error', (err: NodeJS.ErrnoException) => {
 });
 
 hub.listen(port, HOST, () => {
+  void integrations.start(port);
   maestro.start('check');
   const checks = setInterval(() => maestro.start('check'), 6 * 60 * 60_000);
   checks.unref();
@@ -246,6 +254,7 @@ queueTimer.unref();
 
 // O auxiliar do desktop também pode encerrar por process.exit, sem receber SIGTERM.
 process.once('exit', () => {
+  integrations.close();
   original?.close();
   history.close();
   remote?.shutdown();
@@ -254,6 +263,7 @@ process.once('exit', () => {
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    integrations.close();
     clearInterval(queueTimer);
     terminals.close();
     commands.close();

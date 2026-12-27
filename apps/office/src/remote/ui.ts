@@ -77,6 +77,7 @@ export function mountRemoteUi(options: RemoteUiOptions): RemoteUi {
   let devices: RemoteDevice[] = [];
   let pending: RemotePending[] = [];
   let invite: RemoteInvite | null = null;
+  let inviteHistory = false;
   let devicesKnown = false;
   let askStart = false;
   let busy = false;
@@ -250,15 +251,31 @@ export function mountRemoteUi(options: RemoteUiOptions): RemoteUi {
       return el('section', { class: 'rm-sec' },
         el('h3', {}, 'Código para o celular'),
         el('p', { class: 'rm-code', 'aria-label': `Código ${current.code.split('').join(' ')}` }, spacedCode(current.code)),
-        el('p', {}, `${LEVEL_WORDS[current.level].title}. Vale por `, el('strong', { class: 'rm-tick', 'data-until': current.expiresAt }, countdown(current.expiresAt, Date.now())), ', para um aparelho só.'),
+        el('p', {}, `${LEVEL_WORDS[current.level].title}${current.history ? ' · com leitura do histórico (só leitura)' : ''}. Vale por `, el('strong', { class: 'rm-tick', 'data-until': current.expiresAt }, countdown(current.expiresAt, Date.now())), ', para um aparelho só.'),
         el('p', { class: 'rm-hint' }, 'Digite no celular. Não mande o código junto com o endereço na mesma mensagem.'),
         el('div', { class: 'rm-actions' }, el('button', { type: 'button', class: 'rm-ghost', onclick: () => { invite = null; render(true); } }, 'Esconder o código')));
     }
+    const historyCheck = el('input', {
+      type: 'checkbox',
+      checked: inviteHistory,
+      disabled: busy,
+      onchange: () => {
+        inviteHistory = (historyCheck as HTMLInputElement).checked;
+        render(true);
+      },
+    }) as HTMLInputElement;
     return el('section', { class: 'rm-sec' },
       el('h3', {}, 'Parear um aparelho'),
       el('p', { class: 'rm-hint' }, 'Escolha o que esse aparelho vai poder fazer. Sai um código de 8 dígitos, que vale 2 minutos.'),
+      el('label', { class: 'rm-check' },
+        historyCheck,
+        el('span', {},
+          el('strong', {}, 'Incluir leitura do histórico (sessões encerradas)'),
+          el('span', { class: 'rm-hint' }, 'Somente leitura dos últimos 7 dias, sem envio. Desligado por padrão; expira ao revogar, fechar o endereço ou reiniciar a central.'),
+        ),
+      ),
       el('div', { class: 'rm-levels' }, ...REMOTE_LEVELS.map((level: RemoteLevel) => el('button', { type: 'button', class: 'rm-level', disabled: busy,
-        onclick: () => void act(async () => { invite = await client.invite(level); }) },
+        onclick: () => void act(async () => { invite = await client.invite(level, inviteHistory); }) },
         el('strong', {}, LEVEL_WORDS[level].title), el('span', {}, LEVEL_WORDS[level].detail)))));
   }
 
@@ -268,8 +285,9 @@ export function mountRemoteUi(options: RemoteUiOptions): RemoteUi {
       el('h3', {}, 'Aparelhos pareados'),
       el('ul', { class: 'rm-devices' }, ...devices.map((device) => {
         const key = `revoke:${device.id}`;
+        const histNote = device.history ? ' · com histórico' : '';
         return el('li', {},
-          el('div', {}, el('strong', {}, names.get(device.id) ?? 'Aparelho'), el('span', { class: 'rm-hint' }, `${LEVEL_WORDS[device.level].title} · desde ${new Date(device.created).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`)),
+          el('div', {}, el('strong', {}, names.get(device.id) ?? 'Aparelho'), el('span', { class: 'rm-hint' }, `${LEVEL_WORDS[device.level].title}${histNote} · desde ${new Date(device.created).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`)),
           el('button', { type: 'button', class: armed === key ? 'rm-danger' : 'rm-ghost', disabled: busy,
             onclick: () => (armed === key ? void act(async () => { armed = null; await client.revoke(device.id); await refresh(); }) : arm(key)) }, armed === key ? 'Remover mesmo?' : 'Remover'));
       })),
@@ -320,7 +338,7 @@ export function mountRemoteUi(options: RemoteUiOptions): RemoteUi {
     if (!isOpen) return;
     const names = deviceNames(devices);
     // Só refaz o quadro quando algo muda: refazer a cada leitura roubaria o foco e a seleção do endereço.
-    const next = JSON.stringify([status, devices, items.map((item) => [item.id, pendingValid(item, Date.now()), options.agentName(item.agentId)]), invite?.code, askStart, busy, note, armed, copied]);
+    const next = JSON.stringify([status, devices, items.map((item) => [item.id, pendingValid(item, Date.now()), options.agentName(item.agentId)]), invite?.code, invite?.history, inviteHistory, askStart, busy, note, armed, copied]);
     if (!force && next === bodyKey) return;
     bodyKey = next;
     const parts: (HTMLElement | null)[] = [];

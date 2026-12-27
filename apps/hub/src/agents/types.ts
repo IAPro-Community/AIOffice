@@ -25,6 +25,10 @@ export interface SourceAgent {
   aliasId?: string;
   roomId?: string;
   legacySession?: string;
+  /** Interno. A semente anterior só vale para uma identidade reconhecida na 2.x. */
+  legacySeed?: number;
+  legacyAccount?: string;
+  appearanceSeed?: number;
   projectName?: string;
   status: AgentStatus;
   activity?: string;

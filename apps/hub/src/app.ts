@@ -17,6 +17,7 @@ import type { Registry } from './registry.ts';
 import type { Store } from './store.ts';
 
 export interface HubConfig {
+  integrations?: ReturnType<typeof import('./integrations.ts').createIntegrations>;
   maestro?: ReturnType<typeof import('./maestro.ts').createMaestro>;
   profile?: import('./previous-profile.ts').PreviousProfile;
   history?: ReturnType<typeof import('./history/index.ts').createHistory>;
@@ -158,6 +159,7 @@ export function createHub(config: HubConfig): Server {
       const body = get ? {} : await jsonBody(req, res, 64 * 1024);
       if (!isObject(body)) throw new HttpError(400, 'Pedido inválido.');
       registry.refresh(clock());
+      if (path === '/api/mod/usage') return sendJson(res, 200, { ok: !!config.integrations?.report(body) });
       if (path === '/api/original') return sendJson(res, 200, bridge.list());
       if (path === '/api/messages') return sendJson(res, 201, bridge.send(body));
       if (path === '/api/mod/inbox' || path === '/api/codex/bridge/poll') return sendJson(res, 200, bridge.poll(body, head === 'codex'));
@@ -172,13 +174,29 @@ export function createHub(config: HubConfig): Server {
       throw new HttpError(404, 'Ação desconhecida.');
     }
 
-    if (head === 'maestro') {
+    if (head === 'maestro' || head === 'integrations') {
       const origin = req.headers.origin;
       const site = req.headers['sec-fetch-site'];
       if (extension || req.socket.remoteAddress !== '127.0.0.1' || (site && site !== 'same-origin') ||
           (origin !== undefined && origin !== 'http://' + req.headers.host) || (req.method === 'POST' && !origin) ||
           Object.keys(req.headers).some(key => /^(forwarded$|x-forwarded-|cf-connecting-ip$|cf-ray$|x-real-ip$)/.test(key))) {
-        throw new HttpError(403, 'Abra a tela local da central para controlar o Maestro.');
+        throw new HttpError(403, 'Abra a tela local da central para controlar as integrações.');
+      }
+      if (head === 'integrations') {
+        const service = config.integrations;
+        if (!service) throw new HttpError(503, 'Integrações indisponíveis.');
+        if (parts.length === 1) {
+          allow(req, res, 'GET');
+          return sendJson(res, 200, { items: service.list() });
+        }
+        if (parts.length !== 3 || !a || (b !== 'install' && b !== 'remove')) throw new HttpError(404, 'Ação desconhecida.');
+        if (req.method !== 'POST') allow(req, res, 'POST');
+        const raw = await readBody(req, res, ENVELOPE_SLACK);
+        if (raw.length) allow(req, res, 'POST');
+        const body = raw.length ? parseJson(raw) : {};
+        if (!isObject(body) || Object.keys(body).length) throw new HttpError(400, 'O pedido deve estar vazio.');
+        const { accepted, item } = service.request(a, b);
+        return sendJson(res, accepted ? 202 : 409, item);
       }
       const maestro = config.maestro;
       if (!maestro) throw new HttpError(503, 'Controle do Maestro indisponível.');

@@ -4,7 +4,8 @@
  */
 import './quotas.css';
 import type { AgentSnapshot, QuotaAccount } from '@aioffice3/protocol';
-import { LEVEL_WORDS, ageWords, leftWords, quotaAlerts, quotaCards, quotaSummary, quotaTopChips, resetWords, wallPages, type QuotaBar, type QuotaCard, type QuotaLevel, type QuotasSource } from './quotas.ts';
+import { STATUS_WORDS, providerName } from '../agents/words.ts';
+import { LEVEL_WORDS, ageWords, leftWords, matchAgentsToQuotas, quotaAlerts, quotaCards, quotaSummary, quotaTopChips, resetWords, wallPages, type AgentQuotaLink, type QuotaBar, type QuotaCard, type QuotaLevel, type QuotasSource } from './quotas.ts';
 
 type Attr = string | number | boolean | undefined | ((event: Event) => void);
 type Child = Node | string | null | undefined | false;
@@ -35,6 +36,10 @@ export interface QuotasUiOptions {
   link: 'hub' | 'local';
   /** Agentes do prédio, para dizer quantos gastam cada cota. */
   agents(): readonly AgentSnapshot[];
+  /** Opcional: atualiza a lista de agentes por conta enquanto o painel estiver aberto. */
+  subscribeAgents?(listener: () => void): () => void;
+  /** Abre a gaveta do agente ao clicar nele no painel de cotas. */
+  onOpenAgent?(agentId: string): void;
   onWall?: (accounts: readonly QuotaAccount[], now: number) => void;
 }
 
@@ -108,24 +113,41 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
       el('span', { class: 'qt-back' }, back || 'hora de renovar não informada'));
   }
 
-  /** Quantos agentes gastam esta cota. Com duas contas do mesmo provedor não dá para saber de qual: fica sem a linha. */
-  function crew(c: QuotaCard, cards: readonly QuotaCard[]): string {
-    if (cards.filter((x) => x.provider === c.provider && x.demo === c.demo).length !== 1) return '';
-    const mine = options.agents().filter((a) => a.provider === c.provider && !!a.demo === c.demo && a.status !== 'offline');
-    if (!mine.length) return 'Nenhum agente desta IA no prédio agora.';
-    const busy = mine.filter((a) => a.status === 'working').length;
-    return `${people(mine.length)} desta IA no prédio, ${busy ? `${busy} trabalhando` : 'nenhum trabalhando'}.`;
+  /** Agentes vinculados unicamente a esta cota por `provider` e `profiles.includes(key.account)` (D17 / C15). */
+  function crewSection(c: QuotaCard, linked: readonly AgentSnapshot[]): HTMLElement | null {
+    if (!linked.length) {
+      if (c.profiles?.length) {
+        return el('p', { class: 'qt-crew-empty' }, 'Nenhum agente ativo vinculado a esta conta agora.');
+      }
+      return null;
+    }
+    const busy = linked.filter((a) => a.status === 'working' || a.status === 'shell').length;
+    const summary = `${people(linked.length)} nesta conta${busy ? ` · ${busy} em atividade` : ''}`;
+    return el('div', { class: 'qt-crew', 'data-quota-agents': c.id },
+      el('p', { class: 'qt-crew-head' }, summary),
+      el('ul', { class: 'qt-crew-list' }, ...linked.map((agent) => {
+        const label = `${agent.name} · ${STATUS_WORDS[agent.status]}`;
+        return el('li', {},
+          options.onOpenAgent
+            ? el('button', {
+              type: 'button',
+              class: `qt-agent-pill qt-st-${agent.status}`,
+              onclick: () => { ui.close(false); options.onOpenAgent?.(agent.id); },
+            }, el('strong', {}, agent.name), el('span', {}, STATUS_WORDS[agent.status]))
+            : el('span', { class: `qt-agent-pill qt-st-${agent.status}`, title: label }, el('strong', {}, agent.name), el('span', {}, STATUS_WORDS[agent.status])),
+        );
+      })),
+    );
   }
 
-  function cardNode(c: QuotaCard, cards: readonly QuotaCard[], now: number): HTMLElement {
+  function cardNode(c: QuotaCard, linked: readonly AgentSnapshot[], now: number): HTMLElement {
     const empty = c.level === 'none'
       ? (c.bars.length ? 'Só há leituras por modelo. A cota geral ainda é desconhecida.' : 'Aguardando uma nova leitura da cota geral.')
       : c.level === 'out' && !c.bars.length ? 'A ferramenta avisou que esta conta está sem cota para usar agora.' : '';
-    const who = crew(c, cards);
     const usage = c.activity;
     const amount = (n: number) => n.toLocaleString('pt-BR');
     const activity = usage ? `Histórico local de todos os provedores do OpenCode. Total de ${amount(usage.sessions)} sessões até ${new Date(usage.lastAt).toLocaleDateString('pt-BR')}. Tokens de entrada ${amount(usage.input)} · saída ${amount(usage.output)}.` : '';
-    return el('section', { class: `qt-acc qt-${c.level}`, 'data-provider': c.provider },
+    return el('section', { class: `qt-acc qt-${c.level}`, 'data-provider': c.provider, 'data-quota-id': c.id },
       el('header', { class: 'qt-acc-head' },
         el('span', { class: 'qt-chip', 'aria-hidden': 'true' }),
         el('strong', {}, c.label),
@@ -135,7 +157,30 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
       activity ? el('p', { class: 'qt-note' }, activity) : null,
       empty ? el('p', { class: 'qt-note' }, usage ? 'O OpenCode não informou o limite do plano. Saldo indisponível.' : empty) : null,
       c.old ? el('p', { class: 'qt-note qt-warn' }, `Leitura antiga (${ageWords(c.age)}): o uso pode ter subido desde a última consulta.`) : null,
-      el('p', { class: 'qt-foot' }, [c.old || !c.hasReading ? '' : ageWords(c.age), who].filter(Boolean).join(' · ')));
+      crewSection(c, linked),
+      el('p', { class: 'qt-foot' }, c.old || !c.hasReading ? '' : ageWords(c.age)));
+  }
+
+  function agentsByAccountSection(links: readonly AgentQuotaLink[]): HTMLElement | null {
+    if (!links.length) return null;
+    return el('section', { class: 'qt-links', 'aria-label': 'Agentes e suas contas de cota' },
+      el('h3', { class: 'qt-links-title' }, 'Agentes por conta'),
+      el('ul', { class: 'qt-links-list' }, ...links.map(({ agent, account }) =>
+        el('li', { class: 'qt-link-row', 'data-agent-id': agent.id, ...(account ? { 'data-account-id': account.id } : {}) },
+          el('div', { class: 'qt-link-who' },
+            options.onOpenAgent
+              ? el('button', {
+                type: 'button',
+                class: 'qt-link-btn',
+                onclick: () => { ui.close(false); options.onOpenAgent?.(agent.id); },
+              }, agent.name)
+              : el('strong', {}, agent.name),
+            el('span', { class: 'qt-link-prov' }, providerName(agent.provider)),
+          ),
+          el('span', { class: `qt-link-acc${account ? '' : ' qt-link-none'}` }, account ? account.label : 'Sem vínculo de cota'),
+        ),
+      )),
+    );
   }
 
   function render(): void {
@@ -179,18 +224,20 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
     }
     if (!isOpen) return;
 
+    const matched = matchAgentsToQuotas(source.accounts(), options.agents());
     const demoOnly = cards.length > 0 && cards.every((c) => c.demo);
     const parts: (HTMLElement | null)[] = [
       source.stale() ? el('p', { class: 'qt-notice' }, 'A central parou de responder. Estes números podem estar velhos.') : null,
       demoOnly ? el('p', { class: 'qt-notice' }, options.link === 'local'
         ? 'A central está desligada: estes são números de exemplo, não as suas cotas.'
         : 'Ainda não achei nenhuma leitura de cota neste computador: estes são números de exemplo.') : null,
-      ...visible.map(a => cardNode(cards.find(c => c.id === a.id)!, cards, now)),
+      ...visible.map(a => cardNode(cards.find(c => c.id === a.id)!, matched.byAccountId.get(a.id) ?? [], now)),
       pages.length > 1 ? el('strong', { class: 'qt-more' }, 'Outras cotas') : null,
-      ...cards.filter(c => !visible.some(a => a.id === c.id)).map(c => cardNode(c, cards, now)),
+      ...cards.filter(c => !visible.some(a => a.id === c.id)).map(c => cardNode(c, matched.byAccountId.get(c.id) ?? [], now)),
       !cards.length ? el('p', { class: 'qt-note' }, source.loading()
         ? 'Lendo as cotas…'
         : 'Nenhuma leitura de cota neste computador ainda.') : null,
+      agentsByAccountSection(matched.links),
       el('p', { class: 'qt-source' }, 'Cada origem aparece separada. OpenBot e OMP podem usar a mesma assinatura de outra ferramenta. Antigravity e OpenCode Go consultam os respectivos serviços quando configurados. As demais leituras são locais.'),
     ];
     body.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
@@ -229,6 +276,7 @@ export function mountQuotasUi(options: QuotasUiOptions): QuotasUi {
     if (roomForChips() !== chipRoom) render();
   });
   source.subscribe(render);
+  options.subscribeAgents?.(() => { if (isOpen) render(); });
   render();
   return ui;
 }

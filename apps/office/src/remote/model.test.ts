@@ -47,11 +47,15 @@ describe('acesso pelo celular: leitura das respostas da central', () => {
     expect(pendingValid(base, 50)).toBe(false);
   });
 
-  it('o código precisa ter 8 dígitos', () => {
+  it('o código precisa ter 8 dígitos e preserva a opção de histórico quando marcada', () => {
     expect(parseInvite({ code: '01234567', expiresAt: 9 }, 'chat')).toEqual({ code: '01234567', expiresAt: 9, level: 'chat' });
+    expect(parseInvite({ code: '01234567', expiresAt: 9 }, 'view', true)).toEqual({ code: '01234567', expiresAt: 9, level: 'view', history: true });
     expect(parseInvite({ code: '1234567', expiresAt: 9 }, 'chat')).toBeNull();
     expect(parseInvite({ code: 12345678, expiresAt: 9 }, 'chat')).toBeNull();
     expect(spacedCode('01234567')).toBe('0123 4567');
+    expect(parseDevices({ devices: [{ id: 'd1', level: 'view', created: 10, history: true }] }).devices).toEqual([
+      { id: 'd1', level: 'view', created: 10, history: true },
+    ]);
   });
 
   it('conta o tempo que falta sem ficar negativo', () => {

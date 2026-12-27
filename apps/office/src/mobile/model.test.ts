@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEEP_LINES, addPage, cleanCode, eventLine, firstAfter, parseAgents, parseDecision, parseReceipt, parseSession } from './model.ts';
+import { KEEP_LINES, addPage, cleanCode, eventLine, firstAfter, parseAgents, parseDecision, parseHistoryList, parseHistoryTranscript, parseReceipt, parseSession } from './model.ts';
 
 const token = 'a'.repeat(43);
 
@@ -74,5 +74,39 @@ describe('página do celular', () => {
     expect(parseReceipt({ state: 'voando' })).toBeNull();
     expect(parseDecision({ pendingLocalConfirmation: true, expiresAt: 9 })).toEqual({ expiresAt: 9 });
     expect(parseDecision({ state: 'applied' })).toBeNull();
+  });
+
+  it('preserva permissão de histórico na sessão e lê lista e conversa do histórico (só leitura)', () => {
+    expect(parseSession({ token, level: 'view', history: true })).toEqual({ token, level: 'view', history: true });
+    expect(parseSession({ token, level: 'view', history: false })).toEqual({ token, level: 'view' });
+
+    const id = 'a'.repeat(32);
+    const list = parseHistoryList({
+      sessions: [
+        { id, title: 'Revisão do painel', name: 'Claude 1', provider: 'claude-code', account: 'default', day: '2026-12-26', updatedAt: 1000, projectName: 'AiOffice' },
+        { id: 'invalido', name: 'X', provider: 'codex', day: '2026-12-26', updatedAt: 1000 },
+      ],
+      total: 1,
+      next: 1,
+      more: false,
+      tz: 'America/Sao_Paulo',
+    });
+    expect(list?.sessions).toHaveLength(1);
+    expect(list?.sessions[0]).toMatchObject({ id, title: 'Revisão do painel', projectName: 'AiOffice' });
+
+    const transcript = parseHistoryTranscript({
+      id,
+      revision: 'rev-1',
+      readOnly: true,
+      recentOnly: true,
+      events: [
+        { seq: 1, at: 100, agentId: 'a', kind: 'message.user', text: 'Oi' },
+        { seq: 2, at: 200, agentId: 'a', kind: 'message.agent', text: 'Pronto.' },
+      ],
+      next: 2,
+      more: false,
+    }, 'Claude 1');
+    expect(transcript?.revision).toBe('rev-1');
+    expect(transcript?.lines.map((l) => l.text)).toEqual(['Oi', 'Pronto.']);
   });
 });

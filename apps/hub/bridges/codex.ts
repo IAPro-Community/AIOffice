@@ -1,14 +1,10 @@
-/** Processo opcional do computador que tem o Codex. Só roda queue, sem abrir um turno em cópia. */
+/** Ponte interna da central. Só roda queue, sem abrir um turno em cópia. */
 import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
-import { discoverProfiles } from '../src/profiles.ts';
+import { isAbsolute } from 'node:path';
 import { isObject } from '../src/http.ts';
 
-export async function deliverBatch(port: number, binary: string, roots: Set<string>) {
+export async function deliverBatch(port: number, binary: string, roots: Set<string>, running = () => true) {
   if (!Number.isInteger(port) || port <= 0 || port > 65535 || !isAbsolute(binary) || !statSync(binary).isFile()) {
     throw new Error('Indique a porta local e o executável do Codex.');
   }
@@ -23,6 +19,7 @@ export async function deliverBatch(port: number, binary: string, roots: Set<stri
   const batch = await post('poll', {});
   if (!isObject(batch) || !Array.isArray(batch.messages)) return;
   for (const message of batch.messages.slice(0, 8)) {
+    if (!running()) return;
     if (!isObject(message) || typeof message.id !== 'string') continue;
     const { id, thread, text, codexHome } = message;
     let ok = false;
@@ -38,20 +35,5 @@ export async function deliverBatch(port: number, binary: string, roots: Set<stri
       ok = result;
     }
     await post('ack', { results: [{ id, ok }] });
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const port = Number(process.env.AIOFFICE_V3_PORT);
-  const bin = process.env.AIOFFICE_V3_CODEX_BIN;
-  if (!bin || !isAbsolute(bin) || !statSync(bin).isFile() || !Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new Error('Configure AIOFFICE_V3_PORT e AIOFFICE_V3_CODEX_BIN.');
-  }
-  const profiles = discoverProfiles(process.env, homedir(), process.env.AIOFFICE_V3_OPENBOT || join(homedir(), '.config', 'OpenBot'));
-  const roots = new Set(profiles.filter(p => p.provider === 'codex').map(p => p.root));
-  for (;;) {
-    try { await deliverBatch(port, bin, roots); }
-    catch { /* Se falhar, nunca repetir uma mensagem já retirada. */ }
-    await wait(1500);
   }
 }

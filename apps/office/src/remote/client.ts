@@ -44,8 +44,8 @@ export interface RemoteClient {
   /** Abre o endereço temporário na internet. Só a pedido de quem está no computador. */
   start(): Promise<RemoteStatus>;
   stop(): Promise<RemoteStatus>;
-  /** Código de 8 dígitos, uso único, vale 2 minutos. */
-  invite(level: RemoteLevel): Promise<RemoteInvite>;
+  /** Código de 8 dígitos, uso único, vale 2 minutos. `history: true` libera leitura do histórico (só leitura). */
+  invite(level: RemoteLevel, history?: boolean): Promise<RemoteInvite>;
   devices(): Promise<{ devices: RemoteDevice[]; pending: RemotePending[] }>;
   revoke(id: string): Promise<void>;
   /** Confirma aqui a decisão que um aparelho pediu, presa à ação exata. */
@@ -70,8 +70,9 @@ export function createRemoteClient(): RemoteClient {
     async stop() {
       return parseStatus(await call('/api/remote/stop', {}));
     },
-    async invite(level) {
-      const invite = parseInvite(await call('/api/remote/invite', { level }), level);
+    async invite(level, history = false) {
+      const payload = history ? { level, history: true } : { level };
+      const invite = parseInvite(await call('/api/remote/invite', payload), level, history);
       if (!invite) throw new RemoteFailure(502, 'A central respondeu algo que não entendi.');
       return invite;
     },

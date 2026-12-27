@@ -10,6 +10,35 @@ export type Level = 'view' | 'chat' | 'command';
 export interface Session {
   token: string;
   level: Level;
+  /** Verdadeiro quando o convite autorizou leitura do histórico encerrado (só leitura). */
+  history?: boolean;
+}
+
+export interface MobileHistorySession {
+  id: string;
+  title: string;
+  name: string;
+  provider: string;
+  account: string;
+  day: string;
+  updatedAt: number;
+  projectName?: string;
+  liveId?: string;
+}
+
+export interface MobileHistoryList {
+  sessions: MobileHistorySession[];
+  total: number;
+  next: number;
+  more: boolean;
+}
+
+export interface MobileHistoryTranscript {
+  id: string;
+  revision: string;
+  lines: Line[];
+  next: number;
+  more: boolean;
 }
 
 export interface MobileAgent {
@@ -60,7 +89,7 @@ export function parseSession(raw: unknown): Session | null {
     }
   }
   if (!isObject(value) || typeof value.token !== 'string' || !/^[\w-]{43}$/.test(value.token) || !isLevel(value.level)) return null;
-  return { token: value.token, level: value.level };
+  return { token: value.token, level: value.level, ...(value.history === true ? { history: true } : {}) };
 }
 
 function parseApproval(raw: unknown): AgentApproval | undefined {
@@ -185,3 +214,52 @@ export function parseDecision(raw: unknown): { expiresAt: number } | null {
 }
 
 export const secondsLeft = (expiresAt: number, now: number): number => Math.max(0, Math.ceil((expiresAt - now) / 1000));
+
+/** Lê a resposta paginada de `GET /api/history` no celular (somente leitura). */
+export function parseHistoryList(raw: unknown): MobileHistoryList | null {
+  if (!isObject(raw) || !Array.isArray(raw.sessions)) return null;
+  const sessions: MobileHistorySession[] = [];
+  for (const item of raw.sessions) {
+    if (
+      !isObject(item) ||
+      typeof item.id !== 'string' || !/^[a-f0-9]{32}$/.test(item.id) ||
+      typeof item.name !== 'string' ||
+      typeof item.provider !== 'string' ||
+      typeof item.day !== 'string' ||
+      typeof item.updatedAt !== 'number'
+    ) continue;
+    sessions.push({
+      id: item.id,
+      title: typeof item.title === 'string' && item.title.trim() ? item.title : item.name,
+      name: item.name,
+      provider: item.provider,
+      account: typeof item.account === 'string' ? item.account : '',
+      day: item.day,
+      updatedAt: item.updatedAt,
+      ...(typeof item.projectName === 'string' && item.projectName ? { projectName: item.projectName } : {}),
+      ...(typeof item.liveId === 'string' && item.liveId ? { liveId: item.liveId } : {}),
+    });
+  }
+  const total = typeof raw.total === 'number' && Number.isFinite(raw.total) ? raw.total : sessions.length;
+  const next = typeof raw.next === 'number' && Number.isFinite(raw.next) ? raw.next : sessions.length;
+  return { sessions, total, next, more: raw.more === true };
+}
+
+/** Lê uma página de `GET /api/history/:id` e converte os eventos para exibição somente leitura. */
+export function parseHistoryTranscript(raw: unknown, agentName: string): MobileHistoryTranscript | null {
+  if (!isObject(raw) || typeof raw.id !== 'string' || typeof raw.revision !== 'string' || !Array.isArray(raw.events) || typeof raw.next !== 'number') {
+    return null;
+  }
+  const lines: Line[] = [];
+  for (const item of raw.events) {
+    const line = eventLine(item, agentName);
+    if (line) lines.push(line);
+  }
+  return {
+    id: raw.id,
+    revision: raw.revision,
+    lines,
+    next: raw.next,
+    more: raw.more === true,
+  };
+}

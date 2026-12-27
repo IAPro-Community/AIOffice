@@ -36,6 +36,12 @@ All notable changes to AIOffice will be documented in this file.
 - Várias contas ao mesmo tempo, como na 2.x: perfis separados de Claude Code e de Codex aparecem cada um com as suas sessões, o seu histórico e a sua cota.
 - Codex na cena, como na 2.x: o comando que está rodando aparece no balão (com o ícone de testes quando é teste) e o subagente vira boneco próprio, com o selo SUB.
 - Agente fixado numa sala fica nela mesmo com a sala automática ligada. Personagem com desenho próprio também senta.
+- Integrações com as ferramentas, como na 2.x, mas só a pedido: plugins do Claude Code, ganchos do Codex e do Antigravity e ponte do OMP ligam e desligam em Configurações > Ferramentas > Integrações, sempre com confirmação. Nada é instalado ao abrir o aplicativo; o que já existia na configuração da ferramenta é preservado e a remoção desfaz só o que o AIOffice gravou.
+- Painel do agente: mensagem direto para a sessão original (com recibo, sem reenvio automático) e pedidos de permissão e perguntas da sessão original, com "Permitir uma vez", "Recusar" e "Devolver ao terminal". Nada é aprovado sem clique.
+- Cotas: cada conta mostra os agentes que estão usando ela, e cada agente mostra a conta dele.
+- Celular: convite com leitura do histórico (só leitura) e aba Histórico na página do celular.
+- Quem vem da 2.x: amizades e rivalidades dos personagens continuam as mesmas quando a sessão antiga é reconhecida com segurança.
+- Linha de comando: `aioffice maestro` (ver, verificar, instalar, atualizar) e `aioffice integrations` (listar, ligar, desligar). O que muda o computador só roda com `--yes`.
 
 ### Alterado
 

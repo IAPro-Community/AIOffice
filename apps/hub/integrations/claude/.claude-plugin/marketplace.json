@@ -1,0 +1,23 @@
+{
+  "name": "aioffice-v3",
+  "owner": {
+    "name": "AiOffice"
+  },
+  "plugins": [
+    {
+      "name": "aioffice-messages",
+      "description": "Mensagens na sessão original",
+      "source": "./messages"
+    },
+    {
+      "name": "aioffice-permissions",
+      "description": "Decisões explícitas no escritório",
+      "source": "./permissions"
+    },
+    {
+      "name": "aioffice-usage",
+      "description": "Cotas da sessão",
+      "source": "./usage"
+    }
+  ]
+}

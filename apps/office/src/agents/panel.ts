@@ -23,6 +23,11 @@ import { loadTemplates, removeTemplate, resetTemplates, saveTemplates, upsertTem
 import { bondBetween, personaFor, TRAITS, type Bond } from '../social/persona.ts';
 import { TURN_REWARD, type Wallet } from '../social/wallet.ts';
 import {
+  ORIGINAL_DENY_MAX, ORIGINAL_FINAL_STATES, ORIGINAL_OTHER_MAX, ORIGINAL_RECEIPT_WORDS, ORIGINAL_TEXT_MAX,
+  buildOriginalAnswers, formatOriginalInput, originalDeadline,
+  type OriginalChannel, type OriginalDecisionPayload, type OriginalQuestionDraft, type OriginalReceipt, type OriginalRequest,
+} from '../app/original-channel.ts';
+import {
   ACCESS_WORDS, FEED_FILTERS, FEED_FILTER_WORDS, RECEIPT_WORDS, STATUS_WORDS,
   accessWords, approvalDeadline, approvalTitle, canInterrupt, clock, destinationBadge, inFeedFilter, parentIdOf, providerName, quickOrders, routeBrief, routeNote, sendOptions, since, whyNoSend,
   type FeedFilter, type QuickOrder, type SendOption,
@@ -44,6 +49,8 @@ export interface AgentPanelOptions {
   place?: AgentPlaces;
   /** Terminal interativo. Ausente ou desligado: o painel não oferece. */
   terminal?: AgentTerminal;
+  /** Canal local da sessão original (D16, C07, C08). Ausente quando indisponível ou em replay. */
+  original?: OriginalChannel;
   /** Personagem, personalidade, carteira e relações dentro da gaveta (D14). */
   social?: AgentSocial;
 }
@@ -116,6 +123,30 @@ interface Sent {
   home: string;
 }
 
+interface SentOriginal {
+  id: string;
+  agentId: string;
+  label: string;
+  receipt: OriginalReceipt;
+  checking?: boolean;
+  checkNote?: string;
+}
+
+type SendTarget = 'copy' | 'original';
+
+interface OriginalReqUi {
+  key: string;
+  req: OriginalRequest;
+  armed: boolean;
+  busy: boolean;
+  error: string;
+  denyReason: string;
+  /** Para perguntas sem multiSelect, marca quando o usuário escolheu "Outro". */
+  otherSelected: boolean[];
+  drafts: OriginalQuestionDraft[];
+  dueNode: HTMLElement | null;
+}
+
 export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const { source } = options;
   let isOpen = false;
@@ -128,7 +159,14 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   let timer = 0;
   let refSeq: number | undefined;
   let retry: Command | null = null;
+  let origRetry: { id: string; agentId: string; text: string } | null = null;
   let sent: Sent[] = [];
+  let sentOriginal: SentOriginal[] = [];
+  let sendTarget: SendTarget = 'copy';
+  let userPickedTarget = false;
+  let origKey = '';
+  let origNotice = '';
+  const origReqStates = new Map<string, OriginalReqUi>();
   let optionsKey = '';
   let stopArmed = 0;
   let placeKey = '';
@@ -210,10 +248,12 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const filterRow = el('div', { class: 'ag-filter', role: 'group', 'aria-label': 'O que mostrar da conversa' },
     ...FEED_FILTERS.map((f) => el('button', { type: 'button', class: 'ag-pill', 'data-filter': f, 'aria-pressed': String(f === feedFilter), onclick: () => setFilter(f) }, FEED_FILTER_WORDS[f])));
   const approvalBox = el('section', { class: 'ag-approval', 'aria-live': 'polite', 'aria-label': 'Pedido de aprovação', hidden: true });
+  const origReqBox = el('section', { class: 'ag-orig-reqs', 'aria-live': 'polite', 'aria-label': 'Pedidos da sessão original', hidden: true });
   const feed = el('ol', { class: 'ag-feed', 'aria-label': 'Linha do tempo do agente' });
   const empty = el('p', { class: 'ag-empty' }, 'Carregando a conversa…');
   const liveBox = el('section', { class: 'ag-live', 'aria-label': 'O que o agente está fazendo agora', hidden: true });
   const refBox = el('div', { class: 'ag-ref', hidden: true });
+  const targetRow = el('div', { class: 'ag-target', role: 'radiogroup', 'aria-label': 'Destino da mensagem', hidden: true });
   const destBox = el('div', { class: 'ag-dest', hidden: true });
   const chips = el('div', { class: 'ag-chips', role: 'group', 'aria-label': 'Pedidos prontos', hidden: true });
   const tplBox = el('section', { class: 'ag-tpl-box', 'aria-label': 'Modelos de fluxo', hidden: true });
@@ -225,12 +265,17 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   const why = el('p', { class: 'ag-why' });
   const problem = el('p', { class: 'ag-problem', role: 'alert', hidden: true });
   const receipts = el('div', { class: 'ag-receipts', 'aria-live': 'polite' });
-  const composer = el('footer', { class: 'ag-composer' }, refBox, destBox, chips, tplBox, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
+  const composer = el('footer', { class: 'ag-composer' }, refBox, targetRow, destBox, chips, tplBox, input, accessRow, accessHint, sendRow, route, why, problem, receipts);
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
     const agent = find(current);
-    const first = agent ? sendOptions(agent)[0] : undefined;
+    if (!agent) return;
+    if (sendTarget === 'original') {
+      if (canSendOriginal(agent)) void sendOriginalText();
+      return;
+    }
+    const first = sendOptions(agent)[0];
     if (first) void sendText(first.mode);
   });
   const sessView = el('section', { class: 'ag-view', hidden: true },
@@ -240,6 +285,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     sessSocial,
     el('div', { class: 'ag-tools' }, filterRow, search, counter),
     el('div', { class: 'ag-scroll' }, empty, feed, liveBox),
+    origReqBox,
     approvalBox,
     composer);
 
@@ -253,9 +299,18 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   document.body.append(drawer);
   const scroller = feed.parentElement as HTMLElement;
 
+  function canSendOriginal(agent: AgentSnapshot | undefined): boolean {
+    if (!agent || agent.demo || agent.status === 'offline' || parentIdOf(agent)) return false;
+    return !!options.original?.canSendTo(agent.id);
+  }
+
   function renderLauncher(): void {
     const active = source.list().filter((a) => a.status !== 'offline');
-    const waiting = active.filter((a) => a.status === 'waiting_user').length;
+    const waitingIds = new Set(active.filter((a) => a.status === 'waiting_user').map((a) => a.id));
+    for (const req of options.original?.snapshot().requests ?? []) {
+      if (active.some((a) => a.id === req.agentId)) waitingIds.add(req.agentId);
+    }
+    const waiting = waitingIds.size;
     badge.textContent = String(active.length);
     launcher.classList.toggle('ag-attn', waiting > 0);
     launcher.setAttribute('aria-expanded', String(isOpen));
@@ -434,6 +489,9 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
                 el('span', { class: 'ag-row-top' },
                   el('strong', {}, agent.name),
                   pid ? el('span', { class: 'ag-sub-tag', title: parent ? `Subagente de ${parent.name}` : 'Subagente' }, 'Subagente') : null,
+                  (options.original?.requestsFor(agent.id).length ?? 0) > 0
+                    ? el('span', { class: 'ag-orig-tag', title: 'Pedido pendente na sessão original' }, 'Sessão original')
+                    : null,
                   chip(agent),
                 ),
                 el('span', { class: 'ag-row-sub' }, cut(agent.status === 'waiting_user' ? agent.waitingFor ?? 'Espera uma resposta sua.' : agent.activity ?? `${providerName(agent.provider)} · ${since(agent.statusSince)}`, 140)),
@@ -712,6 +770,309 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     approvalBox.replaceChildren(...card.filter((node): node is HTMLElement => !!node));
   }
 
+  /** Pedidos pendentes de permissão ou pergunta (AskUserQuestion) vindos da sessão original (D16 / C08). */
+  function renderOriginalRequests(force = false): void {
+    const agentId = current;
+    const channel = options.original;
+    const list = agentId && channel ? channel.requestsFor(agentId) : [];
+    const activeKeys = new Set(list.map((r) => `${r.id}|${r.actionHash}`));
+    for (const k of [...origReqStates.keys()]) {
+      if (!activeKeys.has(k)) origReqStates.delete(k);
+    }
+    const key = `${agentId ?? ''}|${[...activeKeys].join(',')}|${origNotice}`;
+    if (!force && key === origKey) {
+      const now = Date.now();
+      for (const st of origReqStates.values()) {
+        if (st.dueNode) st.dueNode.textContent = originalDeadline(st.req.expiresAt, now);
+      }
+      return;
+    }
+    origKey = key;
+    origReqBox.hidden = !list.length && !origNotice;
+    if (origReqBox.hidden) {
+      origReqBox.replaceChildren();
+      return;
+    }
+
+    const now = Date.now();
+    const cards: HTMLElement[] = [];
+    if (origNotice) {
+      cards.push(el('p', { class: 'ag-note ag-orig-notice', role: 'status' }, origNotice));
+    }
+
+    for (const req of list) {
+      const rKey = `${req.id}|${req.actionHash}`;
+      let st = origReqStates.get(rKey);
+      if (!st) {
+        st = {
+          key: rKey,
+          req,
+          armed: false,
+          busy: false,
+          error: '',
+          denyReason: '',
+          otherSelected: (req.questions ?? []).map(() => false),
+          drafts: (req.questions ?? []).map(() => ({ options: [], other: '' })),
+          dueNode: null,
+        };
+        origReqStates.set(rKey, st);
+        window.setTimeout(() => {
+          const cur = origReqStates.get(rKey);
+          if (cur && !cur.armed) {
+            cur.armed = true;
+            if (current === req.agentId) renderOriginalRequests(true);
+          }
+        }, APPROVAL_ARM_MS);
+      } else {
+        st.req = req;
+      }
+      const state = st;
+      const isQuestions = !!(req.questions && req.questions.length > 0);
+      const due = el('p', { class: 'ag-ap-due ag-orig-due' }, originalDeadline(req.expiresAt, now));
+      state.dueNode = due;
+
+      const submitDecision = async (behavior: OriginalDecisionPayload['behavior']): Promise<void> => {
+        if (!channel || state.busy || !state.armed) return;
+        let payload: OriginalDecisionPayload;
+        if (behavior === 'answer') {
+          if (!req.questions) return;
+          const built = buildOriginalAnswers(req.questions, state.drafts);
+          if (!built.ok) {
+            state.error = built.error;
+            renderOriginalRequests(true);
+            return;
+          }
+          payload = { agentId: req.agentId, actionHash: req.actionHash, behavior: 'answer', answers: built.answers };
+        } else if (behavior === 'deny') {
+          const reason = state.denyReason.trim().slice(0, ORIGINAL_DENY_MAX);
+          payload = {
+            agentId: req.agentId,
+            actionHash: req.actionHash,
+            behavior: 'deny',
+            ...(reason ? { message: reason } : {}),
+          };
+        } else if (behavior === 'allow') {
+          if (isQuestions) return;
+          payload = { agentId: req.agentId, actionHash: req.actionHash, behavior: 'allow' };
+        } else {
+          payload = { agentId: req.agentId, actionHash: req.actionHash, behavior: 'terminal' };
+        }
+
+        state.busy = true;
+        state.error = '';
+        origNotice = '';
+        renderOriginalRequests(true);
+        try {
+          // Atualiza o pedido antes de decidir para conferir se venceu ou mudou na sessão original.
+          const latest = await channel.refresh();
+          const stillThere = latest.requests.find(
+            (r) => r.id === req.id && r.agentId === req.agentId && r.actionHash === req.actionHash && r.expiresAt > Date.now(),
+          );
+          if (!stillThere) {
+            state.busy = false;
+            origNotice = 'Este pedido mudou ou venceu na sessão original antes da decisão. Nada foi aprovado.';
+            origReqStates.delete(rKey);
+            renderOriginalRequests(true);
+            return;
+          }
+          await channel.decide(req.id, payload);
+          origReqStates.delete(rKey);
+          origNotice = behavior === 'terminal'
+            ? 'Controle devolvido ao terminal original.'
+            : behavior === 'deny'
+              ? 'Recusa enviada à sessão original.'
+              : behavior === 'answer'
+                ? 'Respostas enviadas à sessão original.'
+                : 'Permissão única enviada à sessão original.';
+          renderOriginalRequests(true);
+          renderLauncher();
+        } catch (err) {
+          state.busy = false;
+          state.error = err instanceof Error && err.message ? err.message : 'Não foi possível enviar a decisão.';
+          renderOriginalRequests(true);
+        }
+      };
+
+      const answerBtnRef: { btn: HTMLButtonElement | null } = { btn: null };
+      const syncAnswerButton = (): void => {
+        if (!answerBtnRef.btn || !req.questions) return;
+        const valid = buildOriginalAnswers(req.questions, state.drafts).ok;
+        answerBtnRef.btn.disabled = !state.armed || state.busy || !valid;
+      };
+
+      const questionNodes: HTMLElement[] = [];
+      if (req.questions) {
+        req.questions.forEach((q, qIdx) => {
+          const draft = state.drafts[qIdx] ?? (state.drafts[qIdx] = { options: [], other: '' });
+          const groupName = `ag-orig-q-${req.id}-${qIdx}`;
+          const otherInput = el('input', {
+            type: 'text',
+            class: 'ag-search ag-orig-other-in',
+            maxlength: ORIGINAL_OTHER_MAX,
+            value: draft.other,
+            placeholder: q.multiSelect ? 'Outra resposta (opcional)' : 'Escreva sua resposta…',
+            'aria-label': `Outra resposta para a pergunta ${qIdx + 1}`,
+          }) as HTMLInputElement;
+
+          const optionControls: HTMLElement[] = q.options.map((optLabel, optIdx) => {
+            if (q.multiSelect) {
+              const cb = el('input', {
+                type: 'checkbox',
+                checked: draft.options.includes(optIdx),
+                disabled: state.busy,
+                onchange: () => {
+                  if (cb.checked) {
+                    if (!draft.options.includes(optIdx)) draft.options = [...draft.options, optIdx].sort((a, b) => a - b);
+                  } else {
+                    draft.options = draft.options.filter((i) => i !== optIdx);
+                  }
+                  state.error = '';
+                  syncAnswerButton();
+                },
+              }) as HTMLInputElement;
+              return el('label', { class: 'ag-orig-opt' }, cb, el('span', {}, optLabel));
+            }
+            const rb = el('input', {
+              type: 'radio',
+              name: groupName,
+              checked: !state.otherSelected[qIdx] && draft.options[0] === optIdx,
+              disabled: state.busy,
+              onchange: () => {
+                if (!rb.checked) return;
+                state.otherSelected[qIdx] = false;
+                draft.options = [optIdx];
+                draft.other = '';
+                otherInput.value = '';
+                state.error = '';
+                syncAnswerButton();
+              },
+            }) as HTMLInputElement;
+            return el('label', { class: 'ag-orig-opt' }, rb, el('span', {}, optLabel));
+          });
+
+          if (!q.multiSelect) {
+            const otherRadio = el('input', {
+              type: 'radio',
+              name: groupName,
+              checked: state.otherSelected[qIdx],
+              disabled: state.busy,
+              onchange: () => {
+                if (!otherRadio.checked) return;
+                state.otherSelected[qIdx] = true;
+                draft.options = [];
+                state.error = '';
+                syncAnswerButton();
+                otherInput.focus();
+              },
+            }) as HTMLInputElement;
+            otherInput.addEventListener('focus', () => {
+              if (!state.otherSelected[qIdx]) {
+                state.otherSelected[qIdx] = true;
+                otherRadio.checked = true;
+                draft.options = [];
+                syncAnswerButton();
+              }
+            });
+            otherInput.addEventListener('input', () => {
+              state.otherSelected[qIdx] = true;
+              otherRadio.checked = true;
+              draft.options = [];
+              draft.other = otherInput.value;
+              state.error = '';
+              syncAnswerButton();
+            });
+            optionControls.push(
+              el('label', { class: 'ag-orig-opt' }, otherRadio, el('span', {}, 'Outro (escrever)')),
+              otherInput,
+            );
+          } else {
+            otherInput.addEventListener('input', () => {
+              draft.other = otherInput.value;
+              state.error = '';
+              syncAnswerButton();
+            });
+            optionControls.push(otherInput);
+          }
+
+          questionNodes.push(
+            el('fieldset', { class: 'ag-orig-q' },
+              el('legend', { class: 'ag-orig-q-title' }, `${qIdx + 1}. ${q.question}`),
+              el('p', { class: 'ag-note' }, q.multiSelect ? 'Escolha uma ou mais opções (ou escreva em Outro).' : 'Escolha uma opção.'),
+              ...optionControls,
+            ),
+          );
+        });
+      }
+
+      const denyInput = el('input', {
+        type: 'text',
+        class: 'ag-search ag-orig-deny-in',
+        maxlength: ORIGINAL_DENY_MAX,
+        value: state.denyReason,
+        disabled: state.busy,
+        placeholder: 'Motivo da recusa (opcional)',
+        'aria-label': 'Motivo da recusa na sessão original',
+        oninput: (ev: Event) => { state.denyReason = (ev.currentTarget as HTMLInputElement).value; },
+      });
+
+      const actionButtons: HTMLElement[] = [];
+      if (isQuestions) {
+        const answerBtn = el('button', {
+          type: 'button',
+          class: 'ag-btn ag-approve',
+          disabled: !state.armed || state.busy || !buildOriginalAnswers(req.questions!, state.drafts).ok,
+          onclick: () => void submitDecision('answer'),
+        }, state.busy ? 'Enviando…' : 'Enviar respostas') as HTMLButtonElement;
+        answerBtnRef.btn = answerBtn;
+        actionButtons.push(answerBtn);
+      } else {
+        actionButtons.push(el('button', {
+          type: 'button',
+          class: 'ag-btn ag-approve',
+          disabled: !state.armed || state.busy,
+          onclick: () => void submitDecision('allow'),
+        }, state.busy ? 'Enviando…' : 'Permitir uma vez'));
+      }
+      actionButtons.push(
+        el('button', {
+          type: 'button',
+          class: 'ag-btn',
+          disabled: !state.armed || state.busy,
+          onclick: () => void submitDecision('deny'),
+        }, 'Recusar'),
+        el('button', {
+          type: 'button',
+          class: 'ag-btn',
+          disabled: !state.armed || state.busy,
+          onclick: () => void submitDecision('terminal'),
+        }, 'Devolver ao terminal'),
+      );
+
+      cards.push(
+        el('article', { class: 'ag-orig-card', 'data-orig-req': req.id },
+          el('div', { class: 'ag-orig-head' },
+            el('h3', { class: 'ag-ap-title' }, isQuestions ? 'Pergunta da sessão original' : 'Permissão na sessão original'),
+            el('span', { class: 'ag-orig-tool' }, req.tool),
+          ),
+          ...questionNodes,
+          el('details', { class: 'ag-ap-more ag-orig-raw', open: !isQuestions },
+            el('summary', {}, isQuestions ? 'Ver dados completos recebidos (JSON)' : 'Entrada completa da ferramenta (JSON)'),
+            el('pre', { class: 'ag-ap-what', tabindex: 0, 'aria-label': 'Entrada JSON integral da ferramenta' }, formatOriginalInput(req.input)),
+          ),
+          denyInput,
+          el('div', { class: 'ag-ap-row' }, ...actionButtons),
+          state.error ? el('p', { class: 'ag-problem', role: 'alert' }, state.error) : null,
+          el('p', { class: 'ag-ap-foot' }, isQuestions
+            ? 'Nada é respondido sem o seu clique. Sem resposta, a pergunta fica no terminal original.'
+            : 'Nada é aprovado sem o seu clique. Permitir vale uma vez; sem decisão, vale o terminal.'),
+          due,
+        ),
+      );
+    }
+
+    origReqBox.replaceChildren(...cards);
+  }
+
   /** O nível escolhido, no seletor e na frase que explica o que ele permite. */
   function renderAccess(agent: AgentSnapshot | undefined, levels: InstructionAccess[]): void {
     const many = !!agent && levels.length > 1;
@@ -841,22 +1202,86 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   function renderComposer(force = false): void {
     const agent = find(current);
     const opts: SendOption[] = agent ? sendOptions(agent) : [];
+    const canCopy = opts.length > 0;
+    const canOrig = canSendOriginal(agent);
     const canStop = !!agent && canInterrupt(agent);
-    const levels: InstructionAccess[] = opts.length && agent?.delivery ? agent.delivery.access : [];
-    const quick = opts.length && agent ? quickOrders(agent) : [];
-    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canStop}#${agent ? `${agent.status}#${agent.provider}#${parentIdOf(agent) ?? ''}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}#${templatesOpen}`;
+    // Escolha do destino: nunca trocar de "sessão original" para "cópia" automaticamente.
+    if (!userPickedTarget) {
+      if (canOrig && !canCopy) sendTarget = 'original';
+      else if (canCopy) sendTarget = 'copy';
+    }
+    const useOriginal = sendTarget === 'original' && (canOrig || (userPickedTarget && canCopy));
+    const origLostWhileSelected = sendTarget === 'original' && !canOrig && userPickedTarget;
+    const showComposerInput = canCopy || canOrig || origLostWhileSelected;
+    const levels: InstructionAccess[] = !useOriginal && canCopy && agent?.delivery ? agent.delivery.access : [];
+    const quick = !useOriginal && canCopy && agent ? quickOrders(agent) : [];
+    const key = `${opts.map((o) => o.mode + o.label).join('|')}#${canOrig}#${sendTarget}#${userPickedTarget}#${canStop}#${agent ? `${agent.status}#${agent.provider}#${parentIdOf(agent) ?? ''}` : 'gone'}#${agent?.delivery?.via ?? ''}#${levels.join()}#${openApproval(agent)?.requestId ?? ''}#${quick.map((q) => q.label).join()}#${templatesOpen}`;
     if (key === optionsKey && !force) return;
     optionsKey = key;
-    const dest = agent ? destinationBadge(agent) : null;
-    destBox.hidden = !dest;
-    destBox.className = dest ? `ag-dest ag-dest-${dest.tone}` : 'ag-dest';
-    destBox.textContent = dest ? dest.label : '';
-    sessView.classList.toggle('ag-can-send', opts.length > 0);
-    input.hidden = opts.length === 0;
-    chips.hidden = opts.length === 0;
+
+    // Seletor explícito de destino quando ambos os canais existem (ou quando a ponte caiu com original selecionado).
+    const showTargetSwitch = !!agent && !agent.demo && !parentIdOf(agent) && agent.status !== 'offline' && canCopy && (canOrig || origLostWhileSelected);
+    targetRow.hidden = !showTargetSwitch;
+    if (showTargetSwitch) {
+      targetRow.replaceChildren(
+        el('label', { class: 'ag-level' },
+          el('input', {
+            type: 'radio',
+            name: 'ag-dest-target',
+            value: 'copy',
+            checked: sendTarget === 'copy',
+            onchange: () => {
+              sendTarget = 'copy';
+              userPickedTarget = true;
+              problem.hidden = true;
+              renderComposer(true);
+            },
+          }),
+          el('span', {}, 'Cópia da conversa'),
+        ),
+        el('label', { class: 'ag-level ag-level-orig' },
+          el('input', {
+            type: 'radio',
+            name: 'ag-dest-target',
+            value: 'original',
+            checked: sendTarget === 'original',
+            onchange: () => {
+              sendTarget = 'original';
+              userPickedTarget = true;
+              problem.hidden = true;
+              renderComposer(true);
+            },
+          }),
+          el('span', {}, canOrig ? 'Sessão original' : 'Sessão original (indisponível)'),
+        ),
+      );
+    } else {
+      targetRow.replaceChildren();
+    }
+
+    if (useOriginal) {
+      destBox.hidden = false;
+      destBox.className = origLostWhileSelected ? 'ag-dest ag-dest-copy' : 'ag-dest ag-dest-original';
+      destBox.textContent = origLostWhileSelected
+        ? 'Destino: sessão original (ponte indisponível · não foi trocado para cópia)'
+        : 'Destino: sessão original (pelo plugin/ponte · vai direto ao terminal)';
+    } else {
+      const dest = agent ? destinationBadge(agent) : null;
+      destBox.hidden = !dest;
+      destBox.className = dest ? `ag-dest ag-dest-${dest.tone}` : 'ag-dest';
+      destBox.textContent = dest ? dest.label : '';
+    }
+
+    sessView.classList.toggle('ag-can-send', showComposerInput);
+    input.hidden = !showComposerInput;
+    input.maxLength = useOriginal ? ORIGINAL_TEXT_MAX : TEXT_MAX;
+    input.placeholder = useOriginal
+      ? 'Mensagem para a sessão original (Ctrl+Enter envia · sem reenvio automático)'
+      : 'Escreva o que você quer deste agente (Ctrl+Enter envia)';
+    chips.hidden = !showComposerInput;
     chips.replaceChildren(
       ...quick.map((order) => el('button', { type: 'button', class: 'ag-pill', title: order.text, onclick: () => useQuick(order) }, order.label)),
-      ...(opts.length ? [el('button', {
+      ...(showComposerInput ? [el('button', {
         type: 'button',
         class: 'ag-pill ag-pill-tpl',
         'aria-expanded': String(templatesOpen),
@@ -864,24 +1289,43 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
       }, templatesOpen ? 'Modelos ▴' : 'Modelos ▾')] : []),
     );
     renderTemplates();
-    // Nível de acesso: só para agente real. O padrão é sempre o mais contido que o agente aceita.
+    // Nível de acesso: só para agente real via cópia/central.
     if (levels.length && !levels.includes(access)) access = levels[0] as InstructionAccess;
     renderAccess(agent, levels);
-    const note = opts.length && agent ? routeNote(agent) : '';
-    const brief = note && agent ? routeBrief(agent) : '';
-    route.hidden = !note;
-    // Aviso longo cabe em uma linha; o botão "?" abre o texto inteiro.
-    if (!brief) route.textContent = note;
-    else route.replaceChildren(routeOpen ? note : brief, ' ', el('button', {
-      type: 'button', class: 'ag-more', 'aria-expanded': String(routeOpen), 'aria-label': routeOpen ? 'Mostrar menos' : 'Saber mais sobre a cópia da conversa',
-      onclick: () => { routeOpen = !routeOpen; renderComposer(true); },
-    }, routeOpen ? 'menos' : '?'));
-    const buttons: HTMLElement[] = opts.map((o, i) => el('button', { type: 'button', class: i === 0 ? 'ag-btn ag-primary' : 'ag-btn', onclick: () => void sendText(o.mode) }, o.label));
+
+    if (useOriginal) {
+      route.hidden = false;
+      route.textContent = origLostWhileSelected
+        ? 'A ponte da sessão original não responde agora. O destino continua travado na sessão original (não troca para cópia sozinho). Aguarde a ponte voltar ou selecione Cópia da conversa acima.'
+        : 'Vai para a sessão original pelo plugin/ponte (até 6.000 caracteres). Acompanhe o recibo abaixo; em caso de dúvida, confira o terminal original — nada é reenviado sozinho.';
+    } else {
+      const note = canCopy && agent ? routeNote(agent) : '';
+      const brief = note && agent ? routeBrief(agent) : '';
+      route.hidden = !note;
+      // Aviso longo cabe em uma linha; o botão "?" abre o texto inteiro.
+      if (!brief) route.textContent = note;
+      else route.replaceChildren(routeOpen ? note : brief, ' ', el('button', {
+        type: 'button', class: 'ag-more', 'aria-expanded': String(routeOpen), 'aria-label': routeOpen ? 'Mostrar menos' : 'Saber mais sobre a cópia da conversa',
+        onclick: () => { routeOpen = !routeOpen; renderComposer(true); },
+      }, routeOpen ? 'menos' : '?'));
+    }
+
+    const buttons: HTMLElement[] = [];
+    if (useOriginal) {
+      buttons.push(el('button', {
+        type: 'button',
+        class: 'ag-btn ag-primary ag-orig-send',
+        disabled: !canOrig,
+        onclick: () => void sendOriginalText(),
+      }, 'Enviar à sessão original'));
+    } else {
+      buttons.push(...opts.map((o, i) => el('button', { type: 'button', class: i === 0 ? 'ag-btn ag-primary' : 'ag-btn', onclick: () => void sendText(o.mode) }, o.label)));
+    }
     if (canStop) buttons.push(el('button', { type: 'button', class: 'ag-btn ag-danger', onclick: (event) => stop(event.currentTarget as HTMLButtonElement) }, 'Interromper'));
     sendRow.replaceChildren(...buttons);
-    why.hidden = opts.length > 0;
-    why.textContent = opts.length ? '' : agent ? whyNoSend(agent) : 'Este agente não está mais ativo.';
-    if (!opts.length) setRef(undefined);
+    why.hidden = showComposerInput;
+    why.textContent = showComposerInput ? '' : agent ? whyNoSend(agent) : 'Este agente não está mais ativo.';
+    if (!showComposerInput || useOriginal) setRef(undefined);
   }
 
   function setRef(seq: number | undefined, text = ''): void {
@@ -892,12 +1336,126 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     input.focus();
   }
 
+  async function checkOriginalReceiptOnce(entry: SentOriginal): Promise<void> {
+    if (!options.original || entry.checking) return;
+    entry.checking = true;
+    entry.checkNote = undefined;
+    renderReceipts();
+    try {
+      entry.receipt = await options.original.getReceipt(entry.id);
+    } catch (err) {
+      entry.checkNote = err instanceof Error && err.message ? err.message : 'Não consegui consultar o recibo.';
+    } finally {
+      entry.checking = false;
+      renderReceipts();
+    }
+  }
+
+  function trackOriginal(entry: SentOriginal): void {
+    let tries = 0;
+    const step = async (): Promise<void> => {
+      if (current !== entry.agentId || ORIGINAL_FINAL_STATES.includes(entry.receipt.state) || ++tries > 90) return;
+      try {
+        if (!options.original) return;
+        entry.receipt = await options.original.getReceipt(entry.id);
+        entry.checkNote = undefined;
+        if (current === entry.agentId) renderReceipts();
+      } catch {
+        // Falha de leitura do recibo: tenta consultar de novo sem reenviar a mensagem.
+      }
+      if (!ORIGINAL_FINAL_STATES.includes(entry.receipt.state)) {
+        window.setTimeout(() => void step(), tries < 20 ? 1500 : 3000);
+      }
+    };
+    window.setTimeout(() => void step(), 1500);
+  }
+
+  async function sendOriginalText(): Promise<void> {
+    const channel = options.original;
+    const agent = find(current);
+    if (!channel || !agent) return;
+    const text = input.value.trim();
+    if (!text) {
+      input.focus();
+      return;
+    }
+    if (text.length > ORIGINAL_TEXT_MAX) {
+      problem.hidden = false;
+      problem.textContent = `A sessão original aceita até ${ORIGINAL_TEXT_MAX} caracteres (você digitou ${text.length}). Nada foi enviado.`;
+      return;
+    }
+    problem.hidden = true;
+    sendRow.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    // Reutiliza o mesmo UUID só se o usuário clicar manualmente de novo após queda de rede com o mesmo texto.
+    const same = origRetry && origRetry.agentId === agent.id && origRetry.text === text;
+    const id = same ? origRetry!.id : newId();
+    origRetry = { id, agentId: agent.id, text };
+    try {
+      const receipt = await channel.sendMessage(id, agent.id, text);
+      origRetry = null;
+      if (current !== agent.id) return;
+      const entry: SentOriginal = {
+        id: receipt.id,
+        agentId: agent.id,
+        label: `Sessão original · “${cut(text.replace(/\s+/g, ' '), 54)}”`,
+        receipt,
+      };
+      const existing = sentOriginal.findIndex((s) => s.id === receipt.id);
+      if (existing >= 0) sentOriginal[existing] = entry;
+      else sentOriginal.unshift(entry);
+      input.value = '';
+      renderReceipts();
+      if (!ORIGINAL_FINAL_STATES.includes(receipt.state)) trackOriginal(entry);
+    } catch (err) {
+      // Nunca trocar o destino para cópia em caso de falha!
+      if (err instanceof Error && 'status' in err && Number((err as { status?: unknown }).status) !== 0) {
+        origRetry = null;
+      }
+      if (current === agent.id) {
+        problem.hidden = false;
+        problem.textContent = err instanceof Error && err.message
+          ? err.message
+          : 'Não consegui enviar à sessão original. Nada foi enviado à cópia nem reenviado sozinho.';
+      }
+    } finally {
+      if (current === agent.id) renderComposer(true);
+    }
+  }
+
   function renderReceipts(): void {
-    receipts.replaceChildren(...sent.slice(0, 4).map((s) => {
+    const origNodes = sentOriginal
+      .filter((s) => s.agentId === current)
+      .slice(0, 4)
+      .map((s) => {
+        const final = ORIGINAL_FINAL_STATES.includes(s.receipt.state);
+        const tone = s.receipt.state === 'delivered'
+          ? 'applied'
+          : s.receipt.state === 'failed'
+            ? 'failed'
+            : s.receipt.state === 'expired' || s.receipt.state === 'unknown'
+              ? 'unconfirmed'
+              : 'open';
+        const canRecheck = !final || s.receipt.state === 'unknown';
+        return el('p', { class: `ag-receipt ag-r-${tone}${final ? '' : ' ag-r-open'}`, 'data-orig-receipt': s.id },
+          el('span', { class: 'ag-r-what' }, s.label),
+          el('strong', {}, ORIGINAL_RECEIPT_WORDS[s.receipt.state]),
+          canRecheck
+            ? el('button', {
+              type: 'button',
+              class: 'ag-pill ag-r-check',
+              disabled: !!s.checking,
+              onclick: () => void checkOriginalReceiptOnce(s),
+            }, s.checking ? 'Conferindo…' : 'Conferir recibo')
+            : null,
+          s.checkNote ? el('span', { class: 'ag-r-why' }, s.checkNote) : null,
+        );
+      });
+    const cmdNodes = sent.slice(0, 4).map((s) => {
       const final = FINAL_RECEIPT_STATES.includes(s.receipt.state);
       return el('p', { class: `ag-receipt ag-r-${s.receipt.state}${final ? '' : ' ag-r-open'}` },
         el('span', { class: 'ag-r-what' }, s.label), el('strong', {}, RECEIPT_WORDS[s.receipt.state] ?? s.receipt.state), s.receipt.reason ? el('span', { class: 'ag-r-why' }, cut(s.receipt.reason, 300)) : null);
-    }));
+    });
+    receipts.replaceChildren(...origNodes, ...cmdNodes);
   }
 
   /** Ao vivo: a prévia do que o agente escreve e os últimos passos, até a resposta entrar na conversa. */
@@ -1197,7 +1755,9 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
 
   function openSession(agentId: string, carry?: { sent: Sent[]; access: InstructionAccess }): void {
     current = agentId;
-    next = 0; lastSeq = 0; total = 0; retry = null; optionsKey = ''; stopArmed = 0; follow = null; approvalKey = ''; socialKey = ''; socialOpen = false;
+    next = 0; lastSeq = 0; total = 0; retry = null; origRetry = null; optionsKey = ''; stopArmed = 0; follow = null; approvalKey = ''; origKey = ''; origNotice = ''; socialKey = ''; socialOpen = false;
+    sendTarget = 'copy';
+    userPickedTarget = false;
     // Abrir um agente à mão começa do zero, no nível mais contido. Seguir a conversa que responde mantém os recibos.
     sent = carry?.sent ?? [];
     for (const entry of sent) entry.home = agentId;
@@ -1213,12 +1773,13 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     if (!carry && feedFilter !== 'all') setFilter('all');
     refSeq = undefined;
     refBox.hidden = true;
-    renderReceipts(); renderApproval(); renderSessionHead(); renderComposer(true);
+    renderReceipts(); renderOriginalRequests(true); renderApproval(); renderSessionHead(); renderComposer(true);
     listView.hidden = true;
     sessView.hidden = false;
     options.onFocus(agentId);
     clearInterval(timer);
-    timer = window.setInterval(() => { void pull(); void pullLive(); renderApproval(); }, TIMELINE_POLL_MS);
+    timer = window.setInterval(() => { void pull(); void pullLive(); renderApproval(); renderOriginalRequests(); }, TIMELINE_POLL_MS);
+    void options.original?.refresh();
     void pull();
     void pullLive();
     // Clicou no agente, já sai escrevendo. No toque, não: o teclado taparia a conversa.
@@ -1290,6 +1851,7 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
     if (!isOpen) return;
     if (current) {
       tryFollow();
+      renderOriginalRequests();
       renderApproval();
       renderSessionHead();
       renderComposer();
@@ -1300,6 +1862,16 @@ export function mountAgentPanel(options: AgentPanelOptions): AgentPanel {
   });
   options.terminal?.subscribe(() => {
     if (isOpen && current) renderSessionHead();
+  });
+  options.original?.subscribe(() => {
+    renderLauncher();
+    if (!isOpen) return;
+    if (current) {
+      renderOriginalRequests();
+      renderComposer();
+    } else {
+      renderList();
+    }
   });
   options.place?.subscribe(() => {
     if (!isOpen) return;

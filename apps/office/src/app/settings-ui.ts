@@ -21,6 +21,13 @@ import {
   buildIntegrationsModel,
 } from './settings-integrations.ts';
 import {
+  createHubIntegrationsController,
+  formatHubIntegrationBadge,
+  formatHubIntegrationDetail,
+  type HubIntegration,
+  type HubIntegrationId,
+} from './settings-hub-integrations.ts';
+import {
   createToolsController,
   formatMaestroSummary,
   formatToolStatus,
@@ -145,9 +152,11 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
   const toolsBridge = resolveToolsBridge(options.desktop);
   const extBridge = resolveChromeExtensionBridge(options.desktop);
   let toolsManagedHost: HTMLElement | null = null;
+  let toolsHubIntHost: HTMLElement | null = null;
   let toolsSessionHost: HTMLElement | null = null;
   let extStatusHost: HTMLElement | null = null;
   let lastSessionKey = '';
+  let confirmIntegration: { id: HubIntegrationId; action: 'install' | 'remove' } | null = null;
 
   const toolsCtrl = createToolsController({
     link: options.link,
@@ -155,6 +164,14 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
     fetchImpl: options.fetchImpl,
     onChange: () => {
       if (openState && activeTab === 'tools') renderToolsManaged();
+    },
+  });
+
+  const hubIntCtrl = createHubIntegrationsController({
+    link: options.link,
+    fetchImpl: options.fetchImpl,
+    onChange: () => {
+      if (openState && activeTab === 'tools') renderToolsHubIntegrations();
     },
   });
 
@@ -200,8 +217,15 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
             onclick: () => {
               const prev = activeTab;
               activeTab = t.key;
-              if (prev === 'tools' && activeTab !== 'tools') toolsCtrl.stopPolling();
-              if (activeTab === 'tools') void toolsCtrl.load();
+              if (prev === 'tools' && activeTab !== 'tools') {
+                toolsCtrl.stopPolling();
+                hubIntCtrl.stopPolling();
+                confirmIntegration = null;
+              }
+              if (activeTab === 'tools') {
+                void toolsCtrl.load();
+                void hubIntCtrl.load();
+              }
               if (activeTab === 'extension') void extCtrl.load();
               render();
             },
@@ -765,6 +789,158 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
     toolsManagedHost.replaceChildren(cliSection, maestroSection);
   }
 
+  function renderHubIntegrationCard(item: HubIntegration, requestingId: HubIntegrationId | null, itemError?: string): HTMLElement {
+    const badge = formatHubIntegrationBadge(item);
+    const detail = formatHubIntegrationDetail(item);
+    const working = item.state === 'working';
+    const busy = working || requestingId !== null;
+    const pending = confirmIntegration?.id === item.id ? confirmIntegration : null;
+    const installWord = item.state === 'outdated' ? 'Atualizar' : 'Instalar';
+
+    const confirmBox = pending && !working
+      ? el(
+        'div',
+        { class: 'ws-int-confirm', role: 'region', 'aria-label': `Confirmar ação em ${item.name}` },
+        el(
+          'p',
+          { class: 'ws-set-hint' },
+          pending.action === 'install'
+            ? `Confirmar instalação de ${item.name}? A central grava apenas os arquivos desta integração na pasta da ferramenta, sem alterar suas sessões.`
+            : `Confirmar remoção de ${item.name}? A central desfaz apenas o que ela instalou e preserva o restante da sua configuração.`,
+        ),
+        el(
+          'div',
+          { class: 'ws-set-row' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: `ws-action ${pending.action === 'install' ? 'ws-primary' : 'ws-danger-btn'}`,
+              disabled: busy,
+              onclick: () => {
+                const chosen = pending;
+                confirmIntegration = null;
+                if (chosen.action === 'install') void hubIntCtrl.install(chosen.id);
+                else void hubIntCtrl.remove(chosen.id);
+              },
+            },
+            pending.action === 'install' ? `Confirmar: ${installWord}` : 'Confirmar: Remover',
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ws-action',
+              disabled: busy,
+              onclick: () => {
+                confirmIntegration = null;
+                renderToolsHubIntegrations();
+              },
+            },
+            'Cancelar',
+          ),
+        ),
+      )
+      : null;
+
+    const actions = !working && !pending && (item.canInstall || item.canRemove)
+      ? el(
+        'div',
+        { class: 'ws-set-row ws-tool-actions' },
+        item.canInstall
+          ? el(
+            'button',
+            {
+              type: 'button',
+              class: `ws-action${item.state === 'missing' || item.state === 'outdated' ? ' ws-primary' : ''}`,
+              disabled: busy,
+              onclick: () => {
+                confirmIntegration = { id: item.id, action: 'install' };
+                renderToolsHubIntegrations();
+              },
+            },
+            installWord,
+          )
+          : null,
+        item.canRemove
+          ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'ws-action ws-danger-btn',
+              disabled: busy,
+              onclick: () => {
+                confirmIntegration = { id: item.id, action: 'remove' };
+                renderToolsHubIntegrations();
+              },
+            },
+            'Remover',
+          )
+          : null,
+      )
+      : null;
+
+    return el(
+      'li',
+      { class: `ws-tool-card ws-tool-${badge.tone}`, 'data-hub-int': item.id, 'data-hub-int-state': item.state },
+      el(
+        'div',
+        { class: 'ws-tool-card-head' },
+        el('strong', {}, item.name),
+        el('span', { class: `ws-tool-ver${badge.tone === 'ok' ? ' ws-ver-ok' : ''}` }, badge.label),
+      ),
+      el(
+        'p',
+        { class: `ws-tool-status ws-tool-status-${badge.tone}`, role: item.state === 'error' ? 'alert' : 'status' },
+        detail,
+      ),
+      item.accounts?.length
+        ? el('p', { class: 'ws-set-hint' }, `Perfis: ${item.accounts.join(', ')}`)
+        : null,
+      itemError
+        ? el('p', { class: 'ws-tool-status ws-tool-status-warn', role: 'alert' }, itemError)
+        : null,
+      confirmBox,
+      actions,
+    );
+  }
+
+  function renderToolsHubIntegrations(): void {
+    if (!toolsHubIntHost) return;
+    const st = hubIntCtrl.state();
+    if (confirmIntegration && !st.items.some((i) => i.id === confirmIntegration?.id)) {
+      confirmIntegration = null;
+    }
+    const children: (HTMLElement | null)[] = [
+      el('h3', {}, 'Integrações'),
+      el(
+        'p',
+        { class: 'ws-set-hint' },
+        'Plugins, ganchos e pontes locais para falar com a sessão original. Nada é instalado ou ativado sozinho: cada ação exige sua confirmação.',
+      ),
+      st.unavailable
+        ? el('p', { class: 'ws-set-hint', 'data-hub-int-unavailable': 'true' }, 'Integrações não disponíveis nesta central.')
+        : null,
+      !st.unavailable && st.loading && !st.items.length
+        ? el('p', { class: 'ws-set-hint' }, 'Consultando integrações…')
+        : null,
+      !st.unavailable && st.error
+        ? el('p', { class: 'ws-set-badge ws-tone-warn', role: 'alert' }, st.error)
+        : null,
+      !st.unavailable && st.items.length
+        ? el(
+          'ul',
+          { class: 'ws-tool-list' },
+          ...st.items.map((item) => renderHubIntegrationCard(item, st.requestingId, st.itemErrors[item.id])),
+        )
+        : null,
+      !st.unavailable && !st.loading && !st.error && !st.items.length
+        ? el('p', { class: 'ws-set-hint' }, 'Nenhuma integração informada pela central.')
+        : null,
+    ];
+    toolsHubIntHost.replaceChildren(...children.filter((n): n is HTMLElement => n !== null));
+  }
+
   function renderToolsSession(force = false): void {
     if (!toolsSessionHost) return;
     const agents = options.agents();
@@ -875,10 +1051,12 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
 
   function renderTools(): HTMLElement[] {
     toolsManagedHost = el('div', { class: 'ws-tools-managed' });
+    toolsHubIntHost = el('section', { class: 'ws-set-sec', 'data-sec': 'hub-integrations' });
     toolsSessionHost = el('section', { class: 'ws-set-sec', 'data-sec': 'session-providers' });
     renderToolsManaged();
+    renderToolsHubIntegrations();
     renderToolsSession(true);
-    return [toolsManagedHost, toolsSessionHost];
+    return [toolsManagedHost, toolsHubIntHost, toolsSessionHost];
   }
 
   function renderAbout(): HTMLElement[] {
@@ -911,7 +1089,10 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
       openState = true;
       card.hidden = false;
       refreshDesktop();
-      if (activeTab === 'tools') void toolsCtrl.load();
+      if (activeTab === 'tools') {
+        void toolsCtrl.load();
+        void hubIntCtrl.load();
+      }
       if (activeTab === 'extension') void extCtrl.load();
       render();
       card.querySelector<HTMLElement>('.ws-x')?.focus();
@@ -921,6 +1102,8 @@ export function createSettingsDialog(options: SettingsDialogOptions): SettingsDi
       openState = false;
       card.hidden = true;
       toolsCtrl.stopPolling();
+      hubIntCtrl.stopPolling();
+      confirmIntegration = null;
       options.onClose?.();
       if (refocus && opener?.isConnected) opener.focus();
     },

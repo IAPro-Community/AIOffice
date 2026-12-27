@@ -34,7 +34,7 @@ export interface TestHub {
 
 export const tempDir = (): string => mkdtempSync(join(tmpdir(), 'aioffice3-hub-'));
 
-export async function startHub(options: { history?: Parameters<typeof createRemote>[5]; original?: import('../src/original.ts').Original; maestro?: import('../src/app.ts').HubConfig['maestro']; terminals?: import('../src/pty/manager.ts').Terminals; live?: import('../src/live.ts').Live; remote?: boolean; tunnel?: import('../src/tunnel.ts').TunnelOptions; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
+export async function startHub(options: { integrations?: import('../src/app.ts').HubConfig['integrations']; history?: Parameters<typeof createRemote>[5]; original?: import('../src/original.ts').Original; maestro?: import('../src/app.ts').HubConfig['maestro']; terminals?: import('../src/pty/manager.ts').Terminals; live?: import('../src/live.ts').Live; remote?: boolean; tunnel?: import('../src/tunnel.ts').TunnelOptions; dataDir?: string; adapters?: Adapter[]; demoMode?: DemoMode; staticDir?: string; trustedPorts?: number[]; trustedOrigins?: string[]; quotas?: QuotaSources; delivery?: (registry: Registry) => Delivery } = {}): Promise<TestHub> {
   const dir = options.dataDir ?? tempDir();
   const clock = { now: 1_800_000_000_000 };
   const profile = previousProfile(dir);
@@ -45,7 +45,7 @@ export async function startHub(options: { history?: Parameters<typeof createRemo
   const remote = options.remote ? createRemote(dir, registry, commands, () => clock.now, options.tunnel, options.history) : undefined;
   if (remote) await new Promise<void>(resolve => remote.server.listen(0, '127.0.0.1', resolve));
   const server = createHub({
-    original: options.original, maestro: options.maestro,
+    integrations: options.integrations, original: options.original, maestro: options.maestro,
     profile,
     store, remote, terminals: options.terminals, live: options.live, registry, commands, version: 'teste', now: () => clock.now,
     ...(delivery ? { talk: () => delivery.ready('claude-code') } : {}),
@@ -57,6 +57,7 @@ export async function startHub(options: { history?: Parameters<typeof createRemo
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
 
+  await options.integrations?.start(port);
   const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
     new Promise((resolve, reject) => {
       const data = body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -87,6 +88,7 @@ export async function startHub(options: { history?: Parameters<typeof createRemo
     close: () =>
       new Promise<void>((resolve) => {
         remote?.shutdown();
+        options.integrations?.close();
         remote?.server.closeAllConnections();
         remote?.server.close();
         server.close(() => {

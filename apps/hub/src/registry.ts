@@ -201,7 +201,7 @@ export function createRegistry(options: RegistryOptions): Registry {
       ...(agent.delivery ? { delivery: agent.delivery } : {}),
       ...(agent.continues ? { continues: agent.continues } : {}),
       // A cópia aberta pela central aparece com a mesma cara do agente de origem.
-      appearanceSeed: hash32(agent.continues ?? agent.id),
+      appearanceSeed: agent.appearanceSeed ?? hash32(agent.continues ?? agent.id),
       ...(agent.demo ? { demo: true } : {}),
       lastSeq: log.lastSeq,
     };

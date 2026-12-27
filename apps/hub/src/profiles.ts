@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { hash32 } from './agents/types.ts';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import type { Adapter } from './agents/types.ts';
 
 export interface Profile {
@@ -81,6 +82,8 @@ export function scoped(source: Adapter, profile: Profile): Adapter {
     poll(now, emit) {
       return source.poll(now, (raw, event) => emit(id(raw), event)).map(agent => ({
         ...agent, id: id(agent.id),
+        ...(profile.provider === 'claude-code' && !profile.bot ? { legacyAccount: basename(profile.root) } : {}),
+        ...(profile.provider === 'codex' && !profile.bot ? { legacySeed: hash32(basename(profile.root) + ':' + agent.key.session) } : {}),
         ...(agent.parentId ? { parentId: id(agent.parentId) } : {}),
         key: { ...agent.key, account: profile.account },
       }));

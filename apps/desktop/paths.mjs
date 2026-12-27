@@ -86,14 +86,29 @@ export function npmCliPath({ packaged, resourcesPath, env = {}, exists = existsS
 }
 
 /**
+ * Modelos das integrações que acompanham o aplicativo instalado (`resources/integrations`).
+ * Em desenvolvimento devolve `undefined`: a central usa a pasta do próprio repositório.
+ * Instalado, devolve a pasta só quando o `manifest.json` está lá; senão `null`, e nenhuma pasta indicada por fora vale.
+ */
+export function integrationsPath({ packaged, resourcesPath, exists = existsSync }) {
+  if (!packaged) return undefined;
+  const dir = join(String(resourcesPath || ''), 'integrations');
+  return isAbsolute(dir) && exists(join(dir, 'manifest.json')) ? resolve(dir) : null;
+}
+
+/**
  * Ambiente da central: só na própria máquina, com a pasta de dados fora do pacote instalado.
  * `toolDirs` são as pastas dos programas herdados da 2.x; uma lista já configurada por quem instalou vence.
  * `npmCli` é o npm que acompanha o aplicativo: a central usa para conferir e atualizar o Orquestrador-Maestro.
+ * `integrationsDir` é a pasta dos modelos das integrações: texto define, `null` retira a que veio de fora, sem valor mantém.
  */
-export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [], npmCli }) {
+export function hubEnvironment({ userDataDir, port, env = {}, toolDirs = [], npmCli, integrationsDir }) {
   const configured = typeof env.AIOFFICE_V3_TOOL_DIRS === 'string' && env.AIOFFICE_V3_TOOL_DIRS.trim() !== '';
+  const { AIOFFICE_INTEGRATIONS_DIR: outside, ...rest } = env;
+  const integrations = integrationsDir === undefined ? outside : integrationsDir;
   return {
-    ...env,
+    ...rest,
+    ...(typeof integrations === 'string' && integrations ? { AIOFFICE_INTEGRATIONS_DIR: integrations } : {}),
     ...(!configured && toolDirs.length ? { AIOFFICE_V3_TOOL_DIRS: toolDirs.join(delimiter) } : {}),
     ...(typeof npmCli === 'string' && npmCli ? { AIOFFICE_NPM_CLI: npmCli } : {}),
     AIOFFICE_V3_PORT: String(port),

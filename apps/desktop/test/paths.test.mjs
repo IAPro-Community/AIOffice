@@ -237,6 +237,22 @@ test('a central recebe o npm do aplicativo só quando ele existe', () => {
   assert.equal('AIOFFICE_NPM_CLI' in hubEnvironment({ ...base, npmCli: '' }), false);
 });
 
+test('os modelos das integrações vêm só da pasta do aplicativo instalado', async () => {
+  const { integrationsPath } = await import('../paths.mjs');
+  const resources = resolve('/opt/AIOffice/resources');
+  const dir = join(resources, 'integrations');
+  assert.equal(integrationsPath({ packaged: true, resourcesPath: resources, exists: (file) => file === join(dir, 'manifest.json') }), dir);
+  assert.equal(integrationsPath({ packaged: true, resourcesPath: resources, exists: () => false }), null);
+  assert.equal(integrationsPath({ packaged: true, resourcesPath: undefined, exists: () => true }), null);
+  assert.equal(integrationsPath({ packaged: false, resourcesPath: resources, exists: () => true }), undefined);
+  const base = { userDataDir: '/tmp/aioffice-user-data', port: 4850, env: { AIOFFICE_INTEGRATIONS_DIR: '/de/fora' } };
+  assert.equal(hubEnvironment({ ...base, integrationsDir: dir }).AIOFFICE_INTEGRATIONS_DIR, dir);
+  // Instalado e sem a pasta: a de fora não vale.
+  assert.equal('AIOFFICE_INTEGRATIONS_DIR' in hubEnvironment({ ...base, integrationsDir: null }), false);
+  // Em desenvolvimento, quem roda pode indicar a pasta.
+  assert.equal(hubEnvironment(base).AIOFFICE_INTEGRATIONS_DIR, '/de/fora');
+});
+
 test('a restart waits for the port to come back instead of moving the window to another address', async () => {
   const answers = [false, false, true];
   const slept = [];

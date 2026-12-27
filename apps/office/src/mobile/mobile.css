@@ -71,3 +71,14 @@ pre { max-height: 220px; overflow: auto; padding: 9px; border-radius: 8px; backg
 .receipt { font-size: 14px; font-weight: 600; color: var(--muted); }
 .receipt.ok { color: var(--ok); }
 .receipt.error { color: var(--crit); }
+
+/* Histórico encerrado no celular (somente leitura, C02) */
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 12px 0; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.tab { min-height: 44px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted); font-weight: 650; }
+.tab[aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); }
+.h-ro-note { padding: 10px 14px 0; }
+.h-bar { display: flex; gap: 8px; padding: 10px 12px 0; }
+.h-search { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--bg2); }
+.h-go { min-height: 44px; padding: 0 14px; }
+.h-card { border-left-color: var(--accent); }
+.h-meta { background: var(--bg2); }

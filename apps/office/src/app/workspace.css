@@ -134,6 +134,9 @@
 .ws-action:hover:not(:disabled) { border-color: var(--ws-accent); background: var(--ws-bg3); }
 .ws-action.ws-primary { background: var(--ws-accent); border-color: var(--ws-accent); color: var(--ws-ink); }
 .ws-action.ws-on { border-color: var(--ws-ok); color: var(--ws-ok); }
+.ws-action.ws-danger-btn { border-color: rgba(255, 138, 138, .65); color: var(--ws-crit); }
+.ws-action.ws-danger-btn:hover:not(:disabled) { border-color: var(--ws-crit); background: rgba(255, 138, 138, .12); }
+.ws-int-confirm { display: grid; gap: 6px; padding: 8px 9px; border-radius: 7px; background: var(--ws-bg); border: 1px solid rgba(255, 197, 92, .5); }
 
 .ws-list { overflow: hidden auto; padding: 8px; display: grid; gap: 6px; scrollbar-width: thin; }
 .ws-empty { margin: 0; padding: 18px 12px; text-align: center; color: var(--ws-muted); }

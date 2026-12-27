@@ -1,4 +1,5 @@
-/** Compatibilidade com a 2.4.7. Ler apenas os dois arquivos de apresentação, nunca copiar o perfil. */
+/** Compatibilidade com o perfil 2.x somente para leitura. */
+import { previousBonds } from './previous-bonds.ts';
 import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { BuildingRecord } from '@aioffice3/protocol';
@@ -6,7 +7,7 @@ import { nameKey, parseAppearanceParts, parseCharacterName, parseSeed } from '..
 import { isObject } from './http.ts';
 import { redact } from './redact.ts';
 import { projectOf } from './agents/project.ts';
-import type { SourceAgent } from './agents/types.ts';
+import { hash32, type SourceAgent } from './agents/types.ts';
 
 export interface PreviousProfile {
   identify(agents: SourceAgent[]): SourceAgent[];
@@ -76,6 +77,7 @@ export function previousProfile(dataDir: string): PreviousProfile | undefined {
   };
   for (const c of characters) observe(c.project.aliasId, c.project.roomId);
   const session = (a: SourceAgent) => a.legacySession ?? a.key.session;
+  const fromReplay = previousBonds(dir, people);
   let mains: SourceAgent[] = [];
   return {
     identify(agents) {
@@ -93,7 +95,10 @@ export function previousProfile(dataDir: string): PreviousProfile | undefined {
       return agents.map(a => {
         const alias = a.projectId && aliasesByProject.get(a.projectId);
         const name = !a.parentId && !a.continues && counts.get(session(a)) === 1 && people.get(session(a));
-        return { ...a, ...(alias ? { projectName: alias } : {}), ...(name ? { name } : {}) };
+        // A 2.x calculava os vínculos a partir das sementes. No Claude, procurar a semente do replay.
+        const seed = a.legacySession && (a.provider === 'omp' || a.provider === 'antigravity')
+          ? hash32(a.provider + ':' + a.legacySession) : name && a.provider === 'claude-code' ? fromReplay(a, name) : a.legacySeed;
+        return { ...a, ...(name && seed !== undefined ? { appearanceSeed: seed } : {}), ...(alias ? { projectName: alias } : {}), ...(name ? { name } : {}) };
       });
     },
     draft() {

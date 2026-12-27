@@ -50,6 +50,10 @@
 @media (max-width: 1899px) { .rm-word { display: none; } }
 @media (max-width: 440px) { .rm-open { grid-template-columns: 1fr; justify-items: center; } }
 
+.rm-check { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid var(--rm-line); border-radius: 8px; background: var(--rm-bg); cursor: pointer; }
+.rm-check input { margin-top: 3px; flex: none; accent-color: var(--rm-accent); }
+.rm-check > span { display: grid; gap: 2px; min-width: 0; }
+.rm-check strong { font-size: 13.5px; }
 .rm-levels { display: grid; gap: 6px; }
 .rm-level { display: grid; gap: 2px; padding: 9px 11px; border: 1px solid var(--rm-line2); border-radius: 8px; background: var(--rm-bg); text-align: left; }
 .rm-level:hover:not(:disabled) { border-color: var(--rm-accent); }

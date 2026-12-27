@@ -5,7 +5,7 @@ import electronUpdater from 'electron-updater';
 import { execFile } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { canListen, HUB_HOST, hubDataDir, hubEnvironment, isHubHealth, legacyToolDirs, npmCliPath, pickHubPort, providerToolsDir, waitForFreePort } from './paths.mjs';
+import { canListen, HUB_HOST, hubDataDir, hubEnvironment, integrationsPath, isHubHealth, legacyToolDirs, npmCliPath, pickHubPort, providerToolsDir, waitForFreePort } from './paths.mjs';
 import { dumpResult, dumpScript, placeResult, placeScript, readWindowPort, releasePreviousHub, windowMove, writeWindowPort } from './port-memory.mjs';
 import { BACKGROUND_FLAG, chromeHelperState, NATIVE_REGISTRY_KEY, registryDefaultValue, STOP_FLAG } from './native-messaging.mjs';
 import { LOGIN_IDS, openProviderTerminal } from './provider-login.mjs';
@@ -125,7 +125,7 @@ async function startHub() {
   // Programas que o aplicativo baixou (nesta versão ou na 2.x) valem: a central recebe só as pastas, lidas sem alterar nada.
   const toolDirs = legacyToolDirs(userData);
   if (toolDirs.length) writeLog('info', `Ferramentas instaladas pelo AIOffice: ${toolDirs.length} pasta(s).`);
-  const env = hubEnvironment({ userDataDir: userData, port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs, npmCli: bundledNpm() });
+  const env = hubEnvironment({ userDataDir: userData, port, env: { ...process.env, ...featureEnvironment(features, process.env) }, toolDirs, npmCli: bundledNpm(), integrationsDir: integrationsPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath }) });
   mkdirSync(env.AIOFFICE_V3_DATA, { recursive: true, mode: 0o700 });
   hub = utilityProcess.fork(appFile(join('apps', 'desktop', 'hub-service.mjs')), [entry], {
     env,

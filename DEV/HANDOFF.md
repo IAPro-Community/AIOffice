@@ -1,5 +1,40 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Rodada 2 integrada: integrações no pacote, linha de comando completa e conferência no aplicativo montado (Arquiteto, canal AiOffice)
+- As duas entregas da rodada 2 estão integradas, com a pasta de integrações dentro do pacote e a linha de comando completa. Nada foi publicado: sem etiqueta `v3*`, sem release; a 2.4.7 segue sendo a versão pública.
+- **Contagem da lista, por script:** 3D 20 `tem`, 1 `parte`, 0 `falta`; Agentes 6, 10, 0; Design 15, 3, 0; Arquiteto 9, 6, 1. **Total: 50 `tem`, 20 `parte`, 1 `falta` de 71.**
+- **Não sobra linha que feche só com código.** As 20 em `parte` pedem conferência de verdade ou aceite do Fernando por escrito:
+  - conta ou ferramenta real: C03, C05, C06, C07, C08, C12, C15, D01;
+  - celular e túnel reais (e leitor de tela): C01, C02, D18;
+  - repositório real com PR e CI: 9, C13;
+  - Windows de verdade, com Chrome e uma pessoa no menu do ícone: A7, A11;
+  - release real (baixar, instalar, reabrir) e janela de senha: A3, A4, D06;
+  - Windows, macOS, AppImage e a 2.x na porta padrão: A12;
+  - decisão do Fernando: A10 (Maestro instalar sozinho ao ligar, como na 2.4.7, ou só a pedido, como está).
+- **A única em `falta`:** A16 (instalação pelo código-fonte com atualização por git, Docker, ponte MCP e linha de comando de demonstração). Nada disso vinha no aplicativo instalado da 2.4.7. Decisão do Fernando: manter fora ou trazer.
+- **Para o pacote:** quando os modelos em `apps/hub/integrations` mudarem, subir a versão em `manifest.json`; quem já ligou a integração vê "desatualizada" e atualiza pelo botão. Se a pasta do aplicativo mudar de lugar, os ganchos apontam para o executável antigo: reinstalar pelo botão.
+- **Linha de comando com duas centrais ligadas:** sem `AIOFFICE_V3_PORT`, o comando fala com a primeira central que responder entre 4850 e 4859. Nos ensaios a porta foi sempre indicada.
+- **Regra de lançamento, sem mudança:** lista fechada (ou aceite escrito linha a linha), atualização conferida numa cópia descartável da 2.4.7 e OK do Fernando num cartão de confirmação. O Fernando respondeu "Ainda não, fechar a lista antes" no cartão de 27/12.
+
+## 2026-12-27 | Central | Integrações sob pedido e vínculos da 2.x (Agentes)
+- **Pacote**. Copiar a árvore inteira de `apps/hub/integrations` como arquivos externos, incluindo os quatro diretórios ocultos `.claude-plugin`, os módulos `.ts`, os `.mjs` e JSON. Definir `AIOFFICE_INTEGRATIONS_DIR` com a pasta absoluta que contém `manifest.json`. Na árvore de desenvolvimento a central usa a pasta do repositório. Manter `AIOFFICE_V3_DATA` entre atualizações e incrementar a versão do manifesto ao trocar os modelos.
+- **Execução**. A fila Codex já entra na compilação da central. Não iniciar outro serviço. OMP e Claude carregam os módulos diretamente. Os ganchos usam `ELECTRON_RUN_AS_NODE=1 "<process.execPath>" "<pasta da instalação>/hook.mjs"` (Antigravity acrescenta `--event <evento>`). No Windows o instalador gera `runner.cmd` com a mesma variável. Manter RunAsNode disponível e o caminho do executável estável. Se o caminho mudar, reinstalar pelo botão. A central procura as ferramentas no PATH e em `AIOFFICE_V3_TOOL_DIRS`. Também aceita os caminhos absolutos `AIOFFICE_V3_CLAUDE_BIN`, `AIOFFICE_V3_CODEX_BIN`, `AIOFFICE_V3_OMP_BIN`, `AIOFFICE_V3_AGY`.
+- **Porta**. A pedido, cada integração ganha uma porta de descoberta livre em 127.0.0.1 e uma chave de instalação. O recibo em `<dados>/integrations/<provedor>.json` permite à central reabrir essa porta nos reinícios. O módulo consulta `GET /<provedor>` nessa porta, confere a chave e usa a porta atual da central no mesmo IP. Se a porta de descoberta estiver ocupada, a integração indica erro e pode ser reinstalada. Remover fecha o localizador. Não encaminhar essas portas pelo túnel.
+- **Tela e CLI**. `GET /api/integrations` devolve `{items}`. IDs `claude-plugins`, `codex-hooks`, `omp-bridge`, `antigravity-hooks`. Observar `canInstall`, `canRemove` e `message`. Usar `POST /api/integrations/:id/install` (também atualiza) ou `/remove` sem corpo ou JSON `{}`, com `Origin` idêntica a `http://127.0.0.1:<porta>`. Resposta 202 com o item em `working` ou 409 com o item bloqueado. Consultar a lista até terminar. Reabrir as sessões. A confiança em `/hooks` é do usuário no Codex. O estado do Claude usa o recibo e os arquivos após validação pela CLI durante a instalação, sem consultar a CLI a cada GET.
+- **C14**. A 2.4.7 calcula os vínculos pelas sementes dos personagens (`server/model/office.ts` e `client/src/world/social`). Não há lista de amizades para trazer da janela. Além de `names.json` e das aparências já importadas, reaproveitamos o identificador antigo de Codex, OMP e Antigravity. Para Claude o processo mudava. Procuramos uma única semente no último MiB de cada um dos sete arquivos mais recentes de `habblaud/timeline`. Sem correspondência segura de nome, conta e sala, a identidade padrão da 3.x permanece. Perfis renomeados podem mudar o resultado.
+## 2026-12-27 | AiOffice 3.x | Rodada 2 de telas fechada: sessão original (D16), cotas por conta (D17), histórico no celular (C02) e Integrações (C16) (Design, canal AiOffice)
+- Entrega pronta em arquivo único de diferenças na pasta compartilhada da equipe (gerado com `git add -A && git diff --cached 4110fa8` em cópia isolada).
+- **Arquivos no patch:**
+  - **Novos:** `apps/office/src/app/{original-channel.ts,original-channel.test.ts,settings-hub-integrations.ts,settings-hub-integrations.test.ts}`.
+  - **Alterados:** `apps/office/src/agents/{panel.ts,panel.css}`, `apps/office/src/app/{quotas.ts,quotas.test.ts,quotas-ui.ts,quotas.css,settings-ui.ts,workspace.css}`, `apps/office/src/remote/{model.ts,model.test.ts,client.ts,ui.ts,ui.css}`, `apps/office/src/mobile/{model.ts,model.test.ts,main.ts,mobile.css}`, `apps/office/src/main.ts`, `DEV/SPECS/PARIDADE.md` (só seção Telas), `DEV/WORKLOG.md`, `DEV/VERIFY.md` e `DEV/HANDOFF.md`.
+- **Alinhamento de contratos:**
+  - **D16 / C07 / C08:** usa exatamente `GET /api/original`, `POST /api/messages` (`{ id, agentId, text }`), `GET /api/messages/:id` e `POST /api/permissions/:id/decision` (`allow` | `deny` | `answer` | `terminal`), sem trocar para cópia em caso de falha e ocultando controles em 404/403/503.
+  - **D17 / C15:** casa agentes às cotas estritamente por `q.provider === agent.provider && q.profiles?.includes(agent.key.account)` com unicidade.
+  - **C02:** `POST /api/remote/invite` envia `history: true` apenas quando marcado; página do celular habilita a aba `Histórico` somente leitura quando `POST /api/pair` devolve `history: true`.
+  - **C16:** usa exatamente `GET /api/integrations` e `POST /api/integrations/:id/{install,remove}` (`{}` → `202` em `working`, `409`, `404` tratado como "não disponível nesta central"), sempre pedindo confirmação antes e consultando enquanto `working`.
+- **Seção Telas em `DEV/SPECS/PARIDADE.md`:** **15 `tem`, 3 `parte` (`D01`, `D06`, `D18`), 0 `falta`**. 437/437 testes da tela, typecheck e build desktop + mobile verdes; conferido em `1360 px` e `390×844 px` sem estouro lateral.
+- **Próximo para integração (Arquiteto):** aplicar junto com a rodada 2 do Agentes (conflito esperado apenas no topo de `DEV/WORKLOG.md`, `DEV/VERIFY.md` e `DEV/HANDOFF.md` — manter ambos os blocos) e validar o bloco Integrações + gaveta + histórico móvel no aplicativo empacotado.
+
 ## 2026-12-27 | AiOffice 3.x | Entregas de Design, 3D e Agentes integradas; ponte no Windows conferida no ensaio (Arquiteto, canal AiOffice)
 - Tudo o que os três donos entregaram até aqui está integrado. Contratos do Agentes para as telas: bloco "Perfis e sessão original" logo abaixo.
 - **Contagem da lista, por script:** 3D 20 `tem`, 1 `parte`, 0 `falta`; Agentes 4, 12, 0; Design 13, 5, 0; Arquiteto 8, 7, 1. **Total: 45 `tem`, 25 `parte`, 1 `falta` de 71.**

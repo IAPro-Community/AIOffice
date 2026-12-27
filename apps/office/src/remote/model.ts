@@ -20,6 +20,8 @@ export interface RemoteDevice {
   id: string;
   level: RemoteLevel;
   created: number;
+  /** Verdadeiro quando o convite liberou leitura do histórico (sessões encerradas, só leitura). */
+  history?: boolean;
 }
 
 /** Decisão que um aparelho pediu e que só vale depois de confirmada neste computador. */
@@ -38,6 +40,8 @@ export interface RemoteInvite {
   code: string;
   expiresAt: number;
   level: RemoteLevel;
+  /** Verdadeiro quando este convite libera leitura do histórico no aparelho. */
+  history?: boolean;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -82,7 +86,9 @@ export function parseDevices(raw: unknown): { devices: RemoteDevice[]; pending: 
   const pending: RemotePending[] = [];
   if (!isObject(raw)) return { devices, pending };
   for (const item of Array.isArray(raw.devices) ? raw.devices : []) {
-    if (isObject(item) && typeof item.id === 'string' && isLevel(item.level) && typeof item.created === 'number') devices.push({ id: item.id, level: item.level, created: item.created });
+    if (isObject(item) && typeof item.id === 'string' && isLevel(item.level) && typeof item.created === 'number') {
+      devices.push({ id: item.id, level: item.level, created: item.created, ...(item.history === true ? { history: true } : {}) });
+    }
   }
   for (const item of Array.isArray(raw.pending) ? raw.pending : []) {
     if (!isObject(item) || typeof item.id !== 'string' || typeof item.device !== 'string' || typeof item.expiresAt !== 'number' || !isObject(item.command)) continue;
@@ -94,9 +100,9 @@ export function parseDevices(raw: unknown): { devices: RemoteDevice[]; pending: 
   return { devices, pending };
 }
 
-export function parseInvite(raw: unknown, level: RemoteLevel): RemoteInvite | null {
+export function parseInvite(raw: unknown, level: RemoteLevel, history = false): RemoteInvite | null {
   if (!isObject(raw) || typeof raw.code !== 'string' || !/^\d{8}$/.test(raw.code) || typeof raw.expiresAt !== 'number') return null;
-  return { code: raw.code, expiresAt: raw.expiresAt, level };
+  return { code: raw.code, expiresAt: raw.expiresAt, level, ...(history ? { history: true } : {}) };
 }
 
 /** O pedido ainda vale: a ação parada no agente é exatamente a que o aparelho viu. */

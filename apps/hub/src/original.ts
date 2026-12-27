@@ -69,6 +69,17 @@ export function createOriginal(profiles: Profile[], file = ':memory:', clock = D
   const requests = new Map<string, Request>();
   const present = new Map<string, number>();
   const events = new Map<string, { at: number; status: 'working' | 'shell' | 'done'; activity: string }>();
+  let installed: Set<string> | undefined;
+  function disconnect(provider: string) {
+    if (provider === 'codex') { installed = new Set(); codexUntil = 0; }
+    for (const target of targets) if (target.provider === provider) {
+      present.delete(target.id);
+      for (const r of requests.values()) if (r.agentId === target.id && !r.result) {
+        r.result = { status: 'released' };
+        r.wake?.();
+      }
+    }
+  }
   let codexUntil = 0;
   let targets: Target[] = [];
   const finish = (id: string, state: string) => {
@@ -118,7 +129,7 @@ export function createOriginal(profiles: Profile[], file = ':memory:', clock = D
     return rows.length === 1 ? rows[0] : undefined;
   }
   const online = (t: Target, now: number) => t.provider === 'codex'
-    ? codexUntil > now && !!t.root && uuid.test(t.session)
+    ? codexUntil > now && !!t.root && (!installed || installed.has(t.root)) && uuid.test(t.session)
     : (present.get(t.id) ?? 0) > now;
   function list() {
     const now = clock();
@@ -258,7 +269,7 @@ export function createOriginal(profiles: Profile[], file = ':memory:', clock = D
     emit(t.id, { kind: 'status', at, status, text: activity });
     return { ok: true };
   }
-  return { observe, list, receipt, send, poll, ack, register, decide, wait, event, codexEvent, close() {
+  return { disconnect, codexProfiles(roots: Set<string>) { installed = roots; }, observe, list, receipt, send, poll, ack, register, decide, wait, event, codexEvent, close() {
     for (const r of requests.values()) r.wake?.();
     db.close();
   } };

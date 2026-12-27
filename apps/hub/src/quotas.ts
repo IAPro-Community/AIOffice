@@ -20,6 +20,7 @@ import { hash32 } from './agents/types.ts';
 
 export interface QuotaSources {
   profiles?: Profile[];
+  liveUsage?: Map<string, Reading>;
   openbotDir?: string;
   ompDb?: string;
   opencodeDb?: string;
@@ -292,6 +293,11 @@ export function createQuotas(sources: QuotaSources): Quotas {
       const batch = reading ? [reading] : [];
       if (reading?.key) identities.set(reading.key, dir);
       others.set(dir, batch);
+    }
+    for (const [root, reading] of sources.liveUsage ?? []) {
+      const key = groups.get(root) ?? root;
+      if (key === mainDir) main.push(reading);
+      else others.set(key, [...(others.get(key) ?? []), reading]);
     }
     if (sources.liveDir) {
       let names: string[] = [];

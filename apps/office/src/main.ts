@@ -12,6 +12,7 @@ import type { AgentsSource, EditorAgent, EditorHandle, EditorOptions, MountEdito
 import { mountFallbackEditor } from './app/fallback-editor.ts';
 import { mountQuotasUi, type QuotasUi } from './app/quotas-ui.ts';
 import { createQuotasSource } from './app/quotas.ts';
+import { createOriginalChannel } from './app/original-channel.ts';
 import { createReplayAgentsSource, isReplayAgentId } from './app/replay-source.ts';
 import { withSceneTalk } from './app/scene-talk.ts';
 import { desktopBridge } from './app/desktop.ts';
@@ -122,6 +123,11 @@ async function boot(): Promise<void> {
     ? mountTerminalDock({ client: createTerminalClient(), slot: editor.topSlot, desktop: desktopBridge(), agentName: (id) => replay.liveList().find((a) => a.id === id)?.name })
     : null;
 
+  // Canal da sessão original (D16, C07, C08): só com central ligada e fora do replay.
+  const original = api.link === 'hub'
+    ? createOriginalChannel({ enabled: true, isReplaying: () => replay.isReplaying() })
+    : undefined;
+
   panel = mountAgentPanel({
     // Cada ordem enviada pelo painel também vira balão sobre o boneco.
     source: withSceneTalk(source, (id, talk) => here.setTalk?.(id, talk)),
@@ -139,6 +145,7 @@ async function boot(): Promise<void> {
           subscribe: (fn) => terminal.subscribe(fn),
         }
       : undefined,
+    original,
     social: {
       wallet: (id) => (isReplayAgentId(id) ? undefined : wallets.get(id)),
       openCharacter: (id) => { if (!replay.isReplaying() && !isReplayAgentId(id)) people?.open(id); },
@@ -180,8 +187,15 @@ async function boot(): Promise<void> {
 
   // Cotas das IAs: botão na barra de cima, painel com os detalhes e as peças de parede do editor.
   const quotas = createQuotasSource(api);
-  quotasUi = mountQuotasUi({ source: quotas, slot: editor.topSlot, link: api.link, agents: () => replay.liveList(),
-    onWall: (accounts, now) => here.setQuotas?.(accounts, now) });
+  quotasUi = mountQuotasUi({
+    source: quotas,
+    slot: editor.topSlot,
+    link: api.link,
+    agents: () => replay.liveList(),
+    subscribeAgents: (fn) => raw.subscribe(fn),
+    onOpenAgent: (id) => panel?.open(id),
+    onWall: (accounts, now) => here.setQuotas?.(accounts, now),
+  });
 
   // Acesso pelo celular: só existe com a central ligada. Vem desligado e nada abre sem pedido de quem está aqui.
   const phone = api.link === 'hub'

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__RUNNER__",
+            "timeout": 330
+          }
+        ]
+      }
+    ]
+  }
+}

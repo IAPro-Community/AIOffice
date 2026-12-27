@@ -5,7 +5,10 @@
  * A regra de segurança da central não aceita script nem estilo embutido: tudo aqui é montado por código.
  */
 import { approvalDeadline, approvalTitle, clock, providerName, STATUS_WORDS } from '../agents/words.ts';
-import { LEVEL_WORDS, SESSION_KEY, addPage, cleanCode, firstAfter, parseAgents, parseDecision, parseReceipt, parseSession, secondsLeft, type Feed, type MobileAgent, type ReceiptView, type Session } from './model.ts';
+import {
+  LEVEL_WORDS, SESSION_KEY, addPage, cleanCode, firstAfter, parseAgents, parseDecision, parseHistoryList, parseHistoryTranscript, parseReceipt, parseSession, secondsLeft,
+  type Feed, type Line, type MobileAgent, type MobileHistorySession, type ReceiptView, type Session,
+} from './model.ts';
 
 type Attr = string | number | boolean | undefined | ((event: Event) => void);
 type Child = Node | string | null | undefined | false;
@@ -46,6 +49,23 @@ let session: Session | null = null;
 let agents: MobileAgent[] = [];
 let loaded = false;
 let openId: string | null = null;
+let listTab: 'live' | 'history' = 'live';
+let historyItems: MobileHistorySession[] = [];
+let historyTotal = 0;
+let historyNext = 0;
+let historyMore = false;
+let historyQuery = '';
+let historyLoading = false;
+let historyLoaded = false;
+let historyNote = '';
+let openHistory: MobileHistorySession | null = null;
+let histLines: Line[] = [];
+let histRevision = '';
+let histNext = 0;
+let histMore = false;
+let histLoading = false;
+let histError = '';
+let histRun = 0;
 let feed: Feed = { next: 0, lines: [] };
 let feedReady = false;
 let banner = '';
@@ -116,6 +136,23 @@ function leave(message: string): void {
   agents = [];
   loaded = false;
   openId = null;
+  listTab = 'live';
+  historyItems = [];
+  historyTotal = 0;
+  historyNext = 0;
+  historyMore = false;
+  historyQuery = '';
+  historyLoading = false;
+  historyLoaded = false;
+  historyNote = '';
+  openHistory = null;
+  histLines = [];
+  histRevision = '';
+  histNext = 0;
+  histMore = false;
+  histLoading = false;
+  histError = '';
+  histRun++;
   sent = null;
   decision = null;
   draft = '';
@@ -182,6 +219,7 @@ function openAgent(id: string | null): void {
   clearTimeout(feedTimer);
   clearTimeout(receiptTimer);
   feedRun++;
+  openHistory = null;
   openId = id;
   feed = { next: 0, lines: [] };
   feedReady = false;
@@ -193,6 +231,102 @@ function openAgent(id: string | null): void {
   if (id) {
     const run = feedRun;
     void loadFeed(run).finally(() => run === feedRun && loopFeed());
+  }
+  scrollTo(0, 0);
+}
+
+// ---- histórico encerrado (somente leitura, quando o pareamento devolve history: true) ----
+
+function dropHistoryAccess(message: string): void {
+  if (session?.history) {
+    saveSession({ token: session.token, level: session.level });
+  }
+  listTab = 'live';
+  openHistory = null;
+  historyItems = [];
+  historyLoaded = false;
+  banner = message;
+  render();
+}
+
+async function loadHistory(append = false): Promise<void> {
+  if (!session?.history || historyLoading) return;
+  historyLoading = true;
+  historyNote = '';
+  render();
+  try {
+    const offset = append ? historyNext : 0;
+    const sp = new URLSearchParams({ offset: String(offset), limit: '30' });
+    if (historyQuery.trim()) sp.set('q', historyQuery.trim());
+    const parsed = parseHistoryList(await call(`/api/history?${sp.toString()}`));
+    if (!parsed) throw new Failure(502, 'O computador respondeu o histórico em um formato inesperado.');
+    historyItems = append ? [...historyItems, ...parsed.sessions] : parsed.sessions;
+    historyTotal = parsed.total;
+    historyNext = parsed.next;
+    historyMore = parsed.more;
+    historyLoaded = true;
+  } catch (error) {
+    if (error instanceof Failure && error.status === 403) {
+      historyLoading = false;
+      dropHistoryAccess('A leitura do histórico expirou ou foi revogada. Peça um novo convite com histórico no computador.');
+      return;
+    }
+    historyNote = error instanceof Failure ? error.message : OFFLINE;
+  }
+  historyLoading = false;
+  render();
+}
+
+async function loadHistoryDetail(sessionCard: MobileHistorySession, append = false, run = histRun): Promise<void> {
+  if (!session?.history || histLoading) return;
+  histLoading = true;
+  histError = '';
+  render();
+  try {
+    const sp = new URLSearchParams({ after: String(append ? histNext : 0), limit: '100' });
+    if (append && histRevision) sp.set('revision', histRevision);
+    const parsed = parseHistoryTranscript(await call(`/api/history/${encodeURIComponent(sessionCard.id)}?${sp.toString()}`), sessionCard.name);
+    if (run !== histRun) return;
+    if (!parsed) throw new Failure(502, 'O computador respondeu a conversa em um formato inesperado.');
+    histRevision = parsed.revision;
+    histLines = append ? [...histLines, ...parsed.lines] : parsed.lines;
+    histNext = parsed.next;
+    histMore = parsed.more;
+  } catch (error) {
+    if (run !== histRun) return;
+    if (error instanceof Failure && error.status === 403) {
+      histLoading = false;
+      dropHistoryAccess('A leitura do histórico expirou ou foi revogada. Peça um novo convite com histórico no computador.');
+      return;
+    }
+    if (error instanceof Failure && error.status === 409 && append) {
+      histLoading = false;
+      histRevision = '';
+      histNext = 0;
+      await loadHistoryDetail(sessionCard, false, run);
+      return;
+    }
+    histError = error instanceof Failure ? error.message : OFFLINE;
+  }
+  histLoading = false;
+  render();
+}
+
+function openHistorySession(card: MobileHistorySession | null): void {
+  clearTimeout(feedTimer);
+  clearTimeout(receiptTimer);
+  feedRun++;
+  histRun++;
+  openId = null;
+  openHistory = card;
+  histLines = [];
+  histRevision = '';
+  histNext = 0;
+  histMore = false;
+  histError = '';
+  render();
+  if (card) {
+    void loadHistoryDetail(card, false, histRun);
   }
   scrollTo(0, 0);
 }
@@ -299,26 +433,140 @@ function pairView(): HTMLElement {
   return el('main', { class: 'pair' }, form);
 }
 
-function topBar(title: string, back: boolean): HTMLElement {
+function topBar(title: string, onBack?: () => void, chipLabel?: string): HTMLElement {
   return el('header', { class: 'top' },
-    back ? el('button', { type: 'button', class: 'back', 'aria-label': 'Voltar para a lista', onclick: () => openAgent(null) }, '‹') : null,
+    onBack ? el('button', { type: 'button', class: 'back', 'aria-label': 'Voltar', onclick: onBack }, '‹') : null,
     el('h1', {}, title),
-    session ? el('span', { class: 'chip' }, LEVEL_WORDS[session.level]) : null);
+    chipLabel ? el('span', { class: 'chip' }, chipLabel) : session ? el('span', { class: 'chip' }, LEVEL_WORDS[session.level]) : null);
+}
+
+function formatDayLabel(day: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : day;
 }
 
 function listView(): HTMLElement {
-  const items = agents.map((agent) => el('li', {}, el('button', { type: 'button', class: `agent s-${agent.status}${agent.approval ? ' needs' : ''}`, onclick: () => openAgent(agent.id) },
-    el('span', { class: 'agent-head' }, el('strong', {}, agent.name), el('span', { class: 'state' }, agent.approval ? 'Pede aprovação' : STATUS_WORDS[agent.status])),
-    el('span', { class: 'hint' }, providerName(agent.provider)),
-    agent.activity ? el('span', { class: 'activity' }, agent.activity) : null)));
+  const hasHistory = session?.history === true;
+  const activeTab = hasHistory ? listTab : 'live';
+  const tabs = hasHistory
+    ? el('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Visualização' },
+      el('button', {
+        type: 'button',
+        role: 'tab',
+        class: 'tab',
+        'aria-selected': String(activeTab === 'live'),
+        onclick: () => { listTab = 'live'; render(); },
+      }, 'Ativos'),
+      el('button', {
+        type: 'button',
+        role: 'tab',
+        class: 'tab',
+        'aria-selected': String(activeTab === 'history'),
+        onclick: () => {
+          listTab = 'history';
+          render();
+          if (!historyLoaded && !historyLoading) void loadHistory(false);
+        },
+      }, 'Histórico'),
+    )
+    : null;
+
+  let content: Child[];
+  if (activeTab === 'history') {
+    const searchInput = el('input', {
+      type: 'search',
+      class: 'h-search',
+      value: historyQuery,
+      placeholder: 'Buscar no histórico…',
+      'aria-label': 'Buscar sessões encerradas',
+      oninput: () => { historyQuery = (searchInput as HTMLInputElement).value; },
+    }) as HTMLInputElement;
+    const searchForm = el('form', {
+      class: 'h-bar',
+      onsubmit: (ev: Event) => {
+        ev.preventDefault();
+        historyQuery = searchInput.value;
+        void loadHistory(false);
+      },
+    },
+    searchInput,
+    el('button', { type: 'submit', class: 'ghost h-go', disabled: historyLoading }, 'Buscar'),
+    );
+    const closedItems = historyItems.map((item) =>
+      el('li', {},
+        el('button', { type: 'button', class: 'agent h-card', onclick: () => openHistorySession(item) },
+          el('span', { class: 'agent-head' },
+            el('strong', {}, item.title),
+            el('span', { class: 'state' }, item.liveId ? 'Ativa' : 'Encerrada'),
+          ),
+          el('span', { class: 'hint' }, [
+            providerName(item.provider),
+            item.projectName ?? '',
+            `${formatDayLabel(item.day)} · ${clock(item.updatedAt)}`,
+          ].filter(Boolean).join(' · ')),
+        ),
+      ),
+    );
+    content = [
+      el('p', { class: 'hint h-ro-note' }, 'Sessões encerradas dos últimos 7 dias · somente leitura.'),
+      searchForm,
+      historyNote ? el('p', { class: 'error pad', role: 'alert' }, historyNote) : null,
+      historyLoading && !historyItems.length
+        ? el('p', { class: 'hint pad' }, 'Buscando o histórico…')
+        : closedItems.length
+          ? el('ul', { class: 'agents' }, ...closedItems)
+          : el('p', { class: 'hint pad' }, historyQuery.trim() ? 'Nenhuma sessão encontrada para essa busca.' : 'Nenhuma sessão no histórico recente.'),
+      historyMore
+        ? el('div', { class: 'foot' },
+          el('button', { type: 'button', class: 'ghost', disabled: historyLoading, onclick: () => void loadHistory(true) },
+            historyLoading ? 'Carregando…' : `Carregar mais (${historyItems.length} de ${historyTotal})`))
+        : null,
+    ];
+  } else {
+    const items = agents.map((agent) => el('li', {}, el('button', { type: 'button', class: `agent s-${agent.status}${agent.approval ? ' needs' : ''}`, onclick: () => openAgent(agent.id) },
+      el('span', { class: 'agent-head' }, el('strong', {}, agent.name), el('span', { class: 'state' }, agent.approval ? 'Pede aprovação' : STATUS_WORDS[agent.status])),
+      el('span', { class: 'hint' }, providerName(agent.provider)),
+      agent.activity ? el('span', { class: 'activity' }, agent.activity) : null)));
+    content = [
+      !loaded ? el('p', { class: 'hint pad' }, 'Buscando os agentes…')
+        : items.length ? el('ul', { class: 'agents' }, ...items)
+          : el('p', { class: 'hint pad' }, 'Nenhum agente ligado no computador agora.'),
+    ];
+  }
+
   return el('main', { class: 'list' },
-    topBar('Agentes', false),
+    topBar(activeTab === 'history' ? 'Histórico' : 'Agentes'),
+    tabs,
     banner ? el('p', { class: 'banner', role: 'status' }, banner) : null,
-    !loaded ? el('p', { class: 'hint pad' }, 'Buscando os agentes…')
-      : items.length ? el('ul', { class: 'agents' }, ...items)
-        : el('p', { class: 'hint pad' }, 'Nenhum agente ligado no computador agora.'),
+    ...content,
     el('footer', { class: 'foot' },
       el('button', { type: 'button', class: 'ghost', onclick: () => leave('Você saiu neste aparelho. Para cortar o acesso de vez, remova o aparelho no computador.') }, 'Sair deste aparelho')));
+}
+
+function historyDetailView(item: MobileHistorySession): HTMLElement {
+  const metaParts = [providerName(item.provider), item.projectName ?? '', `${formatDayLabel(item.day)} · ${clock(item.updatedAt)}`].filter(Boolean);
+  const feedNodes = histLines.length
+    ? histLines.map((line) => el('li', { class: `ev${line.mine ? ' mine' : ''} k-${line.kind.replace('.', '-')}` },
+      el('div', { class: 'ev-head' }, el('span', {}, line.who), el('time', {}, clock(line.at))),
+      line.text ? el(line.mono ? 'pre' : 'p', {}, line.text) : null))
+    : [el('li', { class: 'hint' }, histLoading ? 'Carregando a conversa…' : 'Nenhuma mensagem registrada neste trecho.')];
+
+  return el('main', { class: 'talk h-detail' },
+    topBar(item.title, () => openHistorySession(null), 'Só leitura'),
+    banner ? el('p', { class: 'banner', role: 'status' }, banner) : null,
+    el('div', { class: 'status h-meta' },
+      el('span', { class: 'state' }, item.liveId ? 'Sessão ativa · leitura' : 'Sessão encerrada · só leitura'),
+      el('span', { class: 'hint' }, metaParts.join(' · ')),
+      el('span', { class: 'hint activity' }, 'Modo somente leitura: não é possível enviar mensagens ou aprovar ações por aqui.'),
+    ),
+    histError ? el('p', { class: 'error pad', role: 'alert' }, histError) : null,
+    el('ol', { class: 'feed', 'aria-label': 'Conversa do histórico (somente leitura)' }, ...feedNodes),
+    histMore
+      ? el('div', { class: 'foot' },
+        el('button', { type: 'button', class: 'ghost', disabled: histLoading, onclick: () => void loadHistoryDetail(item, true, histRun) },
+          histLoading ? 'Carregando…' : 'Carregar mais mensagens'))
+      : null,
+  );
 }
 
 let feedBox: HTMLElement | null = null;
@@ -408,7 +656,7 @@ function agentView(agent: MobileAgent): HTMLElement {
   approvalBox = el('section', { class: 'approval', hidden: true, 'aria-live': 'polite' });
   feedBox = el('ol', { class: 'feed', 'aria-label': 'Conversa' });
   sendBox = el('section', { class: 'send' });
-  const view = el('main', { class: 'talk' }, topBar(agent.name, true), banner ? el('p', { class: 'banner', role: 'status' }, banner) : null, headBox, approvalBox, feedBox, sendBox);
+  const view = el('main', { class: 'talk' }, topBar(agent.name, () => openAgent(null)), banner ? el('p', { class: 'banner', role: 'status' }, banner) : null, headBox, approvalBox, feedBox, sendBox);
   renderHead();
   renderApproval();
   renderFeed(false);
@@ -426,7 +674,8 @@ function render(): void {
     openId = null;
   }
   const agent = openId ? agents.find((item) => item.id === openId) : undefined;
-  const next = !session ? 'pair' : agent ? `agent:${agent.id}` : 'list';
+  const hist = session?.history ? openHistory : null;
+  const next = !session ? 'pair' : hist ? `history:${hist.id}` : agent ? `agent:${agent.id}` : `list:${listTab}`;
   // Na conversa aberta, atualiza só os pedaços: refazer tudo apagaria o que está sendo digitado.
   if (next === shown && agent) {
     renderHead();
@@ -438,9 +687,13 @@ function render(): void {
     else old?.remove();
     return;
   }
+  // No histórico, evita recriar o campo de busca durante a atualização em segundo plano de /api/agents.
+  if (next === shown && next === 'list:history' && document.activeElement === root.querySelector('.h-search')) {
+    return;
+  }
   feedBox = approvalBox = sendBox = headBox = null;
   const typed = root.querySelector<HTMLInputElement>('#code')?.value ?? '';
-  root.replaceChildren(!session ? pairView() : agent ? agentView(agent) : listView());
+  root.replaceChildren(!session ? pairView() : hist ? historyDetailView(hist) : agent ? agentView(agent) : listView());
   const code = root.querySelector<HTMLInputElement>('#code');
   if (code) {
     code.value = typed;
