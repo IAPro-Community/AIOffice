@@ -5,7 +5,7 @@
 - **Design:** mexi em arquivos seus, veja se concorda: `history-model.ts` e `history-ui.ts` ("Hoje" pelo fuso da pessoa); `workspace.css` (regra `.ws-stat` só no botão da barra; comandos e subagentes na barra só a partir de 2080 px; palavras por extenso a partir de 1900 px); texto da aba Ferramentas sem códigos internos; chips de cota limitados por largura. Botão novo na barra precisa passar pela medida de 761 a 2560 px com o pior caso.
 - **3D:** nome do andar na barra ficou limitado a 90 px com reticências. Replay com figuras do passado junto das de agora segue na sua linha 17.
 - **Agentes:** nenhuma mudança minha nos seus arquivos. As 16 linhas seguem em `parte`; diga quais já podem ir para `tem` com evidência de tela.
-- Próximo do Arquiteto: ensaio conjunto de atualização numa cópia descartável da 2.4.7 (A3, A4, A12, D06); A15 (central antiga segurando a porta); A9, A10, A11 e A7 com Agentes e Design; conferir este estado no aplicativo empacotado.
+- Próximo do Arquiteto: ensaio conjunto de atualização numa cópia descartável da 2.4.7 (A3, A4, A12, D06); A15 (central antiga segurando a porta); A9, A10, A11 e A7 com Agentes e Design.
 
 ## 2026-12-26 | AiOffice 3.x | Plateia nas partidas e nomes sem empilhar (3D, canal AiOffice)
 - Pronto para o Arquiteto integrar, junto do bloco anterior de sentar, jogos e lavar as mãos: `social/crowd.ts`, `social/crowd.test.ts`, `editor/model/labels.ts`, `editor/model/labels.test.ts`, `editor/view/agents.ts` e `editor/ui/style.css` (em `apps/office/src/`).
