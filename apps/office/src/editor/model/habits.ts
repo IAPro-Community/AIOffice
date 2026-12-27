@@ -1,6 +1,7 @@
 // Jeito da cena que cada navegador guarda para si: relógio, agitação, nomes, balões e luz de sala vazia.
 // Também as regras de tempo que vieram da 2.4.7. Puro: sem DOM nem Three.
 import type { TimeOfDay } from './scene.ts';
+import { WINGS, type WingMode } from './annex.ts';
 import { readChoice, readSlots, SLOTS, type SeasonChoice, type Slot } from './season.ts';
 import { readSound, SOUND_PREFS, type SoundPrefs } from './sound.ts';
 
@@ -14,6 +15,8 @@ export interface Habits {
   bubbles: Bubbles;
   /** Sala sem ninguém fica de luz apagada. */
   dim: boolean;
+  /** Sala que nasce para projeto sem sala: só em andar como veio do modelo, em todos, ou nunca. */
+  wing: WingMode;
   /** Cenário de época: fixo, ou por data e horário. */
   season: SeasonChoice;
   /** No automático, as datas comemorativas também trocam o cenário. */
@@ -23,7 +26,7 @@ export interface Habits {
   sound: boolean;
   sounds: Readonly<SoundPrefs>;
 }
-export const HABITS: Readonly<Habits> = { clock: true, liveliness: 'normal', names: true, bubbles: 'important', dim: true, season: 'auto', holidays: true, slots: SLOTS, sound: false, sounds: SOUND_PREFS };
+export const HABITS: Readonly<Habits> = { clock: true, liveliness: 'normal', names: true, bubbles: 'important', dim: true, wing: 'new', season: 'auto', holidays: true, slots: SLOTS, sound: false, sounds: SOUND_PREFS };
 export const BUBBLES: readonly Bubbles[] = ['important', 'all', 'none'];
 export const LIVELINESS: readonly Liveliness[] = ['normal', 'lively', 'calm'];
 
@@ -34,6 +37,7 @@ export function readHabits(raw: unknown): Habits {
   return {
     clock: bool('clock'), names: bool('names'), dim: bool('dim'), holidays: bool('holidays'), sound: bool('sound'),
     season: readChoice(o.season), slots: readSlots(o.slots), sounds: readSound(o.sounds),
+    wing: WINGS.find((v) => v === o.wing) ?? HABITS.wing,
     liveliness: LIVELINESS.find((v) => v === o.liveliness) ?? HABITS.liveliness,
     bubbles: BUBBLES.find((v) => v === o.bubbles) ?? HABITS.bubbles,
   };

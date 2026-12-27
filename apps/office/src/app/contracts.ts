@@ -85,6 +85,9 @@ export interface DirectoryLine {
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 
 /** O que o editor precisa saber de um agente para pôr o boneco na cena. */
+/** O que a barra do Replay sabe e a cena não adivinha: hora do quadro, velocidade e se está tocando. Tudo opcional. */
+export interface ReplayInfo { replay?: boolean; at?: number; speed?: number; playing?: boolean }
+
 export interface EditorAgent {
   id: string;
   name: string;
@@ -166,8 +169,9 @@ export interface EditorHandle {
    * Agentes a mostrar como bonecos. Pode ser chamado a cada 2 s com a lista completa:
    * mantenha os bonecos que já existem (por `id`), sem piscar nem reposicionar à toa.
    * Lista vazia: nenhum boneco. `offline` não aparece.
+   * `how`: só no Replay do dia, para a cena seguir a hora, a velocidade e a pausa da barra.
    */
-  setAgents(agents: EditorAgent[]): void;
+  setAgents(agents: EditorAgent[], how?: ReplayInfo): void;
   /** Estado de todos os agentes, de todos os andares, para os sons de aviso. Lista completa a cada leitura. */
   setEveryone?(agents: readonly { id: string; status: AgentStatus }[]): void;
   /** Destaca e enquadra um boneco; `null` tira o destaque. */

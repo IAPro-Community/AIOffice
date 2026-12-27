@@ -1,5 +1,7 @@
 // Estado do editor: uma cena, uma seleção, uma ferramenta. Toda mudança passa por `commit`.
-import type { RoomRole, RoomTag } from '../../app/contracts.ts';
+import type { EditorAgent, RoomInfo, RoomRole, RoomTag } from '../../app/contracts.ts';
+import { planOf, roomId, Wing, withAnnex, type Plan } from '../model/annex.ts';
+import { untouched } from '../model/presets.ts';
 import { CATALOG } from '../model/catalog.ts';
 import { hourOf, readHabits, timeAt, type Habits } from '../model/habits.ts';
 import { History } from '../model/history.ts';
@@ -10,6 +12,7 @@ import {
 } from '../model/scene.ts';
 import { momentOf, seasonAt, type Season } from '../model/season.ts';
 import { StatusBell } from '../model/sound.ts';
+import { isPast, PastRooms, type ReplayHow } from '../model/replay.ts';
 import { Agents } from '../view/agents.ts';
 import { RoomPlates } from '../view/rooms.ts';
 import { SoundBoard } from '../view/sound.ts';
@@ -31,7 +34,9 @@ const ROOM_WORDS: Record<RoomProblem, string> = {
 /** Porta, vão e elevador ficam sempre no chão. */
 const grounded = (it: WallItem): number | null => { const def = CATALOG[it.catalogId]; return def.pass || def.lift ? def.hang ?? null : null; };
 
-const KEY_STYLES = 'aioffice-editor3d/estilos', KEY_HABITS = 'aioffice-editor3d/cena';
+const KEY_STYLES = 'aioffice-editor3d/estilos', KEY_HABITS = 'aioffice-editor3d/cena', KEY_WING = 'aioffice-editor3d/ala';
+/** Quanto a sala vazia espera antes de virar jardim: ao vivo dá tempo de a luz apagar; no replay o dia corre. */
+const CLOSE_LIVE = 6000, CLOSE_PAST = 800;
 /** Só os estilos salvos e o jeito da cena ficam no navegador. O escritório quem grava é a casca. */
 const store = {
   get(k: string): unknown { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } },
@@ -82,6 +87,7 @@ export class App {
     this.sent = opts.scene;
     this.mode = opts.mode;
     this.habits = readHabits(store.get(KEY_HABITS));
+    this.live = this.recall();
     // Nomes e falas por cima das etiquetas de sala.
     this.plates = new RoomPlates(this.stage, this.doc);
     this.agents = new Agents(this.stage, this.doc);
@@ -93,7 +99,7 @@ export class App {
     this.stage.sync(this.scene);
     this.agents.setDoc(this.scene); this.agents.setHabits(this.habits); this.tune();
     this.stage.setGrid(this.mode === 'edit');
-    this.plates.sync();
+    this.plates.setDoc(this.scene); this.plates.sync();
     this.stage.frame(true);
     this.agents.setVisible(this.mode === 'live');
     this.showPlates();
@@ -103,22 +109,84 @@ export class App {
     addEventListener('pagehide', () => this.flush(), { signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); else this.tickClock(); }, { signal });
     const clock = setInterval(() => this.tickClock(), 20_000);
-    signal.addEventListener('abort', () => { clearInterval(clock); this.board.dispose(); });
+    const close = setInterval(() => this.settle(), 1000);
+    signal.addEventListener('abort', () => { clearInterval(clock); clearInterval(close); this.board.dispose(); });
     // Navegador só solta som depois de um toque na página.
     for (const e of ['pointerdown', 'keydown'] as const) addEventListener(e, () => { if (this.habits.sound) void this.board.unlock(); }, { signal, capture: true });
   }
 
   get doc(): OfficeScene { return this.history.present; }
-  /** A cena que se vê: o documento com a luz da hora. O gravado nunca muda por causa do relógio. */
+  /** A cena que se vê: o documento com a luz da hora e, em Ver, com a ala automática. O gravado nunca muda por nenhum dos dois. */
   get scene(): OfficeScene {
-    const time = this.time;
-    if (time === this.doc.time) return this.doc;
-    if (this.lit?.of !== this.doc || this.lit.scene.time !== time) this.lit = { of: this.doc, scene: { ...this.doc, time } };
+    const { time, doc } = this, wing = this.wing, key = wing?.key ?? '-';
+    if (time === doc.time && !wing) return doc;
+    if (this.lit?.of !== doc || this.lit.key !== key) {
+      // Mudou só o nome ou a hora: a ala é a mesma, e ninguém precisa sair do lugar.
+      const old = this.lit, same = !!old && old.key === key && (['items', 'walls', 'wallItems', 'patches', 'rooms', 'size', 'floor', 'style'] as const).every((k) => old.of[k] === doc[k]);
+      const made = !wing ? doc : same ? { ...doc, ...(({ items, walls, wallItems, patches, rooms, size }) => ({ items, walls, wallItems, patches, rooms, size }))(old.scene) } : withAnnex(doc, this.plan!, wing.slots);
+      this.lit = { of: doc, key, scene: made };
+    }
+    if (this.lit.scene.time !== time) this.lit = { ...this.lit, scene: { ...this.lit.scene, time } };
     return this.lit.scene;
   }
-  private lit: { of: OfficeScene; scene: OfficeScene } | null = null;
+  private lit: { of: OfficeScene; key: string; scene: OfficeScene } | null = null;
   /** Luz em vigor: a da hora, ou a escolhida no andar. */
-  get time(): OfficeScene['time'] { return this.habits.clock ? timeAt(hourOf(new Date(), location.search)) : this.doc.time; }
+  get time(): OfficeScene['time'] { return this.habits.clock ? timeAt(hourOf(this.agents?.replayAt ? new Date(this.agents.replayAt) : new Date(), location.search)) : this.doc.time; }
+
+  // ------------------------------------------------------------ ala automática
+
+  /** Vagas de agora, e as do replay enquanto ele está na tela: uma coisa nunca mexe na outra. */
+  private live = new Wing();
+  private then: { rooms: PastRooms; wing: Wing } | null = null;
+  /** Sala de cada projeto neste andar, como estava ao vivo: o quadro gravado só diz o projeto. */
+  private homes = new Map<string, string>();
+  private last: { list: readonly EditorAgent[]; how?: ReplayHow; placed: readonly EditorAgent[] } | null = null;
+  private planned: { doc: OfficeScene; mode: Habits['wing']; plan: Plan | null } | null = null;
+  private empty = new Map<number, number>();
+  /** Onde a ala encosta. `null`: desligada, sem lugar, ou andar que a pessoa mudou. */
+  private get plan(): Plan | null {
+    const { doc } = this, mode = this.habits.wing;
+    if (this.planned?.doc !== doc || this.planned.mode !== mode) this.planned = { doc, mode, plan: mode === 'off' || (mode === 'new' && !untouched(doc)) ? null : planOf(doc) };
+    return this.planned.plan;
+  }
+  /** A ala à vista. Montando, o andar aparece como está gravado. */
+  private get wing(): Wing | null { const w = this.then?.wing ?? this.live; return this.mode === 'live' && w.used && this.plan ? w : null; }
+  private get baseRooms(): readonly RoomInfo[] { return this.doc.rooms ?? []; }
+  /** As vagas que este navegador lembra para este andar. */
+  private recall(): Wing {
+    const kept = store.get(KEY_WING), mine = kept && typeof kept === 'object' ? (kept as Record<string, unknown>)[this.doc.id] : null;
+    return Array.isArray(mine) && mine.length && this.plan ? Wing.read(mine, this.plan.slots) : new Wing();
+  }
+  /** O andar ou a escolha mudou: as vagas seguem o lugar que existe agora. */
+  private revive(): void {
+    if (!this.live.used) this.live = this.recall();
+    else if (this.plan && this.plan.slots !== this.live.slots.length) this.live = Wing.read(this.live.save(), this.plan.slots);
+  }
+  private keep(): void {
+    const kept = store.get(KEY_WING), id = this.doc.id, mine = this.live.save();
+    if (this.live.used && this.plan) store.set(KEY_WING, { ...(kept && typeof kept === 'object' ? kept : {}), [id]: mine });
+  }
+  /** A ala cresceu, abriu sala ou virou jardim. */
+  private regrow(): void {
+    const { w, d } = this.stage.floorSize, s = this.scene;
+    this.stage.sync(s); this.shown = this.time; this.agents.grow(s); this.plates.setDoc(s); this.tagged = '';
+    if (w !== s.size.w || d !== s.size.d) this.stage.frame();
+  }
+  /** Sala de projeto que foi embora: depois de vazia e apagada, vira jardim. */
+  private settle(): void {
+    const wing = this.then?.wing ?? this.live, now = performance.now(), wait = this.then ? CLOSE_PAST : CLOSE_LIVE, going = wing.closing;
+    for (const i of this.empty.keys()) if (!going.includes(i)) this.empty.delete(i);
+    let changed = false;
+    for (const i of going) {
+      if (this.mode === 'live' && !this.agents.vacant(roomId(i))) { this.empty.delete(i); continue; }
+      const at = this.empty.get(i) ?? now; this.empty.set(i, at);
+      if (now - at >= wait) { wing.clear(i); this.empty.delete(i); changed = true; }
+    }
+    if (!changed) return;
+    if (this.mode === 'live') this.regrow();
+    this.drawTags();
+  }
+
   private shown: OfficeScene['time'] | null = null;
   private tickClock(): void {
     if (this.time === this.shown && this.season === this.worn) return;
@@ -143,6 +211,7 @@ export class App {
     this.habits = { ...this.habits, ...patch };
     if (!store.set(KEY_HABITS, this.habits)) this.toast('Não consegui guardar essa escolha neste navegador.', 'erro');
     this.relight(); this.agents.setHabits(this.habits); this.tune();
+    if (patch.wing) { this.revive(); this.reshow(true); }
     this.onChange('all');
   }
   /** Horário escolhido na mão: o relógio desliga e a escolha fica no andar. */
@@ -166,7 +235,8 @@ export class App {
     this.stage.sync(this.scene); this.shown = this.time;
     this.showSel();
     this.agents.setDoc(this.scene);
-    this.plates.setDoc(d);
+    this.plates.setDoc(this.scene);
+    if (this.then) this.reshow();
     clearTimeout(this.soonTimer);
     // Arrastando um controle, espera assentar. Ação concluída vai para gravar na hora.
     if (soft) this.soonTimer = window.setTimeout(() => this.flush(), 400);
@@ -185,6 +255,7 @@ export class App {
     this.cancel();
     clearTimeout(this.soonTimer);
     this.sel = null; this.history = new History(scene); this.sent = scene;
+    this.last = this.then = null; this.homes.clear(); this.empty.clear(); this.live = this.recall();
     this.after();
     this.stage.frame();
   }
@@ -199,8 +270,12 @@ export class App {
   }
 
   setMode(m: 'edit' | 'live'): void {
+    const had = !!this.wing;
     this.cancel(); this.mode = m; this.select(null);
     this.stage.setGrid(m === 'edit'); this.dress();
+    // A ala só existe em Ver: montando, volta o andar como está gravado.
+    if (m === 'live') this.revive();
+    this.reshow(had || !!this.wing);
     this.agents.setVisible(m === 'live');
     this.showPlates(); this.showSel();
     this.onChange('all');
@@ -208,9 +283,45 @@ export class App {
   setTab(t: Tab): void { this.cancel(); this.tab = t; if (t !== 'salas' && this.sel?.kind === 'room') this.sel = null; this.showPlates(); this.showSel(); this.onChange('all'); }
   /** Letreiros das salas: sempre no modo Ver; montando, só na aba Salas. */
   private showPlates(): void { this.plates.setVisible(this.mode === 'live' || this.tab === 'salas'); }
-  setTags(tags: readonly RoomTag[]): void { this.stage.setTags(tags); this.plates.setTags(tags); }
+  setTags(tags: readonly RoomTag[]): void { this.tags = tags; this.drawTags(); }
+  private tags: readonly RoomTag[] = [];
+  private tagged = '';
+  /** No replay, as placas dizem quem estava em cada sala naquela hora, e em qual projeto. */
+  private drawTags(): void {
+    const base = this.then ? this.then.rooms.tags : this.tags, tags = this.wing && this.last ? this.wing.tags(base, this.last.placed, this.baseRooms) : base, key = JSON.stringify(tags);
+    if (key === this.tagged) return;
+    this.tagged = key; this.stage.setTags(tags); this.plates.setTags(tags);
+  }
+  /** Agentes de agora, ou os de um quadro do replay: a luz e as placas acompanham. */
+  showAgents(list: readonly EditorAgent[], how?: ReplayHow): void {
+    const was = this.agents.replayAt, first = !this.last, past = how?.replay ?? (list.length ? list.some((a) => isPast(a.id)) : was !== null), look = this.wing?.key ?? '-';
+    if (past && !this.then) { this.then = { rooms: new PastRooms(), wing: this.live.used && this.plan ? Wing.read(this.live.save(), this.plan.slots) : new Wing() }; this.empty.clear(); }
+    if (!past && this.then) { this.then = null; this.empty.clear(); }
+    const rooms = this.baseRooms;
+    let placed = list;
+    if (this.then) { const r = this.then.rooms; r.place(rooms, list, this.homes); placed = list.map((a) => ({ ...a, roomId: r.of(a.id) })); }
+    else for (const a of list) if (a.projectId && a.roomId && rooms.some((r) => r.id === a.roomId && r.role === 'project')) this.homes.set(a.projectId, a.roomId);
+    this.last = { list, how, placed };
+    const wing = this.then?.wing ?? this.live, had = new Set(wing.slots.flatMap((s) => (s.room ? [s.project] : [])));
+    if (this.mode === 'live' && rooms.length && wing.next(placed, rooms, () => this.plan?.slots ?? 0) && !past) {
+      this.keep();
+      const born = wing.slots.filter((s) => s.room && !had.has(s.project));
+      if (born.length && !first) this.toast(born.length === 1 ? `Abri uma sala para ${born[0].name}.` : `Abri ${born.length} salas para projetos novos.`);
+    }
+    const w = this.wing;
+    if ((w?.key ?? '-') !== look) this.regrow();
+    this.agents.setAgents(w ? placed.map((a) => ({ ...a, roomId: w.roomOf(a, rooms) })) : placed, { ...how, replay: past });
+    if (was !== null || past) this.tickClock();
+    this.drawTags();
+  }
+  /** Mesma lista, cena diferente. `hard`: o andar trocou de tamanho, então cada um já aparece no lugar. */
+  private reshow(hard = false): void {
+    if (this.last) this.showAgents(this.last.list, this.last.how);
+    if (!hard) return;
+    const s = this.scene; this.stage.sync(s); this.agents.setDoc(s); this.plates.setDoc(s); this.stage.frame();
+  }
   /** Enquadra a sala, ou o andar inteiro com `null`. */
-  focusRoom(id: string | null): void { const r = this.doc.rooms?.find((k) => k.id === id); if (r || id === null) this.stage.frame(false, r); }
+  focusRoom(id: string | null): void { const r = this.scene.rooms?.find((k) => k.id === id); if (r || id === null) this.stage.frame(false, r); }
 
   select(s: Sel, side: 1 | -1 = 1): void { this.sel = s; this.side = side; this.showPlates(); this.showSel(); this.onChange('all'); }
   private showSel(): void {

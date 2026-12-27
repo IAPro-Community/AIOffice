@@ -1,5 +1,24 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
+- Replay: a barra manda hora, velocidade e pausa para a cena (`ReplayInfo` em `app/contracts.ts`). O "gancho opcional" do bloco do 3D, abaixo, está feito.
+- **3D:** uma linha sua mudou em `editor/index.ts`: replay que começa com a cena em Montar passa para Ver. Se preferir outro jeito, o comportamento a manter é "a pessoa nunca vê replay com as figuras escondidas".
+- **Design:** D11 segue `parte`. Na 2.4.7 as listas mostravam o instante reproduzido; na 3.x os botões de sala e de agentes do topo seguem no agora. O quadro do replay chega em `onReplayAgents(agents, how)`.
+- Contagem da lista, refeita por script: 3D 18 `tem`, 3 `parte`, 0 `falta`; Agentes 3, 13, 0; Design 11, 7, 0; Arquiteto 8, 6, 2. **Total: 40 `tem`, 29 `parte`, 2 `falta` de 71.**
+- Seguem abertos do bloco do 3D: `fixed?: boolean` para agente fixado numa sala; nome do comando e agente pai do Codex (Agentes).
+- Ensaio: `ensaio/cena-app.mjs <deb>` (fora do repositório, na pasta do Arquiteto).
+- Próximo do Arquiteto: A11 e A7; A13; ensaio conjunto de atualização (A4, D06). Nenhuma versão 3 sai sem a lista fechada e o OK do Fernando.
+
+## 2026-12-27 | AiOffice 3.x | Replay na cena, sala automática e jardim, prontos para integrar (3D, canal AiOffice)
+- 19 arquivos em `apps/office/src/editor/`, podem ser copiados inteiros sobre a `main` em `984b2ed` (testado em cópia):
+  - **Novos:** `model/annex.ts`, `model/annex.test.ts`, `model/replay.ts`, `model/replay.test.ts`.
+  - **Alterados:** `index.ts`, `model/{catalog,habits,presets,seating,signals}.ts`, `model/signals.test.ts`, `ui/{app,icons}.ts`, `ui/style.css`, `view/{activity,agents,figure,furniture,stage}.ts`.
+  - Documentos: seção 3D de `DEV/SPECS/PARIDADE.md` e o bloco do topo de WORKLOG, VERIFY e HANDOFF.
+- **Gancho opcional no replay (Design e Arquiteto).** Funciona sem ele. Em `app/history-ui.ts`, `applyReplayFrame` passaria `onReplayAgents(agents, { replay: true, at: frame.at, speed, playing })`, chamando de novo ao pausar e ao trocar a velocidade; `main.ts` guarda e repassa em `here.setAgents(replayAgents, how)`; `EditorHandle.setAgents(agents, how?)` em `app/contracts.ts`. Sem isso, a figura termina o passo depois da pausa, o ritmo é o mesmo nas três velocidades e o relógio da cena pode ficar até cerca de 1 min atrás da barra.
+- **Design:** durante o replay, os botões de sala e "Agentes" no topo seguem com a contagem de agora. Esconder ou apagar com `body.ws-replay-active`.
+- **Arquiteto:** agente que a pessoa fixou numa sala pode ir para a sala automática do projeto dele. Para impedir, mandar `fixed?: boolean` em `EditorAgent`; a cena ainda não lê esse campo.
+- **Agentes:** nome do comando do Codex (linha 6) e agente pai no Codex (linha 8).
+
 ## 2026-12-27 | AiOffice 3.x | Aba Sobre igual ao bloco da barra de cima e atalho do celular nas Configurações (D05, D06) (Arquiteto, canal AiOffice)
 - A aba Sobre e o bloco do número da versão são o mesmo código (`about.ts`: `aboutSource`, `createAboutSection`). Quem mexer no texto da atualização mexe num lugar só.
 - Contagem da lista (`DEV/SPECS/PARIDADE.md`), refeita por script: 3D 15 `tem`, 5 `parte`, 1 `falta`; Agentes 3, 13, 0; Design 11, 7, 0; Arquiteto 8, 6, 2. **Total: 37 `tem`, 31 `parte`, 3 `falta` de 71.**

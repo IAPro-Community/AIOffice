@@ -6,10 +6,10 @@ import { WAIT_FROM } from './habits.ts';
 
 export interface Signals {
   id: string; status: AgentStatus; since?: number; parentId?: string;
-  lastCommand?: { seq: number; at: number; ok: boolean };
+  lastCommand?: { seq: number; at: number; ok: boolean; durationMs?: number };
   githubEvent?: { seq: number; at: number; kind: GitHubEventKind };
 }
-/** `ms`: quanto o agente esperou este comando. */
+/** `ms`: quanto o comando durou. A central informa, também nos de segundo plano; sem isso, vale o tempo que o agente ficou esperando. */
 export type News = { id: string; kind: 'command'; ok: boolean; ms: number } | { id: string; kind: 'github'; event: GitHubEventKind };
 
 interface Seen { command: Mark; github: Mark; /** Desde quando está num comando, enquanto está. */ shell: number | null }
@@ -24,7 +24,7 @@ export class SignalFeed {
     const out: News[] = [], now = new Map<string, Seen>();
     for (const a of list) {
       const was = this.seen.get(a.id), cmd = a.lastCommand, git = a.githubEvent;
-      if (was && newer(cmd, was.command)) out.push({ id: a.id, kind: 'command', ok: cmd.ok, ms: was.shell === null ? 0 : Math.max(0, cmd.at - Math.max(was.shell, was.command.at)) });
+      if (was && newer(cmd, was.command)) out.push({ id: a.id, kind: 'command', ok: cmd.ok, ms: cmd.durationMs ?? (was.shell === null ? 0 : Math.max(0, cmd.at - Math.max(was.shell, was.command.at))) });
       if (was && newer(git, was.github)) out.push({ id: a.id, kind: 'github', event: git.kind });
       now.set(a.id, { command: cmd ?? was?.command ?? NONE, github: git ?? was?.github ?? NONE, shell: a.status === 'shell' ? a.since ?? was?.shell ?? null : null });
     }
@@ -76,11 +76,20 @@ export function confettiRate(age: number, left: number, area: number): number {
 export const KIND_WORD: Readonly<Record<ActivityKind, string>> = { think: 'Pensando', message: 'Escrevendo a resposta', read: 'Lendo', edit: 'Editando', search: 'Procurando', shell: 'Rodando um comando', delegate: 'Passando para um subagente', tool: 'Usando uma ferramenta', wait: 'Esperando você' };
 const SCREEN: Readonly<Record<ActivityKind, ScreenMode>> = { think: 'code', message: 'docs', read: 'docs', edit: 'code', search: 'search', shell: 'terminal', delegate: 'chat', tool: 'browser', wait: 'alert' };
 /** O que o monitor mostra. `seated`: o dono já está na cadeira. `ms`: há quanto tempo está neste estado. */
-export function screenOf(status: AgentStatus, kind: ActivityKind | undefined, seated: boolean, ms: number): ScreenMode {
+export function screenOf(status: AgentStatus, kind: ActivityKind | undefined, seated: boolean, ms: number, activity?: string): ScreenMode {
   if (status === 'waiting_user') return 'alert';
   if (!seated) return 'idle';
   if (status === 'shell') return ms >= WAIT_FROM ? 'progress' : 'terminal';
-  return status === 'working' ? SCREEN[kind ?? 'think'] : 'idle';
+  return status !== 'working' ? 'idle' : kindOf(kind, activity) === 'web' ? 'browser' : SCREEN[kind ?? 'think'];
+}
+/**
+ * Testes e página da web são casos de comando, leitura, busca ou ferramenta que a 2.4.7 já separava. A central manda o tipo geral
+ * e a frase do que o agente faz; a frase desempata. Sem palavra clara, fica o ícone do tipo geral.
+ */
+export function kindOf(kind: ActivityKind | undefined, activity = ''): ActivityKind | 'test' | 'web' | undefined {
+  if (kind === 'shell' && /(^|[^\p{L}\p{N}])(testes?|tests?|testar|testando|testing|vitest|jest|pytest|playwright)($|[^\p{L}\p{N}])/iu.test(activity)) return 'test';
+  if ((kind === 'read' || kind === 'search' || kind === 'tool') && /(^|[^\p{L}\p{N}])(na web|da web|web_?search|web_?fetch|browser|navegador)($|[^\p{L}\p{N}])/iu.test(activity)) return 'web';
+  return kind;
 }
 
 // ------------------------------------------------------------ subagente

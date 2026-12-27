@@ -4,7 +4,7 @@ import { drawScreen, iconSprite, type IconName, type ScreenMode } from '@aioffic
 import type { ActivityKind } from '@aioffice3/protocol';
 import { pixelTexture } from './textures.ts';
 
-type WorkIcon = 'read' | 'edit' | 'search' | 'shell' | 'delegate' | 'tool';
+type WorkIcon = 'read' | 'edit' | 'search' | 'shell' | 'delegate' | 'tool' | 'test' | 'web';
 export type BubbleIcon = IconName | `work_${WorkIcon}`;
 const ART: Record<WorkIcon, { rows: readonly string[]; pal: Readonly<Record<string, string>> }> = {
   read: { rows: ['.........', 'bbbb.bbbb', 'bwwwbwwwb', 'bwlwbwlwb', 'bwwwbwwwb', 'bwlwbwlwb', 'bwwwbwwwb', 'bbbbbbbbb', '....b....'], pal: { b: '#2f6fb5', w: '#ffffff', l: '#8fa6c4' } },
@@ -13,9 +13,11 @@ const ART: Record<WorkIcon, { rows: readonly string[]; pal: Readonly<Record<stri
   shell: { rows: ['kkkkkkkkk', 'kddddddkk', 'kkkkkkkkk', 'kgkkkkkkk', 'kkgkkkkkk', 'kgkkkkkkk', 'kkkkgggkk', 'kkkkkkkkk', '.........'], pal: { k: '#1c2430', d: '#56657d', g: '#62e08a' } },
   delegate: { rows: ['.ss......', '.ss...ss.', 'bbbb..ss.', 'bbbb.oooo', 'bbbb.oooo', '.........', '.....g...', 'gggggGg..', '.....g...'], pal: { s: '#d9a27c', b: '#4579c4', o: '#df8a3a', g: '#3f9d5c', G: '#3f9d5c' } },
   tool: { rows: ['.mm...mm.', '.m.....m.', '.mm...mm.', '..mmmmm..', '...mmm...', '...mdm...', '...mdm...', '...mmm...', '....m....'], pal: { m: '#6f7c92', d: '#aab5c7' } },
+  test: { rows: ['..kkkkk..', '...kwk...', '...kwk...', '...kwk...', '..kwwwk..', '..kgGgk..', '.kgggGgk.', '.kGggggk.', '..kkkkk..'], pal: { k: '#33405a', w: '#e8f1fb', g: '#3fb56b', G: '#8fe3ad' } },
+  web: { rows: ['..bbbbb..', '.bwgwbwb.', 'bwgggbwwb', 'bbggbbgbb', 'bwgbwgggb', 'bbbbbgggb', 'bwwbwbgwb', '.bwbwbwb.', '..bbbbb..'], pal: { b: '#2f6fb5', w: '#a9d4f5', g: '#4bab5e' } },
 };
 /** Ícone de cada tipo. `wait` já tem o aviso "Precisa de você". */
-export const KIND_ICON: Readonly<Record<ActivityKind, BubbleIcon>> = { think: 'idea', message: 'chat', read: 'work_read', edit: 'work_edit', search: 'work_search', shell: 'work_shell', delegate: 'work_delegate', tool: 'work_tool', wait: 'question' };
+export const KIND_ICON: Readonly<Record<ActivityKind | 'test' | 'web', BubbleIcon>> = { think: 'idea', message: 'chat', read: 'work_read', edit: 'work_edit', search: 'work_search', shell: 'work_shell', delegate: 'work_delegate', tool: 'work_tool', wait: 'question', test: 'work_test', web: 'work_web' };
 
 /** Sempre um canvas novo, com cada ponto do desenho valendo dois na tela. */
 export function bubbleIcon(name: BubbleIcon): HTMLCanvasElement {

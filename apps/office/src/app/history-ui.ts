@@ -4,7 +4,7 @@
  */
 import type { TimelineEvent } from '@aioffice3/protocol';
 import { STATUS_WORDS, providerName } from '../agents/words.ts';
-import type { EditorAgent, RoomInfo } from './contracts.ts';
+import type { EditorAgent, ReplayInfo, RoomInfo } from './contracts.ts';
 import { createHistoryClient, HistoryApiError, loadReplayDay, type HistoryClient } from './history-client.ts';
 import {
   buildHourBars,
@@ -39,7 +39,8 @@ export interface HistoryUiOptions {
   client?: HistoryClient;
   floorRooms?: () => readonly RoomInfo[];
   onOpenAgent(agentId: string): void;
-  onReplayAgents?: (agents: EditorAgent[] | null) => void;
+  /** `how`: hora do quadro, velocidade e pausa, para a cena acompanhar a barra. */
+  onReplayAgents?: (agents: EditorAgent[] | null, how?: ReplayInfo) => void;
   onReplayStateChange?: (active: boolean, label?: string) => void;
   onClose?: () => void;
 }
@@ -349,10 +350,16 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
   function applyReplayFrame(index: number): void {
     if (!replayActive || !replayFrames.length) return;
     replayIndex = Math.max(0, Math.min(replayFrames.length - 1, index));
+    sendReplayFrame();
+    renderReplayBar();
+  }
+
+  /** Manda o quadro de agora para a cena, com a hora, a velocidade e a pausa da barra. Repetir o mesmo quadro só atualiza o ritmo. */
+  function sendReplayFrame(): void {
+    if (!replayActive || !replayFrames.length) return;
     const frame = replayFrames[replayIndex];
     const rooms = options.floorRooms?.() ?? [];
-    options.onReplayAgents?.(replayFrameToEditorAgents(frame, rooms));
-    renderReplayBar();
+    options.onReplayAgents?.(replayFrameToEditorAgents(frame, rooms), { replay: true, at: frame.at, speed: replaySpeed, playing: replayPlaying });
   }
 
   function tickReplay(): void {
@@ -360,6 +367,7 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
     if (!replayActive || !replayPlaying) return;
     if (replayIndex >= replayFrames.length - 1) {
       replayPlaying = false;
+      sendReplayFrame();
       renderReplayBar();
       return;
     }
@@ -370,6 +378,7 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
       if (replayIndex < replayFrames.length - 1) tickReplay();
       else {
         replayPlaying = false;
+        sendReplayFrame();
         renderReplayBar();
       }
     }, delay);
@@ -507,6 +516,7 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
                 replayPlaying = true;
                 tickReplay();
               }
+              sendReplayFrame();
               renderReplayBar();
             },
           },
@@ -524,6 +534,7 @@ export function createHistoryUi(options: HistoryUiOptions): HistoryUi {
                 'aria-pressed': String(replaySpeed === sp),
                 onclick: () => {
                   replaySpeed = sp;
+                  sendReplayFrame();
                   renderReplayBar();
                   if (replayPlaying) tickReplay();
                 },

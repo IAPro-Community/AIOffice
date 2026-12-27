@@ -12,6 +12,7 @@ export const PERCH: Readonly<Record<string, Perch>> = {
   armchair: { h: 0.49, hip: 0.1, knee: 0.42 },
   waiting_bench: { h: 0.48, hip: -0.02, knee: 0.28 },
   beanbag: { h: 0.52, hip: 0.18, knee: 0.52 },
+  garden_bench: { h: 0.45, hip: 0, knee: 0.3 },
   stool: { h: 0.52, hip: 0, knee: 0.28 },
 };
 export const perchOf = (catalogId: string): Perch => PERCH[catalogId] ?? PERCH.stool;

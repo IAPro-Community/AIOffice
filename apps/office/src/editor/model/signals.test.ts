@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALARM_MS, confettiRate, finished, Moods, PARTY_MS, screenOf, shortName, SignalFeed, worthy, type Signals } from './signals.ts';
+import { ALARM_MS, confettiRate, finished, kindOf, Moods, PARTY_MS, screenOf, shortName, SignalFeed, worthy, type Signals } from './signals.ts';
 
 const agent = (o: Partial<Signals> = {}): Signals => ({ id: 'a', status: 'working', ...o });
 const cmd = (seq: number, at: number, ok = true) => ({ seq, at, ok });
@@ -63,5 +63,20 @@ describe('tela e subagente', () => {
   it('só subagente que parou entrega; o nome não repete a palavra', () => {
     expect(finished({ parentId: 'p', status: 'done' })).toBe(true); expect(finished({ parentId: 'p', status: 'working' })).toBe(false); expect(finished({ status: 'done' })).toBe(false);
     expect(shortName({ parentId: 'p', name: 'Subagente · Core' })).toBe('Core'); expect(shortName({ name: 'Subagente · Core' })).toBe('Subagente · Core');
+  });
+});
+describe('duração informada e ícones de teste e web', () => {
+  it('comando em segundo plano comemora pela duração que a central informa', () => {
+    const f = new SignalFeed(); f.next([agent({ status: 'working', lastCommand: cmd(1, 100) })]);
+    const [n] = f.next([agent({ status: 'idle', lastCommand: { ...cmd(2, 90_000), durationMs: 75_000 } })]);
+    expect(n).toMatchObject({ ok: true, ms: 75_000 }); expect(worthy(n as { ms: number })).toBe(true);
+    const [q] = f.next([agent({ status: 'idle', lastCommand: { ...cmd(3, 95_000), durationMs: 900 } })]); expect(worthy(q as { ms: number })).toBe(false);
+  });
+  it('a frase separa testes e web do tipo geral', () => {
+    expect(kindOf('shell', 'No terminal: Run unit tests')).toBe('test'); expect(kindOf('shell', 'No terminal: Rodando os testes da tela')).toBe('test');
+    expect(kindOf('shell', 'No terminal: Show latest contest')).toBe('shell'); expect(kindOf('edit', 'Editando tests.ts')).toBe('edit');
+    expect(kindOf('search', 'Pesquisando na web')).toBe('web'); expect(kindOf('read', 'Lendo uma página da web')).toBe('web'); expect(kindOf('read', 'Lendo web.ts')).toBe('read');
+    expect(kindOf('tool', 'Usando browser')).toBe('web'); expect(kindOf(undefined)).toBeUndefined();
+    expect(screenOf('working', 'search', true, 0, 'Pesquisando na web')).toBe('browser'); expect(screenOf('working', 'search', true, 0, 'Procurando nos arquivos')).toBe('search');
   });
 });

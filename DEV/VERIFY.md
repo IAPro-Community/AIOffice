@@ -1,5 +1,25 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
+- `npm run desktop:verify` no código final, saída 0: extensão 51/51, central 169/169, tela 411/411 (37 arquivos), central compilada 1/1, aplicativo 101/101. **733 testes, 0 falhas, 0 pulados.**
+- Pacote `.deb` montado do mesmo código, saída 0. Ensaio `ensaio/cena-app.mjs <deb>`, saída 0: aplicativo empacotado, janela fora da tela, perfil descartável, dia inventado de 39 quadros (dois projetos, três agentes, uma hora vazia e um salto de 50 minutos), central na 4852.
+  - **Antes:** 5 figuras de agora, cena em Montar. **Ao iniciar:** cena passa para Ver, moldura de passado, 2 figuras, todas do passado, nenhuma de agora.
+  - **Pausa:** ritmo da cena 0 e a barra parada por 2,5 s. **Velocidades tocando:** ritmo 6 em 60×, 10 em 180×, 16 em 600×; pausado, 0 nas três.
+  - **Relógio:** a hora da cena igual à do quadro da barra em todas as leituras (início, pausa, três velocidades, hora vazia, depois do salto, volta no tempo, fim do dia).
+  - **Hora vazia:** 0 figuras e o aviso "Ninguém no escritório nesta hora." à vista. **Fim do dia:** para no quadro 39/39, botão volta a "Reproduzir".
+  - **Voltar ao vivo:** barra some, moldura some, 5 figuras de agora, nenhuma do passado. Arquivo do dia intacto, nenhuma pergunta do aplicativo, 0 processos sobrando, pasta temporária apagada.
+- **Não conferido:** replay de um dia real; fluidez do movimento (sem tela); sala automática e jardim no pacote (no ensaio os projetos couberam nas 7 salas do andar e nenhuma sala abriu); linhas 4, 6, 8 e 9 no pacote; lado a lado com a 2.4.7; Windows e macOS. O que o 3D conferiu no navegador está no bloco dele, abaixo, e não foi repetido por mim.
+
+## 2026-12-27 | AiOffice 3.x | Replay na cena, sala automática e jardim, linhas 4 a 9 revistas (3D, canal AiOffice)
+- Pasta local (`d9cafae` com alterações da equipe): 398/398 testes da tela em 37 arquivos, tipos limpos, build verde.
+- Cópia descartável da `main` em `984b2ed` com só os 19 arquivos desta entrega: 398/398 testes em 36 arquivos, tipos limpos, build verde. Essa cópia não foi aberta no navegador.
+- Navegador, central separada (4870/4871, já encerrada), dados inventados. **Replay:** dia de 383 quadros em 60×, 180× e 600×; só figuras do passado; quadro vazio mostra "Ninguém no escritório nesta hora."; saltos, fim do dia, volta ao começo; "Voltar ao vivo" deixou só os 5 de agora. Em 390 px o replay também rodou, sem rolagem lateral.
+- **Sala automática:** criação, jardim, andar editado intocado, Montar, desfazer, recarregar, três opções do menu e das Configurações.
+- **Linhas 4, 6, 8 e 9:** comando de 240 s em segundo plano comemora, falha de 60 s vira chuva, ícones de testes e web, subagente entrega e sai, cinco eventos de GitHub simulados e push sem reação.
+- **Lounge cheio:** 16 pessoas, 7 rodadas de 60 s, 420 amostras, ninguém a menos de 0,6 m de outra pessoa (antes havia casos de 0).
+- Os andares gravados do Fernando conferem byte a byte com a cópia de antes; 4850 e 4851 respondem.
+- **Não conferido:** PR, CI e comando em segundo plano reais; replay de um dia real; gancho opcional pela barra do Design (só chamado direto na cena); fluidez do movimento (a aba de teste roda perto de 1 quadro por segundo); lado a lado com a 2.4.7; aplicativo instalado.
+
 ## 2026-12-27 | AiOffice 3.x | Aba Sobre igual ao bloco da barra de cima e atalho do celular nas Configurações (D05, D06) (Arquiteto, canal AiOffice)
 - Ramo `sobre-unico` sobre `6f35acd`, Node 22. `npm run desktop:verify` saiu com 0:
 

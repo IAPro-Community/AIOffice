@@ -8,7 +8,7 @@ import { createAgentsSource } from './app/agents-source.ts';
 import { connectApi } from './app/api.ts';
 import { characterOf, dress, type DressedAgent } from './app/characters.ts';
 import { mountCharactersUi, type CharactersUi } from './app/characters-ui.ts';
-import type { AgentsSource, EditorAgent, EditorHandle, EditorOptions, MountEditor } from './app/contracts.ts';
+import type { AgentsSource, EditorAgent, EditorHandle, EditorOptions, MountEditor, ReplayInfo } from './app/contracts.ts';
 import { mountFallbackEditor } from './app/fallback-editor.ts';
 import { mountQuotasUi, type QuotasUi } from './app/quotas-ui.ts';
 import { createQuotasSource } from './app/quotas.ts';
@@ -185,6 +185,7 @@ async function boot(): Promise<void> {
 
   // Operação diária da tela: fila de atenção, central por projeto, Histórico/Meu dia/Replay, Configurações, Atividade ao vivo, avisos e Ajuda (?).
   let replayAgents: EditorAgent[] | null = null;
+  let replayHow: ReplayInfo | undefined;
   mountWorkspaceUi({
     source,
     slot: editor.topSlot,
@@ -198,9 +199,10 @@ async function boot(): Promise<void> {
     onOpenCharacters: () => people?.open(),
     onOpenPhone: phone ? () => phone.open() : undefined,
     renderSceneSettings: here.renderSettings,
-    onReplayAgents: (agents) => {
+    onReplayAgents: (agents, how) => {
       replayAgents = agents;
-      if (agents !== null) here.setAgents(agents);
+      replayHow = agents !== null ? how : undefined;
+      if (agents !== null) here.setAgents(agents, replayHow);
       else pushAgents();
     },
   });
@@ -212,7 +214,7 @@ async function boot(): Promise<void> {
   const pushAgents = (): void => {
     const floorId = tower.floorId(), at = tower.placements();
     if (replayAgents !== null) {
-      here.setAgents(replayAgents);
+      here.setAgents(replayAgents, replayHow);
     } else {
       here.setAgents(source.list().filter((a) => a.status !== 'offline' && (at.get(a.id)?.floorId ?? floorId) === floorId).map((a): EditorAgent => ({
         id: a.id, name: a.name, seed: a.appearanceSeed, parts: a.parts, status: a.status, activity: a.activity, since: a.statusSince, projectId: projectOf(a) || undefined, projectName: a.projectName, demo: a.demo,

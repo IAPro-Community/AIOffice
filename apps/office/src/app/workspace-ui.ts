@@ -4,7 +4,7 @@
  */
 import './workspace.css';
 import type { AgentSnapshot } from '@aioffice3/protocol';
-import type { AgentsSource, EditorAgent, RoomInfo } from './contracts.ts';
+import type { AgentsSource, EditorAgent, ReplayInfo, RoomInfo } from './contracts.ts';
 import type { DesktopBridge } from './desktop.ts';
 import { STATUS_WORDS, clock, parentIdOf, providerName, since } from '../agents/words.ts';
 import { createHistoryUi, type HistoryTab } from './history-ui.ts';
@@ -37,7 +37,7 @@ export interface WorkspaceUiOptions {
   /** Abre o painel de acesso pelo celular; ausente sem central. */
   onOpenPhone?: () => void;
   renderSceneSettings?: (host: HTMLElement, section: 'appearance' | 'season' | 'sound') => void;
-  onReplayAgents?: (agents: EditorAgent[] | null) => void;
+  onReplayAgents?: (agents: EditorAgent[] | null, how?: ReplayInfo) => void;
 }
 
 export interface WorkspaceUi {

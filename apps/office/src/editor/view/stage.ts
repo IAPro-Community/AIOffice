@@ -244,6 +244,8 @@ export class Stage {
   // -------------------------------------------------------------- câmera
 
   /** Enquadra o andar inteiro, ou só um pedaço dele. */
+  /** Tamanho do que está desenhado agora. */
+  get floorSize(): { w: number; d: number } { return this.doc.size; }
   frame(instant = false, part?: Rect): void {
     const x0 = (part?.x ?? 0) * HALF, z0 = (part?.z ?? 0) * HALF, w = (part?.w ?? this.doc.size.w) * HALF, d = (part?.d ?? this.doc.size.d) * HALF;
     const aspect = this.camera.aspect, vf = THREE.MathUtils.degToRad(this.camera.fov) / 2, hf = Math.atan(Math.tan(vf) * aspect);

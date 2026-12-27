@@ -2,7 +2,7 @@
 // A lista chega inteira a cada 2 s; aqui só muda o que mudou. Texto de agente entra como texto puro.
 import * as THREE from 'three';
 import type { HeldItem, IconName, Pose, ScreenMode } from '@aioffice/client/src/art/index.ts';
-import type { AgentTalk, EditorAgent } from '../../app/contracts.ts';
+import type { AgentTalk, EditorAgent, RoomTag } from '../../app/contracts.ts';
 import { assignSeats, breakSpots, dutyOf, entriesOf, leisureSpots, seatsOf, standingCells, talkSpots, WalkMap, type Duty, type Entry, type Leisure, type Seat } from '../model/crew.ts';
 import { KEEP, spread, type Tag } from '../model/labels.ts';
 import { DROWSY, elapsed, HABITS, LINGER, waitOf, waitShown, type Habits, type Wait } from '../model/habits.ts';
@@ -14,7 +14,8 @@ import { ballAt, EDGE, playConsole, playPong, type Ball } from '../../social/tab
 import type { Season } from '../model/season.ts';
 import { perchOf, SETTLE, settleAt, type Perch } from '../model/seating.ts';
 import { SoundCues, type Cue, type Scene as Heard } from '../model/sound.ts';
-import { finished, KIND_WORD, Moods, screenOf, shortName, SignalFeed, worthy, type News } from '../model/signals.ts';
+import { isPast, ReplayClock, type ReplayHow } from '../model/replay.ts';
+import { finished, KIND_WORD, kindOf, Moods, screenOf, shortName, SignalFeed, worthy, type News } from '../model/signals.ts';
 import { bubbleIcon, KIND_ICON, type BubbleIcon } from './activity.ts';
 import { Effects, type Scene as Fuss } from './effects.ts';
 import { Figure, lookOf, looksKey, Wardrobe } from './figure.ts';
@@ -108,7 +109,10 @@ export class Agents {
   private nextDuel = DUEL_FIRST;
   private readonly cues = new SoundCues();
   private readonly feed = new SignalFeed();
-  private readonly moods = new Moods();
+  private moods = new Moods();
+  /** Mostrando um dia que já passou. `stash`: a festa ou o alarme de agora, guardados até voltar ao vivo. */
+  private past: ReplayClock | null = null;
+  private stash: Moods | null = null;
   private readonly fx: Effects;
   /** Já recebeu ao menos uma lista: antes disso não dá para dizer que não há ninguém. */
   known = false;
@@ -159,6 +163,9 @@ export class Agents {
     this.fx = new Effects(stage, this.group, this.labels); this.props = new Props3(this.group);
   }
 
+  /** Hora do replay, enquanto ele está na tela. */
+  get replayAt(): number | null { return this.past ? this.past.at : null; }
+  private now(): number { return this.past ? this.past.at : Date.now(); }
   get count(): number { let n = 0; for (const a of this.actors.values()) if (!a.leaving) n++; return n; }
 
   /** Lugares de pausa e entradas do andar aberto. */
@@ -188,7 +195,7 @@ export class Agents {
   }
   /** Quem está fazendo barulho, e de que lado da tela. */
   private listen(): void {
-    if (!this.onCue) return;
+    if (!this.onCue || this.past) return;
     const { stage } = this, cam = stage.camera.position, far = cam.distanceTo(stage.controls.target), s = { lifts: [], typing: [], rallies: this.rallies(), arcades: [], near: THREE.MathUtils.clamp(14 / Math.max(1, far), 0.45, 1) } as { lifts: Heard['lifts'][number][]; typing: Heard['typing'][number][]; rallies: Heard['rallies'][number][]; arcades: Heard['arcades'][number][]; near: number };
     for (const l of stage.openLifts()) { const x = stage.across(l.x, l.y, l.z); s.lifts.push({ id: l.id, x: x ?? 0, seen: x !== null }); }
     for (const a of this.actors.values()) {
@@ -253,9 +260,47 @@ export class Agents {
     this.wake();
   }
 
-  setAgents(list: readonly EditorAgent[]): void {
+  /** A ala mudou ao lado do andar: quem está nele segue o que fazia. Só refaz o caminho de quem pisava no pedaço que mudou. */
+  grow(doc: OfficeScene): void {
+    const was = this.map, rooms = new Set(this.doc.rooms?.map((r) => r.id));
+    this.doc = doc; this.map = new WalkMap(doc); this.seats = seatsOf(doc); this.survey();
+    // Sala nova nasce de luz apagada e acende com o primeiro que entra.
+    for (const r of doc.rooms ?? []) if (!rooms.has(r.id)) this.left.set(r.id, -LIGHTS_OFF);
+    this.rounds = 0;
+    const open = (m: WalkMap, p: { x: number; z: number }): boolean => { const c = m.nearest(p.x, p.z); if (c === null) return false; const q = m.at(c); return Math.hypot(q.x - p.x, q.z - p.z) < 0.3; };
+    for (const a of [...this.actors.values()]) {
+      a.room = this.roomFor(a.info);
+      if (a.leaving || a.gate) continue;
+      const lost = (a.spot !== null && !this.spots.some((s) => s.id === a.spot!.id && s.x === a.spot!.x && s.z === a.spot!.z)) || [a, ...a.path.map(([x, z]) => ({ x, z }))].some((p) => open(was, p) && !open(this.map, p));
+      if (!lost || a.duty === 'work') continue;
+      this.leave(a); a.up = null;
+      const c = this.map.nearest(a.x, a.z);
+      if (c !== null && !open(this.map, a)) { const p = this.map.at(c); a.x = p.x; a.z = p.z; }
+      this.plan(a, false);
+    }
+    this.wake();
+  }
+  /** Ninguém dentro da sala nem a caminho dela. */
+  vacant(id: string): boolean {
+    for (const a of this.actors.values()) if ((!a.leaving && a.room?.id === id) || roomAt(this.doc, a.x, a.z)?.id === id) return false;
+    return true;
+  }
+
+  /** Entra ou sai do replay: a cena recomeça vazia, sem ninguém andando até a porta nem festa de um tempo no outro. */
+  private turnPage(past: boolean): void {
+    for (const a of [...this.actors.values()]) this.removeActor(a);
+    this.games = []; this.nextDuel = DUEL_FIRST; this.feed.clear(); this.fx.clear(); this.left.clear(); this.clock = 0; this.seen = null;
+    this.props.begin(); this.props.end(); this.stage.holdLifts(new Set());
+    if (past) { this.past = new ReplayClock(); this.stash = this.moods; this.moods = new Moods(); } else { this.past = null; this.moods = this.stash ?? this.moods; this.stash = null; }
+  }
+
+  setAgents(list: readonly EditorAgent[], how?: ReplayHow): void {
+    const past = how?.replay ?? (list.length ? list.some((a) => isPast(a.id)) : !!this.past), turned = past !== !!this.past;
+    if (turned) this.turnPage(past);
+    // Pulo na barra, ou replay pausado: cada um já aparece no lugar.
+    const leap = !!this.past && (this.past.next(list, how) || this.past.pace === 0);
     // Ao abrir, a casca pode mandar uma lista vazia antes da de verdade: quem já estava no andar não chega de elevador.
-    const early = performance.now() - this.opened < 3000, first = !this.met && (early || !this.known), before = this.count, seen = new Set<string>(), changed: Actor[] = [], fresh: Actor[] = [], over: Actor[] = [], news = this.feed.next(list);
+    const early = performance.now() - this.opened < 3000, first = turned || (!this.met && (early || !this.known)), before = turned ? -1 : this.count, seen = new Set<string>(), changed: Actor[] = [], fresh: Actor[] = [], over: Actor[] = [], news = past ? [] : this.feed.next(list);
     this.known = true; this.met = !first || list.length > 0;
     for (const info of list) {
       const duty = dutyOf(info.status);
@@ -272,12 +317,12 @@ export class Agents {
       if (a.duty !== duty || a.room?.id !== room?.id || a.leaving) { a.duty = duty; if (a.leaving) { a.leaving = false; a.errand = null; this.through(a); a.label.classList.remove('bye'); } changed.push(a); }
       a.room = room;
       const same = a.info.name === info.name && a.info.status === info.status && a.info.activity === info.activity && a.info.parentId === info.parentId;
-      if (a.info.status !== info.status || a.info.since !== info.since) a.since = info.since ?? (a.info.status === info.status ? a.since : Date.now());
+      if (a.info.status !== info.status || a.info.since !== info.since) a.since = info.since ?? (a.info.status === info.status ? a.since : this.now());
       a.info = info;
       if (!same) this.write(a);
     }
-    const instant = !this.visible || this.calm.matches;
-    for (const a of [...this.actors.values()]) if ((!seen.has(a.id) || over.includes(a)) && !a.leaving) this.sendOff(a, instant || first);
+    const instant = !this.visible || this.calm.matches || leap;
+    for (const a of [...this.actors.values()]) if ((!seen.has(a.id) || over.includes(a)) && !a.leaving) this.sendOff(a, instant || first || past);
     if (changed.length || fresh.length || before !== this.count) {
       const seats = this.assign();
       // Chegando muita gente junto, o intervalo encurta: ninguém espera mais de uns 6 s para aparecer.
@@ -286,8 +331,8 @@ export class Agents {
         if (a.leaving) continue;
         const s = seats.get(a.id) ?? null, isNew = fresh.includes(a);
         if (!isNew && !changed.includes(a) && s?.id === a.seat?.id) continue;
-        if (isNew && !first) { const e = this.entryFor(a), p = e ?? this.freeSpot(a); a.x = p.x; a.z = p.z; if (e && !instant) { a.face = e.face; a.delay = queue++ * gap; a.gate = { entry: e, out: false, gone: false, t: 0 }; a.show = 0; if (e.top) { a.x = e.top.x; a.z = e.top.z; } } }
-        this.sit(a, s); this.plan(a, instant || (isNew && first));
+        if (isNew && !first && !past) { const e = this.entryFor(a), p = e ?? this.freeSpot(a); a.x = p.x; a.z = p.z; if (e && !instant) { a.face = e.face; a.delay = queue++ * gap; a.gate = { entry: e, out: false, gone: false, t: 0 }; a.show = 0; if (e.top) { a.x = e.top.x; a.z = e.top.z; } } }
+        this.sit(a, s); this.plan(a, instant || (isNew && (first || past)));
       }
     }
     if (this.visible) for (const n of news) this.hear(n);
@@ -352,7 +397,7 @@ export class Agents {
     label.addEventListener('wheel', (e) => { e.preventDefault(); this.stage.renderer.domElement.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
     this.labels.append(label);
     const mid = { x: (this.doc.size.w * HALF) / 2, z: (this.doc.size.d * HALF) / 2 };
-    const a: Actor = { id: info.id, info, duty, fig, label, nameEl, ...mid, face: [0, 1], pose: 'stand', held: 'none', seat: null, sitting: false, spot: null, room: this.roomFor(info), leaving: false, gate: null, show: 1, delay: 0, speed: SPEED, stopped: false, path: [], wait: 1 + Math.random() * 3, t: Math.random() * 2, since: info.since ?? Date.now(), waiting: null, spin: 6 + Math.random() * 10, bubble: '', mark: '', react: null, errand: null, note: null, desk: null, hop: null, up: null, perch: null, lean: { x: 0, z: 0 }, washed: -Infinity, then: null, told: false, tag: { w: 0, h: 0, up: 0 } };
+    const a: Actor = { id: info.id, info, duty, fig, label, nameEl, ...mid, face: [0, 1], pose: 'stand', held: 'none', seat: null, sitting: false, spot: null, room: this.roomFor(info), leaving: false, gate: null, show: 1, delay: 0, speed: SPEED, stopped: false, path: [], wait: 1 + Math.random() * 3, t: Math.random() * 2, since: info.since ?? this.now(), waiting: null, spin: 6 + Math.random() * 10, bubble: '', mark: '', react: null, errand: null, note: null, desk: null, hop: null, up: null, perch: null, lean: { x: 0, z: 0 }, washed: -Infinity, then: null, told: false, tag: { w: 0, h: 0, up: 0 } };
     this.sizes.observe(label);
     label.classList.toggle('on', this.focused === info.id);
     this.actors.set(info.id, a); this.write(a); this.say(a);
@@ -484,7 +529,7 @@ export class Agents {
     if (busy && a.info.status === 'shell' && waitOf(ms) && mode !== 'none' && (mode === 'all' || near || waitShown(ms))) {
       this.bubble(a, `${does || 'Comando'} · ${elapsed(ms)}`, !this.calm.matches && Math.floor(ms / 1200) % 2 ? 'hourglass_flip' : 'hourglass');
     } else {
-      const kind = a.info.activityKind, show = busy && (mode === 'all' || (near && mode !== 'none')), text = show ? does || (kind ? KIND_WORD[kind] : '') : '';
+      const kind = kindOf(a.info.activityKind, does), show = busy && (mode === 'all' || (near && mode !== 'none')), text = show ? does || (a.info.activityKind ? KIND_WORD[a.info.activityKind] : '') : '';
       this.bubble(a, text, kind && KIND_ICON[kind]);
     }
   }
@@ -540,10 +585,10 @@ export class Agents {
   /** O monitor de cada mesa acompanha quem senta nela; mesa sem ninguém fica apagada. */
   private screens(): void {
     if (!this.visible || !this.known) { this.stage.setScreens(null); return; }
-    const on = new Map<string, ScreenMode>(), now = Date.now();
+    const on = new Map<string, ScreenMode>(), now = this.now();
     for (const s of this.seats) if (s.desk) on.set(s.desk, 'off');
     for (const a of this.actors.values()) if (a.duty === 'help' && !a.leaving && a.desk && on.has(a.desk)) on.set(a.desk, 'alert');
-    for (const a of this.actors.values()) if (a.duty === 'work' && !a.leaving && a.delay <= 0 && a.seat?.desk) on.set(a.seat.desk, screenOf(a.info.status, a.info.activityKind, a.sitting, now - a.since));
+    for (const a of this.actors.values()) if (a.duty === 'work' && !a.leaving && a.delay <= 0 && a.seat?.desk) on.set(a.seat.desk, screenOf(a.info.status, a.info.activityKind, a.sitting, now - a.since, a.info.activity));
     this.stage.setScreens(on);
   }
   private sit(a: Actor, s: Seat | null): void { a.seat = s; if (s?.desk) a.desk = s.desk; }
@@ -598,8 +643,11 @@ export class Agents {
   private roomy(a: Actor) { return (p: { x: number; z: number }): boolean => { for (const o of this.actors.values()) { if (o === a || o.leaving) continue; const g = this.goalOf(o); if (Math.hypot(g.x - p.x, g.z - p.z) < GAP) return false; } return true; }; }
   private freeSpot(a: Actor): { x: number; z: number } {
     const open = this.ground(a), ok = this.roomy(a);
-    let p: { x: number; z: number } = a;
-    for (let i = 0; i < 24 && open.length; i++) { p = this.map.at(open[Math.floor(Math.random() * open.length)]); if (ok(p)) break; }
+    let p: { x: number; z: number } = a, far = -1;
+    // Sala cheia: se nenhum sorteado está livre, fica o mais longe dos outros em vez do último tentado.
+    const others = [...this.actors.values()].filter((o) => o !== a && !o.leaving).map((o) => this.goalOf(o)), room = (q: { x: number; z: number }): number => Math.min(...others.map((o) => Math.hypot(o.x - q.x, o.z - q.z)));
+    for (let i = 0; i < 24 && open.length; i++) { const q = this.map.at(open[Math.floor(Math.random() * open.length)]); if (ok(q)) return q; const l = room(q); if (l > far) { far = l; p = q; } }
+    if (far >= 0 && far < GAP) for (const c of open) { const q = this.map.at(c), l = room(q); if (l > far) { far = l; p = q; } }
     return p;
   }
   /** Lugar de pausa que ninguém reservou. Fora de sala, só o café, como sempre foi. */
@@ -608,7 +656,9 @@ export class Agents {
     for (const o of this.actors.values()) if (o !== a) { if (o.spot) taken.add(o.spot.id); if (o.seat) taken.add(o.seat.id); }
     // Na fila entra-se pelo fim; numa conversa, ao lado de quem já está lá.
     const inLine = (s: Leisure): boolean => s.kind !== 'coffee' || !s.group || Array.from({ length: s.n ?? 0 }, (_, i) => `${s.group}:${i}`).every((k) => taken.has(k)) && ![1, 2].some((i) => i > (s.n ?? 0) && taken.has(`${s.group}:${i}`));
-    const list = this.spots.filter((s) => (a.room ? s.room === a.room.id : s.kind === 'coffee' || s.kind === 'wash') && (only ? s.kind === only : s.kind !== 'wash') && !s.duo && !taken.has(s.id) && inLine(s) && (s.sit || s.kind === 'talk' || s.group || ok(s)));
+    // Na conversa se fica perto de propósito, mas nunca no ponto onde alguém já está parado.
+    const free = (s: Leisure): boolean => [...this.actors.values()].every((o) => { if (o === a || o.leaving || (s.group && o.spot?.group === s.group)) return true; const g = this.goalOf(o); return Math.hypot(g.x - s.x, g.z - s.z) >= 0.7; });
+    const list = this.spots.filter((s) => (a.room ? s.room === a.room.id : s.kind === 'coffee' || s.kind === 'wash') && (only ? s.kind === only : s.kind !== 'wash') && !s.duo && !taken.has(s.id) && inLine(s) && (s.sit || (s.kind === 'talk' ? free(s) : s.group || ok(s))));
     const company = list.filter((s) => s.kind === 'talk' && this.mates(s).some((k) => taken.has(k.id)));
     if (company.length && Math.random() < 0.6) return company[0];
     // Livre há muito tempo: procura onde encostar para um cochilo.
@@ -620,7 +670,7 @@ export class Agents {
   }
   /** Os outros lugares da mesma conversa: um na dupla, três na roda. */
   private mates(s: Leisure): Leisure[] { return this.spots.filter((k) => k.kind === 'talk' && k.group === s.group && k.id !== s.id); }
-  private drowsy(a: Actor): boolean { return a.duty === 'roam' && Date.now() - a.since >= DROWSY; }
+  private drowsy(a: Actor): boolean { return a.duty === 'roam' && this.now() - a.since >= DROWSY; }
   /** Quem já chegou no lugar. */
   private at(id: string): Actor | undefined { for (const o of this.actors.values()) if (o.spot?.id === id && !o.path.length && !o.leaving) return o; return undefined; }
   /** Levanta: sai da cadeira e solta o lugar de pausa. */
@@ -905,23 +955,25 @@ export class Agents {
     if (this.rounds <= 0) { this.rounds = LOOK_EVERY; this.lights(); this.screens(); }
     this.stage.screens.paint(calm ? 4000 : performance.now());
     this.fx.step(dt, Date.now(), this.fuss(Date.now()), calm, this.habits.bubbles !== 'none');
-    if (!calm && dt > 0) this.duels(dt);
+    // No replay ninguém aposta: as moedas são de hoje. Pausado, o passo para onde está.
+    if (!calm && dt > 0 && !this.past) this.duels(dt);
+    const pace = this.past ? this.past.pace : 1; if (!pace) dt = 0;
     this.props.begin(); this.balls();
     const tags: Tag[] = [], named: Actor[] = [];
     for (const a of [...this.actors.values()]) {
       // Trajeto longo é mais rápido: as pernas acompanham.
-      if (!calm) a.t += dt * (a.pose === 'walk' ? a.speed / SPEED : 1);
+      if (!calm) a.t += dt * (a.pose === 'walk' ? Math.min(3, (a.speed * pace) / SPEED) : 1);
       const waiting = a.delay > 0;
       a.delay = Math.max(0, a.delay - dt); a.fig.mesh.visible = a.fig.blob.visible = !waiting;
       if (waiting) { a.label.style.visibility = 'hidden'; continue; }
       const still = this.atGate(a, dt, hold);
       if (!this.actors.has(a.id)) continue;
       if (still) { /* espera a porta */ }
-      else if (a.hop) this.settle(a, a.hop, dt);
+      else if (a.hop) this.settle(a, a.hop, dt * pace);
       else if (a.stopped) { /* parou para falar com você */ }
-      else if (this.toSeat(a) && !calm) { a.hop = { t: 0, into: true, x: a.x, z: a.z }; this.settle(a, a.hop, dt); }
+      else if (this.toSeat(a) && !calm) { a.hop = { t: 0, into: true, x: a.x, z: a.z }; this.settle(a, a.hop, dt * pace); }
       else if (a.path.length) {
-        let left = a.speed * dt;
+        let left = a.speed * pace * dt;
         while (a.path.length && left > 0) {
           const [px, pz] = a.path[0], dx = px - a.x, dz = pz - a.z, l = Math.hypot(dx, dz);
           if (l > 0.001) a.face = [dx / l, dz / l];
@@ -938,7 +990,7 @@ export class Agents {
       if (a.id === this.focused) this.follow(a);
 
       // Quem pede ajuda, ou está falando com você, olha para você, de qualquer lado que a câmera esteja.
-      const ms = Date.now() - a.since, talk = this.attend(a), mood = this.mood(a, dt, !!talk), wait = talk || mood ? null : this.hold(a, ms, dt), { pose, held } = talk ?? (mood && { pose: mood.pose, held: 'none' as HeldItem }) ?? wait ?? a, hop = a.hop ? settleAt(a.hop.t, a.hop.into) : null, seated = hop ? hop.seated : mood ? mood.seated : a.sitting;
+      const ms = this.now() - a.since, talk = this.attend(a), mood = this.mood(a, dt, !!talk), wait = talk || mood ? null : this.hold(a, ms, dt), { pose, held } = talk ?? (mood && { pose: mood.pose, held: 'none' as HeldItem }) ?? wait ?? a, hop = a.hop ? settleAt(a.hop.t, a.hop.into) : null, seated = hop ? hop.seated : mood ? mood.seated : a.sitting;
       this.nudge(a, dt);
       if (a.sitting || a.hop?.into) a.perch = this.perchAt(a);
       const x = (mood?.x ?? a.x) + a.lean.x, z = (mood?.z ?? a.z) + a.lean.z;

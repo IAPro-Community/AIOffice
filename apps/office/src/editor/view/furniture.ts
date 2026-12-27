@@ -240,6 +240,26 @@ const B: Record<string, Build> = {
     pot(k, 0.26, 0.34, p.accent); for (let i = 0; i < 7; i++) k.cyl(0.04, 0.05, 0.13, Math.sin(i * 0.5) * 0.02, 0.33 + i * 0.12, 0, i % 2 ? '#8a6240' : '#775236', { seg: 10 });
     YXZ(k, 9, 4, 1.14, 0.6, 0.13, [0.75, 1.15]); YXZ(k, 5, 9, 1.14, 0.5, 0.1, [0.2, 0.5]);
   },
+  garden_tree: (k, p) => {
+    k.cyl(0.5, 0.54, 0.12, 0, 0, 0, '#c9bfae', { seg: 22 }); k.cyl(0.45, 0.45, 0.02, 0, 0.115, 0, SOIL, { seg: 22 });
+    k.cyl(0.07, 0.11, 1.35, 0, 0.12, 0, p.wood, { m: 'wood', seg: 10 }); k.box(0.05, 0.5, 0.05, 0.13, 1.1, 0.02, p.wood, { m: 'wood', rx: 0, r: 0.01 });
+    for (const [r, x, y, z, c] of [[0.52, 0, 1.62, 0, LEAF2], [0.4, 0.34, 1.78, 0.12, LEAF], [0.38, -0.32, 1.86, -0.08, LEAF], [0.4, 0.04, 2.1, 0.02, LEAF3], [0.3, -0.12, 1.62, 0.36, LEAF], [0.28, 0.16, 1.66, -0.38, LEAF2]] as const) k.ball(r, x, y, z, c, { sy: 0.86 });
+  },
+  garden_bush: (k) => { for (const [r, x, y, z, c] of [[0.34, -0.12, 0.24, 0, LEAF2], [0.3, 0.17, 0.22, 0.1, LEAF], [0.27, 0.05, 0.38, -0.12, LEAF3], [0.2, -0.24, 0.16, 0.24, LEAF]] as const) k.ball(r, x, y, z, c, { sy: 0.85 }); },
+  flower_bed: (k, p) => {
+    k.box(1.94, 0.2, 0.44, 0, 0, 0, '#a9744a', { m: 'wood', r: 0.02 }); k.box(1.86, 0.02, 0.36, 0, 0.19, 0, SOIL, { r: 0 });
+    const r = rng(31), petals = [p.accent, WHITE, '#f2c230', '#e0607e', '#8f6fd0'];
+    for (let i = 0; i < 17; i++) { const x = -0.84 + i * 0.105, z = (r() - 0.5) * 0.24, h = 0.14 + r() * 0.12; k.cyl(0.008, 0.01, h, x, 0.2, z, LEAF2, { seg: 5 }); k.ball(0.045, x, 0.21 + h, z, petals[i % petals.length], { sy: 0.7 }); k.ball(0.055, x + 0.04, 0.22, z + 0.05, LEAF, { sy: 0.6 }); }
+  },
+  garden_bench: (k, p) => {
+    for (const z of [-0.1, 0.02, 0.14]) k.box(1.86, 0.04, 0.1, 0, 0.41, z, p.wood, { m: 'wood', r: 0.008 });
+    for (const y of [0.58, 0.74]) k.box(1.86, 0.11, 0.035, 0, y, -0.2, p.wood, { m: 'wood', r: 0.008, rx: -0.12 });
+    for (const x of [-0.8, 0.8]) { k.box(0.05, 0.41, 0.36, x, 0, 0.02, p.metal, { m: 'metal', r: 0.008 }); k.box(0.05, 0.5, 0.04, x, 0.4, -0.2, p.metal, { m: 'metal', r: 0.008 }); }
+  },
+  parasol_table: (k, p) => {
+    k.cyl(0.2, 0.22, 0.04, 0, 0, 0, p.metal, { m: 'metal', seg: 22 }); k.cyl(0.44, 0.44, 0.04, 0, 0.71, 0, p.wood, { m: 'wood', seg: 28 }); k.cyl(0.028, 0.028, 2.2, 0, 0.03, 0, WHITE, { seg: 10 });
+    k.cyl(0.05, 0.98, 0.36, 0, 1.96, 0, p.accent, { m: 'fabric', seg: 12 }); k.cyl(0.985, 0.985, 0.05, 0, 1.92, 0, WHITE, { m: 'fabric', seg: 12 }); k.ball(0.045, 0, 2.34, 0, WHITE);
+  },
   plant_small: (k, p) => { pot(k, 0.1, 0.13, p.accent); YXZ(k, 8, 5, 0.12, 0.22, 0.055, [0.25, 0.9]); },
   mug: (k, p) => { k.cyl(0.055, 0.05, 0.11, 0, 0, 0, p.accent, { seg: 16 }); k.cyl(0.046, 0.046, 0.004, 0, 0.108, 0, '#3b2317', { seg: 16 }); k.add(new TorusLite(), 0.06, 0.055, 0, p.accent); k.box(0.2, 0.006, 0.26, -0.13, 0, 0.06, WHITE, { r: 0, ry: 0.2 }); },
   books: (k, p) => { const cs = [p.fabric, WHITE, p.accent, '#5b7fa6']; for (let i = 0; i < 4; i++) k.box(0.34 - i * 0.03, 0.05, 0.25 - i * 0.012, 0, i * 0.05, 0, cs[i], { r: 0.006, ry: (i % 2 ? -1 : 1) * 0.12 }); },

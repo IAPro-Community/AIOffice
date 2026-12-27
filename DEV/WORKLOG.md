@@ -1,5 +1,18 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | Replay na cena e sala automática integrados; barra do Replay ligada à cena (linhas 14 e 17, D11) (Arquiteto, canal AiOffice)
+- Os 19 arquivos do 3D em `apps/office/src/editor/` entraram como ele entregou, conferidos um a um contra a `main` (só acréscimos). A seção do 3D em `DEV/SPECS/PARIDADE.md` e os blocos dele abaixo vieram junto.
+- **Gancho da barra (feito na integração):** `app/contracts.ts` ganhou `ReplayInfo` e `setAgents(agents, how?)`; `app/history-ui.ts` manda `{ replay, at, speed, playing }` a cada quadro, ao pausar, ao tocar, ao trocar a velocidade e no fim do dia (`sendReplayFrame`); `app/workspace-ui.ts` e `main.ts` repassam.
+- **Achado no pacote e corrigido:** com a cena em Montar (perfil novo abre assim), o replay começava e as figuras ficavam escondidas. Agora o replay que começa passa a cena para Ver (`editor/index.ts`, uma linha no arquivo do 3D).
+- **Achado e não corrigido:** na 2.4.7 as listas mostravam o instante reproduzido; na 3.x as listas do topo seguem no agora. D11 continua `parte` por isso.
+- Sem dependência nova, sem release, sem etiqueta.
+
+## 2026-12-27 | AiOffice 3.x | Replay na cena, sala automática e jardim, linhas 4 a 9 revistas (3D, canal AiOffice)
+- **Replay (linha 17):** `editor/model/replay.ts` (novo) separa passado de presente e calcula ritmo, relógio, pausa e salto. Na entrada e na saída a cena troca as figuras na hora. Clicar numa figura do passado avisa que é replay, em vez de abrir conversa.
+- **Sala automática (linha 14):** `editor/model/annex.ts` (novo) desenha uma ala com até 4 salas ao lado do andar, só para ver. Vazia, vira jardim. Nada é gravado. Por padrão só em andar nunca mudado; opção em Configurações, Cena, e no menu.
+- **Sobras:** comando em segundo plano comemora (usa `durationMs`), ícones de testes e de página web, personagem com folha própria senta no assento, e ninguém para para conversar a menos de 0,7 m de quem é de outra roda.
+- PARIDADE, seção 3D: 18 tem, 3 parte, 0 falta (antes 15, 5 e 1). Sem commit, sem dependência nova, sem mexer nos andares gravados.
+
 ## 2026-12-27 | AiOffice 3.x | Aba Sobre igual ao bloco da barra de cima e atalho do celular nas Configurações (D05, D06) (Arquiteto, canal AiOffice)
 - Problema: a aba Sobre das Configurações tinha um texto próprio para a atualização, diferente do bloco que abre pelo número da versão na barra de cima. Dois lugares, duas leituras.
 - `apps/office/src/app/about.ts`: a leitura (versão, situação da atualização, pedido de verificar) virou uma função só, `aboutSource`, e as partes desenhadas, uma lista só. O bloco da barra (`mountAbout`) e a seção nova `createAboutSection` usam as duas. `about.css` vale também para a seção embutida.

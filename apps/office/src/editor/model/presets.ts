@@ -267,3 +267,19 @@ function withLift(doc: OfficeScene): OfficeScene {
   }
   return doc;
 }
+
+/** O que a pessoa pode ter mudado num andar: planta, móveis, peças, pinturas e salas. Identificador, nome, hora e marca não contam. */
+function layoutOf(d: OfficeScene): string {
+  const n = (v: number): number => Math.round(v * 1000) / 1000, flat = (p: { finish: string; color: string; color2: string; led?: string; tile?: string }) => [p.finish, p.color, p.color2, p.led ?? '', p.tile ?? ''];
+  return JSON.stringify([d.size.w, d.size.d, n(d.wallHeight), flat(d.floor),
+    d.walls.map((w) => [w.id, w.a, w.b, w.kind, !!w.shell, flat(w.paint)]),
+    d.patches.map((p) => [p.x, p.z, p.w, p.d, flat(p.floor)]),
+    d.items.map((i) => [i.catalogId, i.x, i.z, i.rot, i.variant ?? '', i.color ?? '']),
+    d.wallItems.map((i) => [i.catalogId, i.wallId, i.side, n(i.at), n(i.y), i.variant ?? '', i.color ?? '', i.text ?? '', i.rows ?? [], i.sign ? [i.sign.finish, n(i.sign.width), i.sign.tint ?? '', i.sign.assetId ?? '', i.sign.text ?? '', i.sign.font ?? ''] : '']),
+    (d.rooms ?? []).map((r) => [r.name, r.role, r.projectId ?? '', !!r.named, r.color ?? '', r.x, r.z, r.w, r.d])]);
+}
+/** O andar está como saiu de um modelo, sem nenhuma mudança da pessoa. Na dúvida, `false`. */
+export function untouched(doc: OfficeScene): boolean {
+  const mine = layoutOf(doc);
+  return STARTERS.some((s) => { const made = s.build(doc.style); return mine === layoutOf(made) || mine === layoutOf(withLift(made)); });
+}

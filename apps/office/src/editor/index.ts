@@ -12,10 +12,12 @@ import city from '@aioffice/client/public/assets/art/painting-city-night.png?inl
 import mountains from '@aioffice/client/public/assets/art/painting-mountains.png?inline';
 import sunflowers from '@aioffice/client/public/assets/art/painting-sunflowers.png?inline';
 import cat from '@aioffice/client/public/assets/art/painting-cat.png?inline';
-import type { EditorHandle, EditorOptions, MountEditor, OfficeDoc, SaveState } from '../app/contracts.ts';
+import type { EditorAgent, EditorHandle, EditorOptions, MountEditor, OfficeDoc, SaveState } from '../app/contracts.ts';
 import { FLOOR_TEMPLATES, floorFrom, STARTERS, STYLES } from './model/presets.ts';
+import { WINGS, type WingMode } from './model/annex.ts';
 import { BUBBLES, LIVELINESS, type Bubbles, type Liveliness } from './model/habits.ts';
 import { NAME_MAX, readOffice, uid, type OfficeScene, type TimeOfDay } from './model/scene.ts';
+import { isPast, type ReplayHow } from './model/replay.ts';
 import { App } from './ui/app.ts';
 import { h, icon } from './ui/dom.ts';
 import { seasonPage, seasonWord, soundPage } from './ui/scenepages.ts';
@@ -32,6 +34,7 @@ const SAVE_WORDS: Record<SaveState, string> = { saved: 'Gravado', dirty: 'Falta 
 const TIMES: [TimeOfDay, string][] = [['day', 'sun'], ['dusk', 'sunset'], ['night', 'moon']];
 const CUTS: { id: CutMode; name: string }[] = [{ id: 'auto', name: 'Vista das paredes: automático' }, { id: 'full', name: 'Vista das paredes: inteiras' }, { id: 'low', name: 'Vista das paredes: baixas' }];
 const BUBBLE_WORDS: Record<Bubbles, string> = { important: 'Balões: só importantes', all: 'Balões: todos', none: 'Balões: nenhum' };
+const WING_WORDS: Record<WingMode, string> = { new: 'Salas automáticas: em andar sem mudança', all: 'Salas automáticas: em todo andar', off: 'Salas automáticas: desligadas' };
 const LIVELY_WORDS: Record<Liveliness, string> = { normal: 'Agitação da cena: normal', lively: 'Agitação da cena: animada', calm: 'Agitação da cena: calma' };
 const after = <T>(list: readonly T[], now: T): T => list[(list.indexOf(now) + 1) % list.length];
 const asDoc = (s: OfficeScene): OfficeDoc => s as unknown as OfficeDoc;
@@ -130,6 +133,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
       // As de escolha rodam no lugar, sem fechar o menu.
       turn('message-circle', BUBBLE_WORDS[app.habits.bubbles], 'balloons', () => app.setHabits({ bubbles: after(BUBBLES, app.habits.bubbles) })),
       turn('users', LIVELY_WORDS[app.habits.liveliness], 'lively', () => app.setHabits({ liveliness: after(LIVELINESS, app.habits.liveliness) })),
+      turn('sprout', WING_WORDS[app.habits.wing], 'wing', () => app.setHabits({ wing: after(WINGS, app.habits.wing) })),
       row('lightbulb', app.habits.dim ? 'Deixar sala vazia acesa' : 'Apagar luz de sala vazia', () => app.setHabits({ dim: !app.habits.dim })),
       row('download', 'Exportar escritório', () => download(new Blob([JSON.stringify(app.doc)], { type: 'application/json' }), `${slug()}.json`)),
       row('upload', 'Importar escritório', () => importer.click()),
@@ -152,7 +156,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
     modes.replaceChildren(mode('edit', 'pencil-ruler', 'Montar'), mode('live', 'eye', 'Ver'));
   };
   const drawRail = (): void => { rail.replaceChildren(...TABS.map((t) => { const on = app.tab === t.id && (sheet || !small.matches); return h('button', { type: 'button', 'data-k': `tab${t.id}`, 'aria-pressed': String(on), onclick: () => { if (small.matches && app.tab === t.id) sheet = !sheet; else sheet = true; app.setTab(t.id); } }, icon(t.icon), h('span', {}, t.name)); })); };
-  const drawNote = (): void => { note.hidden = app.mode !== 'live' || !app.agents.known || app.agents.count > 0; };
+  const drawNote = (): void => { note.hidden = app.mode !== 'live' || !app.agents.known || app.agents.count > 0; note.textContent = app.agents.replayAt === null ? 'Nenhum agente ativo agora.' : 'Ninguém no escritório nesta hora.'; };
   const drawDock = (): void => {
     const c = CUTS.find((x) => x.id === cut)!, bar = app.mode === 'edit' ? panels.bar() : null;
     drawNote();
@@ -176,7 +180,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
     (undo as HTMLButtonElement).disabled = !app.canUndo; (redo as HTMLButtonElement).disabled = !app.canRedo;
     if (name && name !== document.activeElement) name.value = app.doc.name;
   };
-  app.agents.onPick = (id) => options.onAgentPick(id);
+  app.agents.onPick = (id) => { if (isPast(id)) app.toast('Isto é o replay. Saia dele para falar com os agentes de agora.'); else options.onAgentPick(id); };
   app.onLift = () => options.onLiftPick?.();
   app.onQuota = () => options.onQuotaPick?.();
   app.agents.coinsOf = (id) => options.coins?.(id) ?? 0;
@@ -205,7 +209,14 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
       passFloor(app.stage, how?.travel, () => app.load(s));
       return true;
     },
-    setAgents: (list) => app.agents.setAgents(list),
+    setAgents: (list: readonly EditorAgent[], how?: ReplayHow) => {
+      // Lista vazia não diz se é o passado: a tela do Histórico marca a página enquanto o replay está aberto.
+      const was = app.agents.replayAt;
+      app.showAgents(list, list.length ? how : { replay: document.body.classList.contains('ws-replay-active'), ...how });
+      // Montando, os bonecos ficam escondidos: o replay que começa passa a cena para Ver, senão a pessoa olha um escritório vazio.
+      if (was === null && app.agents.replayAt !== null && app.mode !== 'live') app.setMode('live');
+      ed.classList.toggle('past', app.agents.replayAt !== null);
+    },
     setEveryone: (list) => app.hear(list),
     focusAgent(id) {
       if (id !== null && id !== focused && app.mode !== 'live') app.setMode('live');
@@ -258,6 +269,7 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
             h('button', { type: 'button', role: 'switch', class: 'flip', 'data-turn': k, 'aria-checked': String(on), onclick }, h('span', {}, label), h('i', { 'aria-hidden': 'true' }));
           const bubbleLabels: Record<Bubbles, string> = { important: 'Só importantes', all: 'Todos', none: 'Nenhum' };
           const livelyLabels: Record<Liveliness, string> = { calm: 'Calma', normal: 'Normal', lively: 'Animada' };
+          const wingLabels: Record<WingMode, string> = { new: 'Andar sem mudança', all: 'Todo andar', off: 'Desligadas' };
           box.replaceChildren(
             h('div', { class: 'ws-scene-block' },
               h('span', { class: 'ws-scene-lbl' }, 'Iluminação'),
@@ -276,6 +288,12 @@ export const mountEditor: MountEditor = async (root: HTMLElement, options: Edito
               h('span', { class: 'ws-scene-lbl' }, 'Agitação da cena'),
               h('div', { class: 'opts opts-3', role: 'radiogroup', 'aria-label': 'Agitação da cena' },
                 ...LIVELINESS.map((lv) => radio(`liv-${lv}`, livelyLabels[lv], app.habits.liveliness === lv, () => { app.setHabits({ liveliness: lv }); redraw(`liv-${lv}`); })),
+              ),
+            ),
+            h('div', { class: 'ws-scene-block' },
+              h('span', { class: 'ws-scene-lbl' }, 'Salas automáticas para projeto novo'),
+              h('div', { class: 'opts opts-3', role: 'radiogroup', 'aria-label': 'Salas automáticas para projeto novo' },
+                ...WINGS.map((v) => radio(`wing-${v}`, wingLabels[v], app.habits.wing === v, () => { app.setHabits({ wing: v }); redraw(`wing-${v}`); })),
               ),
             ),
             flip('names', 'Mostrar nomes dos agentes', app.habits.names, () => { app.setHabits({ names: !app.habits.names }); redraw('names'); }),

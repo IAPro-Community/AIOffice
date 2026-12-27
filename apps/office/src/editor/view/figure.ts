@@ -91,13 +91,16 @@ export class Figure {
     mat.map = e.map; mat.color.set(v.tint);
     // Virado para a esquerda é o mesmo desenho ao contrário.
     m.scale.set(e.w * e.k * (e.flip ? -1 : 1), h, 1); m.rotation.y = v.yaw;
-    const ox = (e.w / 2 - e.ax) * e.k * (e.flip ? -1 : 1), perch = a.seated && !(this.character && sheetOf(this.character)) ? a.perch : undefined;
+    const ox = (e.w / 2 - e.ax) * e.k * (e.flip ? -1 : 1), seat = a.seated ? a.perch : undefined, own = !!(this.character && sheetOf(this.character)), perch = own ? undefined : seat;
+    // Folha própria já traz as pernas desenhadas, com o quadril no meio do quadro. De frente, o desenho vem um pouco na direção de quem olha,
+    // pela mesma linha do olhar: fica igual na tela e o assento não esconde as canelas.
+    const l = Math.hypot(a.face[0], a.face[1]) || 1, fx = a.face[0] / l, fz = a.face[1] / l, near = own && seat ? Math.max(0, fx * Math.sin(v.yaw) + fz * Math.cos(v.yaw)) * (seat.knee + 0.1) : 0;
     // Sentado, o desenho termina no quadril e pousa no assento; daí para baixo são as pernas, viradas para onde ele olha.
     this.crop(perch ? (e.h - e.ay + LAP) / e.h : 0);
-    const up = (e.ay - e.h / 2) * e.k * v.stretch, lift = (perch ? perch.h + 0.05 - LAP * e.k * v.stretch : a.seated ? 0.12 : 0.02) + a.rise;
-    const l = Math.hypot(a.face[0], a.face[1]) || 1, fx = a.face[0] / l, fz = a.face[1] / l, hip = perch?.hip ?? 0;
-    m.position.set(a.x + fx * hip + Math.cos(v.yaw) * ox, up + lift, a.z + fz * hip - Math.sin(v.yaw) * ox);
-    const reach = !perch && !(this.character && sheetOf(this.character)) ? a.reach : undefined;
+    const up = (e.ay - e.h / 2) * e.k * v.stretch, lift = (perch ? perch.h + 0.05 - LAP * e.k * v.stretch : seat ? 0.02 + Math.max(0, seat.h - 0.47) + near * Math.sqrt(v.stretch * v.stretch - 1) : a.seated ? 0.12 : 0.02) + a.rise;
+    const hip = seat?.hip ?? 0;
+    m.position.set(a.x + fx * hip + Math.cos(v.yaw) * ox + Math.sin(v.yaw) * near, up + lift, a.z + fz * hip - Math.sin(v.yaw) * ox + Math.cos(v.yaw) * near);
+    const reach = !seat && !own ? a.reach : undefined;
     this.legs.visible = !!(perch || reach) && this.mask > 0.5;
     if (perch) { this.legs.geometry = this.wardrobe.legs(this.id, this.seed, this.look, perch); this.legs.material.color.set(v.tint); this.legs.position.set(a.x + fx * hip, a.rise, a.z + fz * hip); this.legs.rotation.y = Math.atan2(fx, fz); }
     // Esfrega as mãos debaixo da água.

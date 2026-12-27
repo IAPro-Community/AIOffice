@@ -36,6 +36,7 @@ import iTag from 'lucide-static/icons/tag.svg?raw';
 import iMessageCircle from 'lucide-static/icons/message-circle.svg?raw';
 import iLightbulb from 'lucide-static/icons/lightbulb.svg?raw';
 import iUsers from 'lucide-static/icons/users.svg?raw';
+import iSprout from 'lucide-static/icons/sprout.svg?raw';
 import iTriangleAlert from 'lucide-static/icons/triangle-alert.svg?raw';
 import iPartyPopper from 'lucide-static/icons/party-popper.svg?raw';
 import iVolume2 from 'lucide-static/icons/volume-2.svg?raw';
@@ -98,5 +99,6 @@ export const ICONS: Record<string, string> = {
   'message-circle': iMessageCircle,
   'lightbulb': iLightbulb,
   'users': iUsers,
+  'sprout': iSprout,
   'triangle-alert': iTriangleAlert,
 };
