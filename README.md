@@ -1,28 +1,180 @@
+<div align="center">
+
+<img src="site/img/logo.png" width="112" alt="AIOffice">
+
 # AIOffice
 
-Escritório 3D que você monta, mobília e pinta, com os seus agentes de IA trabalhando dentro
-e uma sala de controle para acompanhar e falar com eles. Tudo roda no seu computador.
+**O escritório 3D dos seus agentes de IA.**
 
-Esta é a linha **3.x**, na branch `main`. A linha anterior (2.x, escritório 2D) está preservada na branch
-[`v2`](https://github.com/IAPro-Community/AIOffice/tree/v2).
+Monte, mobilie e pinte o escritório. Claude Code, Codex e companhia viram personagens que andam, sentam e trabalham
+na sala do projeto. Você acompanha, conversa e aprova cada ação. Tudo roda no seu computador.
 
-## O que já existe e o que ainda não
+[![Versão](https://img.shields.io/github/v/release/IAPro-Community/AIOffice?label=vers%C3%A3o&color=7cc4ff)](https://github.com/IAPro-Community/AIOffice/releases/latest)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-4ade80)](LICENSE)
+[![Windows e Linux](https://img.shields.io/badge/roda%20em-Windows%20%7C%20Linux-f6b73c)](#baixar-e-instalar)
+[![Site](https://img.shields.io/badge/site-aioffice.iapro.club-7cc4ff)](https://aioffice.iapro.club)
+
+[**Site**](https://aioffice.iapro.club) · [**Baixar**](#baixar-e-instalar) · [**O que faz**](#o-que-ele-faz) · [**Novidades da 3.0.1**](#novidades-da-301) · [**Para quem desenvolve**](#para-quem-desenvolve)
+
+<img src="site/img/escritorio-vivo.gif" width="860" alt="Escritório 3D à noite com agentes de demonstração andando e trabalhando">
+
+<sub>Gravação da versão 3.0.1. Todas as telas deste README usam agentes e números de demonstração.</sub>
+
+</div>
+
+## Baixar e instalar
+
+| Sistema | Arquivo | Como instalar |
+|---|---|---|
+| **Windows** | [`AIOffice-Setup.exe`](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Setup.exe) (cerca de 128 MB) | Baixe, abra e siga os passos |
+| **Linux (AppImage)** | [`AIOffice-Setup-Linux-x64.AppImage`](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Setup-Linux-x64.AppImage) (cerca de 131 MB) | `chmod +x AIOffice-Setup-Linux-x64.AppImage` e abra |
+| **Linux (DEB)** | [`AIOffice-Setup-Linux-x64.deb`](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Setup-Linux-x64.deb) (cerca de 104 MB) | `sudo apt install ./AIOffice-Setup-Linux-x64.deb` |
+| **Extensão do Chrome** (opcional) | [`AIOffice-Chrome-Extension.zip`](https://github.com/IAPro-Community/AIOffice/releases/latest/download/AIOffice-Chrome-Extension.zip) | Extraia, abra `chrome://extensions`, ligue o Modo do desenvolvedor e use "Carregar sem compactação" |
+
+- **Já tem a 2.x?** No Windows e no AppImage a 3.x chega pelo atualizador que você já tem. No DEB da 2.x, baixe o pacote
+  novo uma vez; da 3.x em diante ele se atualiza pelo aplicativo. Detalhes em [Quem vem da 2.x](#quem-vem-da-2x).
+- **macOS:** ainda sem pacote (depende de assinatura Apple).
+- **Sem agente nenhum na máquina?** O escritório abre com agentes de demonstração, marcados como demo.
+- Os links apontam sempre para a [versão mais nova](https://github.com/IAPro-Community/AIOffice/releases/latest). A linha anterior (2.x, escritório 2D)
+  está preservada na branch [`v2`](https://github.com/IAPro-Community/AIOffice/tree/v2).
+
+## O que ele faz
+
+### Um escritório do seu jeito
+
+Comece de uma planta pronta ou de um andar vazio. Arraste móveis, divida o andar em salas, pinte cada parede e pendure a sua logo.
+
+<p align="center"><img src="site/img/montar-moveis.webp" width="860" alt="Modo Montar com o catálogo de móveis ao lado do escritório 3D"></p>
+
+| Plantas prontas | Paredes e piso | Logo e letreiro |
+|:---:|:---:|:---:|
+| <img src="site/img/montar-planta.webp" alt="Aba Planta"> | <img src="site/img/montar-paredes.webp" alt="Aba Paredes e piso"> | <img src="site/img/montar-logo.webp" alt="Aba Logo e letreiro"> |
+| Home office, Estúdio, Salão aberto, Andar completo, Térreo com recepção ou Vazio | Tijolo, ripado, concreto, azulejo, cores, rejunte e fita de LED | Sua imagem ou um letreiro em neon, relevo, placa ou adesivo |
+
+### Seis estilos com um clique
+
+O estilo troca paredes, piso, luz e as cores dos móveis. A arrumação fica igual.
+
+| Loft industrial | Cyberpunk | Minimalista |
+|:---:|:---:|:---:|
+| <img src="site/img/estilo-loft-industrial.webp" alt="Estilo Loft industrial"> | <img src="site/img/estilo-cyberpunk.webp" alt="Estilo Cyberpunk"> | <img src="site/img/estilo-minimalista.webp" alt="Estilo Minimalista"> |
+| **Home office** | **Tropical** | **Fliperama 90** |
+| <img src="site/img/estilo-home-office.webp" alt="Estilo Home office"> | <img src="site/img/estilo-tropical.webp" alt="Estilo Tropical"> | <img src="site/img/estilo-fliperama-90.webp" alt="Estilo Fliperama 90"> |
+
+### O escritório acompanha o relógio e o calendário
+
+Dia, fim de tarde e noite pela hora do aparelho, e 12 cenários (Original, Jardim, Pôr do sol, Aurora, Natal, Halloween,
+Ano-Novo, Carnaval, Páscoa, Dia dos Namorados, Festa Junina e Independência) que entram sozinhos nas datas ou ficam fixos.
+
+| Natal | Halloween | Festa Junina | Ano-Novo |
+|:---:|:---:|:---:|:---:|
+| <img src="site/img/cenario-natal.webp" alt="Cenário de Natal"> | <img src="site/img/cenario-halloween.webp" alt="Cenário de Halloween"> | <img src="site/img/cenario-festa-junina.webp" alt="Cenário de Festa Junina"> | <img src="site/img/cenario-ano-novo.webp" alt="Cenário de Ano-Novo"> |
+| **Jardim** | **Pôr do sol** | **Aurora** | **Carnaval** |
+| <img src="site/img/cenario-jardim.webp" alt="Cenário Jardim"> | <img src="site/img/cenario-por-do-sol.webp" alt="Cenário Pôr do sol"> | <img src="site/img/cenario-aurora.webp" alt="Cenário Aurora"> | <img src="site/img/cenario-carnaval.webp" alt="Cenário de Carnaval"> |
+
+### Os agentes de verdade, dentro da cena
+
+O AIOffice lê as sessões que já existem no seu computador (Claude Code, Codex, OMP e Antigravity) e mostra cada uma
+como um personagem, na sala do projeto em que ela trabalha. Clique no personagem e a conversa abre.
+
+<p align="center"><img src="site/img/agente-conversa.webp" width="860" alt="Painel de um agente com a conversa, as ferramentas usadas e um pedido de aprovação"></p>
+
+- **A conversa inteira:** o que você pediu, o que o agente disse, cada arquivo alterado e cada teste rodado.
+- **Instrução com recibo:** envie agora ou deixe na fila para o próximo turno.
+- **Três níveis de permissão** no Claude Code: só conversar, editar arquivos, rodar comandos. O padrão é sempre o mais contido.
+- **Aprovação por ação:** o agente pede, a tela mostra o comando inteiro e nada roda sem o seu clique.
+- **Limite de hoje:** ordem direta funciona com Claude Code e Codex (no Codex, só conversa). Os demais aparecem para acompanhar.
+
+| Todo mundo numa lista só | Personagens com vida própria |
+|:---:|:---:|
+| <img src="site/img/agentes.webp" alt="Lista de agentes agrupada por projeto"> | <img src="site/img/personagem.webp" alt="Ficha de um personagem"> |
+| Por projeto, com busca, filtros, várias contas e subagentes | Nome, aparência, personalidade, amizades, rivalidades e carteira de moedas de brincadeira |
+
+Quem está livre vai para a copa ou o lounge, joga pingue-pongue, videogame e jokenpô, com plateia.
+
+| Sala do projeto | Lounge | Reunião |
+|:---:|:---:|:---:|
+| <img src="site/img/sala-projeto.webp" alt="Sala de projeto vista de perto"> | <img src="site/img/sala-lounge.webp" alt="Lounge"> | <img src="site/img/sala-reuniao.webp" alt="Sala de reunião"> |
+
+### Uma sala de controle
+
+| Fila de atenção | Cotas das IAs |
+|:---:|:---:|
+| <img src="site/img/central.webp" alt="Central de trabalho com a fila de atenção"> | <img src="site/img/cotas.webp" alt="Painel Cotas das IAs"> |
+| Quem espera a sua resposta aparece na fila e vai para a recepção. "Ir ao próximo" leva ao mais urgente | Quanto resta da sessão e da semana de cada conta, no painel e nos tubos da parede |
+| **Atividade ao vivo** | **Prédio com andares** |
+| <img src="site/img/atividade.webp" alt="Faixa de atividade"> | <img src="site/img/predio.webp" alt="Cartão Prédio"> |
+| O que os agentes fizeram, filtrado por atenção, trabalho e concluídos | Vários andares, salas por projeto e regras de quem fica onde. Projeto novo ganha sala sozinho, se você quiser |
+
+### No celular e no navegador
+
+| Página do celular | Extensão do Chrome |
+|:---:|:---:|
+| <img src="site/img/celular-agentes.webp" width="200" alt="Página do celular com a lista de agentes"> <img src="site/img/celular-conversa.webp" width="200" alt="Página do celular com a conversa de um agente"> | <img src="site/img/extensao-painel.webp" width="200" alt="Painel lateral da extensão"> <img src="site/img/extensao-conversa.webp" width="200" alt="Conversa dentro da extensão"> |
+| Acompanhe, mande instrução de conversa e responda pedidos de aprovação. Pareado por código de 8 dígitos, com três níveis de permissão. Vem desligado e cada aprovação só vale depois de confirmada no computador | Painel lateral com a atividade, as cotas e a conversa de cada agente, mais notificações com o painel fechado. Só fala com o AIOffice deste computador |
+
+<sub>O acesso pelo celular foi conferido com túnel de teste neste projeto; ainda não com celular e túnel de verdade. As telas da extensão foram capturadas com dados de teste.</sub>
+
+### E mais
+
+| | |
+|---|---|
+| **Terminal dentro do escritório** | O Claude Code em abas, com cores, na pasta que você escolher. "Abrir no terminal" traz a conversa de um agente para a tela. Vem desligado |
+| **Histórico, Meu dia e Replay** | Sete dias de histórico e o replay do dia dentro da cena, em 60×, 180× ou 600×, com pausa e volta ao vivo num clique |
+| **Linha de comando** | `aioffice status`, `agents`, `quotas`, `send`, `maestro` e `integrations`, com saída em JSON para scripts |
+| **Ferramentas pelo aplicativo** | Instalar e atualizar Codex CLI, Claude Code e oh-my-pi em Configurações > Ferramentas. Pergunta antes, baixa da fonte oficial e confere |
+| **Integrações ligadas sozinhas** | Ao abrir, o aplicativo liga os plugins do Claude Code, os ganchos do Codex e do Antigravity e a ponte do OMP das ferramentas presentes. Dá para remover em Configurações > Ferramentas > Integrações |
+| **Atualização pelo aplicativo** | Windows, AppImage e DEB, com conferência de tamanho e SHA-256. Nada instala sem você confirmar |
+| **Sons e configurações** | Sons do escritório gerados no programa (vêm desligados) e tudo num lugar só: Geral, Cena, Extensão, Ferramentas e Sobre |
+
+### Seu computador, suas regras
+
+- **Só em `127.0.0.1`:** a central escuta apenas no seu computador. O acesso pelo celular passa por uma entrada separada,
+  com pareamento próprio, e nunca abre a central para a rede.
+- **Conversas só na memória:** o texto das sessões passa por um filtro que esconde chaves e senhas antes de ir para a
+  tela, e a central não grava as conversas em disco.
+- **Nada aprovado sozinho:** nenhuma opção pula permissões. Sem resposta em 15 minutos, o pedido é negado.
+- **O que sai da máquina:** as consultas de cota descritas em [Cotas das IAs](#cotas-das-ias), a conferência de versão
+  nova do aplicativo e do Orquestrador-Maestro, e o endereço do celular quando você manda abrir.
+
+## Novidades da 3.0.1
+
+Primeira versão da linha 3.x para quem está na 2.4.7: a atualização sai de dentro do aplicativo e mantém os dados.
+
+- **Terminal** do Claude Code dentro do escritório, em abas.
+- **Acesso pelo celular**, com pareamento por código e aprovação confirmada no computador.
+- **Linha de comando** `aioffice`.
+- **Replay do dia**, histórico de sete dias e Meu dia.
+- **Sala automática** para projeto novo.
+- **Instalar e atualizar** Codex CLI, Claude Code e oh-my-pi pelo aplicativo.
+- **Integrações** com as ferramentas ligadas sozinhas, incluindo o Codex.
+- **Mensagem direto para a sessão original** e pedidos de permissão dela na tela ("Permitir uma vez", "Recusar", "Devolver ao terminal").
+- **Cotas por conta**, com os agentes que usam cada uma, e várias contas ao mesmo tempo.
+- **12 cenários de época**, sons e personagens com personalidade, carteira e jogos.
+- **Cena mais real:** sentar em cima do móvel, pingue-pongue e videogame a dois, lavar as mãos, plateia nas partidas.
+- **DEB atualiza pelo aplicativo** e bloco "Sobre" com a situação da atualização.
+
+Lista completa: [CHANGELOG.md](CHANGELOG.md) e [notas da versão](https://github.com/IAPro-Community/AIOffice/releases/latest).
+
+## Situação de cada parte
 
 | Parte | Situação |
 |---|---|
 | Escritório 3D: planta, salas, móveis, paredes, estilos visuais, logo | pronto |
 | Prédio com andares e regra de quem fica em qual sala | pronto |
 | Agentes reais do Claude Code e do Codex aparecendo como bonecos, com a conversa de cada um | pronto |
+| Sessões de OMP e Antigravity, subagentes e eventos do GitHub na cena | pronto (só observar) |
 | Falar com os agentes (instrução com recibo, níveis de permissão, aprovação por ação) | pronto para Claude Code; Codex só conversa |
 | Cotas das IAs na parede e no painel | pronto |
 | Aplicativo de computador com atualização | pronto (Windows e Linux; macOS depende de assinatura Apple) |
 | Extensão do Chrome: painel lateral, notificações, cotas e conversa | pronta; quem tinha a da 2.x mantém as preferências |
-| Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | na 3.0.1; vem desligado, liga no menu Recursos |
-| Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | na 3.0.1; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
-| Linha de comando (`aioffice status`, `agents`, `quotas`, `send`) | na 3.0.1 |
-| Cenários de época (12, por data e horário ou fixos) e sons do escritório | na 3.0.1. Os sons vêm desligados |
-| Personagens: nome e aparência de cada agente, personalidade, carteira de moedas de brincadeira e jokenpô entre quem está livre | na 3.0.1 |
-| Operação do dia: fila de atenção, faixa de atividade, ajuda rápida, busca e filtros na lista de agentes, modelos de fluxo | na 3.0.1. Avisos do sistema vêm desligados |
+| Terminal do Claude Code dentro do escritório (abas, cores, continuar uma conversa aberta em outro lugar) | pronto; vem desligado, liga no menu Recursos |
+| Acompanhar e comandar pelo celular (endereço temporário, código de pareamento, três níveis de permissão) | pronto; vem desligado e só abre endereço na internet quando você pede. Falta teste com celular de verdade |
+| Linha de comando (`aioffice status`, `agents`, `quotas`, `send`, `maestro`, `integrations`) | pronta |
+| Instalar e atualizar Codex CLI, Claude Code e oh-my-pi pelo aplicativo | pronto (Configurações > Ferramentas) |
+| Cenários de época (12, por data e horário ou fixos) e sons do escritório | pronto. Os sons vêm desligados |
+| Personagens: nome e aparência de cada agente, personalidade, carteira de moedas de brincadeira e jogos entre quem está livre | pronto |
+| Operação do dia: fila de atenção, faixa de atividade, ajuda rápida, busca e filtros na lista de agentes, modelos de fluxo | pronto. Avisos do sistema vêm desligados |
 | Ordem direta a agentes do OpenBot, Hermes, Muse e demais | ainda não (hoje só observar) |
 | Bonecos novos em pixel art (HD-2D) | piloto encomendado; hoje os bonecos usam o gerador herdado da 2.x |
 
@@ -36,11 +188,14 @@ A 3.x é um programa novo que chega pelo atualizador que você já tem.
 | Extensão do Chrome | continua, refeita para a 3.x; preferências mantidas ([como atualizar](apps/chrome-extension/README.md)) |
 | Ferramentas instaladas pela 2.x (Claude Code, Codex) | a 3.x encontra e usa as que já estão na pasta de dados, sem copiar nem alterar |
 | Arquivos e configurações da 2.x | ficam intactos; a 3.x grava só na subpasta `office3` |
+| Nomes de sessões, apelidos de projetos, personagens, ordem das salas e carteiras | a 3.x traz na primeira abertura, uma vez, sem alterar nada da 2.x |
 | Escritórios 2D | não são convertidos (o escritório agora é 3D e se monta de novo) |
-| Terminal interativo | na 3.0.1 volta dentro do escritório, só para o Claude Code. Vem desligado (menu Recursos) |
-| Acesso por rede | na 3.0.1 entra o acesso pelo celular: página própria, pareada por código, sem abrir a central para a rede. Vem desligado |
+| Terminal interativo | volta dentro do escritório, só para o Claude Code. Vem desligado (menu Recursos) |
+| Acesso por rede | entra o acesso pelo celular: página própria, pareada por código, sem abrir a central para a rede. Vem desligado |
 | Linha de comando | a da 2.x era a do Maestro e não volta. A 3.x tem a sua: `aioffice status`, `agents`, `quotas`, `send`, `maestro` e `integrations` |
-| Instalação automática das ferramentas (Claude Code, Codex) | ainda não existe na 3.x; ela usa as que já estão instaladas |
+| Instalação automática das ferramentas (Claude Code, Codex, oh-my-pi) | voltou: Configurações > Ferramentas, sempre perguntando antes |
+
+# Para quem desenvolve
 
 ## Rodar a partir do código
 
@@ -92,12 +247,18 @@ aioffice agents                      # agentes e o que cada um faz agora
 aioffice quotas                      # quanto resta das cotas das IAs
 aioffice send <agente> <texto>       # instrução de conversa; espera e mostra a resposta
 aioffice send <agente> <texto> --no-wait
+aioffice maestro                     # o Orquestrador-Maestro está instalado? qual versão
+aioffice maestro check               # confere a versão mais nova no NPM, sem instalar nada
+aioffice maestro install --yes       # instala (update --yes atualiza)
+aioffice integrations                # plugins e pontes das IAs: o que está ligado
+aioffice integrations install <nome> --yes   # liga (remove <nome> --yes desliga)
 aioffice <comando> --json            # resposta em JSON, para scripts
 npm run cli -- status                # o mesmo, a partir do código
 ```
 
 `<agente>` é o nome, o começo do nome ou o código da lista. A instrução vai no nível "só conversar": o agente lê os
-arquivos do projeto e não altera nada. Saída: `0` deu certo, `1` não deu, `2` pedido mal escrito, `3` central desligada.
+arquivos do projeto e não altera nada. O que muda o computador (`maestro install`, `maestro update`,
+`integrations install`, `integrations remove`) só roda com `--yes`. Saída: `0` deu certo, `1` não deu, `2` pedido mal escrito, `3` central desligada.
 No Windows, um programa de janela não escreve no console: use `AIOffice.exe status | more` (não conferido em Windows).
 
 ### Atualização
@@ -140,7 +301,9 @@ Passo a passo, permissões e o que foi conferido: [`apps/chrome-extension/README
 ## Central (`apps/hub`)
 
 Escuta só em `127.0.0.1`. Guarda os andares e o prédio em arquivos, lê as sessões do Claude Code e do Codex
-desta máquina (só leitura) e mostra cada uma como um agente. Não faz chamadas para fora da máquina.
+desta máquina (só leitura) e mostra cada uma como um agente. Para fora da máquina ela só faz as consultas de cota
+descritas em "Cotas das IAs" e a conferência de versão do Orquestrador-Maestro no NPM (ao abrir e a cada seis horas, sem
+instalar nada). Quem consulta a release oficial para saber se há versão nova é o aplicativo.
 
 | Variável | Padrão | Para quê |
 |---|---|---|
@@ -194,6 +357,7 @@ Limites de hoje, de propósito:
 | `apps/office` (resto) | `index.html`, `main.ts`, `package.json`, `vite.config.ts` | Arquiteto |
 | `apps/desktop` | Aplicativo de computador: liga a central, abre a tela, atualiza | Arquiteto |
 | `packages/pixel-art` | Gerador de bonecos em pixel art, marca e quadros herdados da linha 2.x (MIT) | Arquiteto |
+| `site` | Página do projeto ([aioffice.iapro.club](https://aioffice.iapro.club)) e as imagens deste README | Arquiteto |
 
 Cada um mexe só na sua pasta. Mudança de contrato (`packages/protocol`,
 `apps/office/src/app/contracts.ts`) passa pelo Arquiteto.
@@ -269,6 +433,8 @@ Limites conhecidos:
   conversando, ele consegue ler arquivos fora da pasta do projeto, e a tela avisa.
 - Pedido de aprovação vive na memória da central: reiniciar a central nega o que estava aberto.
 - Antigravity, OpenCode, OMP e os demais: só observar.
+- Com a integração da ferramenta ligada, o painel também manda mensagem direto para a sessão original (com recibo, sem
+  reenvio automático) e mostra os pedidos de permissão dela, com "Permitir uma vez", "Recusar" e "Devolver ao terminal".
 
 - O editor não fala com a central. Ele recebe o documento, avisa quando muda e recebe a lista de agentes.
   Contrato: `apps/office/src/app/contracts.ts`.
