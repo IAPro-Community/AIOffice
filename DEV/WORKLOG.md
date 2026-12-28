@@ -1,5 +1,12 @@
 # WORKLOG — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | README novo com telas e página do projeto em `site/` (Arquiteto, canal AiOffice)
+- `README.md` refeito como página de entrada: baixar e instalar, o que o aplicativo faz com telas de verdade, novidades da 3.0.1, situação de cada parte; a parte de quem desenvolve ficou abaixo, com a linha de comando (`maestro`, `integrations`) e o texto sobre chamadas para fora corrigidos.
+- Pasta `site/` nova: página estática (HTML, CSS, um script pequeno, `nginx.conf`, `Dockerfile`) e as imagens em `site/img`, usadas também pelo README. Não entra no pacote do aplicativo.
+- Todas as telas vêm de um perfil descartável com agentes de demonstração. As duas telas da extensão vêm de dados de teste da 3.0.0.
+- Coolify: aplicação `aioffice-site` no projeto Landing-Pages, lendo este repositório (pasta `/site`, `Dockerfile`, porta 80, domínio `https://aioffice.iapro.club`, publicação automática quando `site/**` muda).
+- A pedido do Fernando. Nenhuma etiqueta, nenhuma release, nada no aplicativo instalado.
+
 ## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 publicada (Arquiteto, canal AiOffice)
 - `main` em `94231e6`, etiqueta `v3.0.1`, release publicada para Windows e Linux, com o OK do Fernando no cartão de confirmação (publicar, trocar o aplicativo dele e aceitar as 21 linhas abertas).
 - Aplicativo do Fernando trocado para a 3.0.1 em pasta de nome estável; 2.4.7 guardada ao lado.

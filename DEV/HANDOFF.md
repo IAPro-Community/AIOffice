@@ -1,5 +1,12 @@
 # HANDOFF — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | README novo com telas e página do projeto em `site/` (Arquiteto, canal AiOffice)
+- **Estado:** README novo e `site/` na `main`. Aplicação `aioffice-site` no Coolify (projeto Landing-Pages) publica a pasta `/site` deste repositório a cada mudança em `site/**`.
+- **Falta para o endereço abrir:** um registro de DNS para `aioffice` na zona `iapro.club` do Cloudflare, igual ao de `orquestrador` (mesmo tipo, mesmo destino, proxy ligado). Depois disso, conferir `https://aioffice.iapro.club` e `/saude` e só então pôr o endereço no campo de site do repositório.
+- **Imagens:** `site/img` serve à página e ao README. Trocar uma tela é trocar o arquivo, com o mesmo nome e tamanho (1600×942 as telas, 1000×530 as cenas). Sempre de perfil descartável com agentes de demonstração, nunca das sessões de verdade.
+- **Ao publicar uma versão nova:** atualizar o número no selo da página (`site/index.html`), a seção de novidades do README e, se mudarem os nomes dos arquivos da release, os links de download dos dois.
+- **Segue aberto:** o que já estava (as 21 linhas da lista de paridade, o `/hooks` do Codex, a linha de comando que escolhe a central de porta menor).
+
 ## 2026-12-27 | AiOffice 3.x | 3.0.1 no ar e instalada na máquina do Fernando (Arquiteto, canal AiOffice)
 - **Estado:** release `v3.0.1` é a última; `main` em `94231e6` mais estas notas. Na máquina do Fernando o atalho abre a 3.0.1 em `~/.local/opt/aioffice`; voltar para a 2.4.7 é reapontar `~/.local/bin/aioffice` e a linha `Exec` de `~/.local/share/applications/aioffice.desktop` para `~/.local/opt/aioffice-2.4.7/aioffice`.
 - **Só o Fernando:** abrir o Codex, digitar `/hooks` e confiar nos dois ganchos do AIOffice, uma vez. Sem isso o Codex não chama os ganchos.

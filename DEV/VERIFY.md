@@ -1,5 +1,13 @@
 # VERIFY — AIOffice
 
+## 2026-12-27 | AiOffice 3.x | README novo com telas e página do projeto em `site/` (Arquiteto, canal AiOffice)
+- **Página com o servidor de verdade:** imagem montada com `site/Dockerfile` e aberta em `127.0.0.1`: página 200, `/saude` ok, CSS, script, imagens e vídeos 200 com o tipo certo, endereço inexistente 404. No navegador: 32 de 32 imagens carregadas, nenhuma quebrada, vídeo tocando, ampliação de imagem abrindo, nenhuma violação da política de conteúdo, nenhum estilo embutido. Contêiner e imagem do ensaio removidos.
+- **Leitura em tela pequena (390 px), antes, com servidor simples:** sem rolagem lateral; topo, números, listas e figuras empilhadas certas.
+- **Textos:** cada afirmação da página e do README conferida com o README anterior, o `CHANGELOG.md` e o código (`apps/desktop/cli.mjs` para a linha de comando).
+- **Verificação do repositório** no pedido de integração: tipos, testes e montagem em Node 22 e 24 e CodeQL, tudo verde.
+- **Coolify:** primeira publicação terminada a partir do ramo do pedido de integração; contêiner `running:healthy` pela checagem do próprio `Dockerfile` (`/saude`).
+- **Não conferido:** a página aberta pelo endereço público (o registro de DNS de `aioffice.iapro.club` ainda não existia quando estas notas foram escritas); certificado HTTPS no endereço público; README visto no GitHub em celular; acesso pelo celular com aparelho e túnel de verdade (segue como na lista de paridade); telas do terminal e do histórico não foram fotografadas (só texto).
+
 ## 2026-12-27 | AiOffice 3.x | Versão 3.0.1 publicada e aplicativo do Fernando trocado (Arquiteto, canal AiOffice)
 - **Publicação** (etiqueta `v3.0.1` em `94231e6`, fluxo `release-desktop.yml`): os quatro trabalhos com sucesso. Release `v3.0.1` marcada como a última, com `AIOffice-Setup.exe`, `AIOffice-Setup-Linux-x64.deb`, `AIOffice-Setup-Linux-x64.AppImage`, `latest-linux.yml` e `AIOffice-Chrome-Extension.zip`, cada um com SHA-256.
 - **Quem está na 2.4.7 no Windows:** o código de atualização da própria 2.4.7 (`github-release-updater.mjs`, tirado do pacote 2.4.7) rodou contra a release de verdade: achou a 3.0.1, julgou maior que a 2.4.7, baixou 128.216.485 bytes e a conferência do SHA-256 deu verdadeiro. O instalador não foi aberto num Windows.
